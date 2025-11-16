@@ -118,7 +118,11 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/documents', documentRoutes);
 app.use('/api/settings', settingsRoutes);
 // Register personal tasks routes
-app.use('/api/personal-tasks', personalTaskRoutes);
+console.log('[Server] About to register personal tasks routes...');
+app.use('/api/personal-tasks', (req, res, next) => {
+  console.log(`[Server] Personal tasks route matched: ${req.method} ${req.originalUrl}`);
+  next();
+}, personalTaskRoutes);
 console.log('✅ Personal tasks routes registered at /api/personal-tasks');
 
 // Error handling middleware
