@@ -62,7 +62,7 @@ const ModernCalendar = ({ value, onChange, placeholder, minDate, maxDate }: Mode
       </div>
 
       {isOpen && (
-        <div className="absolute left-0 top-full z-20 mt-2 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-800">
+        <div className="absolute left-0 top-full z-20 mt-2 min-w-[280px] rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-800">
           <DayPicker
             mode="single"
             selected={value || undefined}
