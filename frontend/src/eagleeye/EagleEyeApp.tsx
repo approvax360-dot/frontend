@@ -15,6 +15,7 @@ import AdminPanel from '../pages/AdminPanel';
 import TestLogin from '../pages/TestLogin';
 import ReceptionDashboard from '../pages/Reception/ReceptionDashboard';
 import ChequeCreate from '../pages/Cheques/ChequeCreate';
+import MyTasksPage from './MyTasksPage';
 
 const PrivateRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated } = useAuth();
@@ -88,6 +89,14 @@ const EagleEyeApp = () => {
               <AdminRoute>
                 <AdminPanel />
               </AdminRoute>
+            }
+          />
+          <Route
+            path="/my-tasks"
+            element={
+              <RoleRoute roles={['user', 'admin']}>
+                <MyTasksPage />
+              </RoleRoute>
             }
           />
         </Route>

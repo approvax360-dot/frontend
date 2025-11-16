@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFilterStore } from '../../stores/filterStore';
 import { TASK_FLAGS } from '../../types/task';
 import type { TaskFlag } from '../../types/task';
-import ModernDatePicker from './ModernDatePicker';
+import ModernCalendar from '../shared/ModernCalendar';
 
 interface TasksToolbarProps {
   users: Array<{ id: string; name: string; email: string }>;
@@ -358,15 +358,15 @@ const TasksToolbar = ({ users, showColumnsButton = false }: TasksToolbarProps) =
                 <line x1="8" y1="2" x2="8" y2="6" />
                 <line x1="3" y1="10" x2="21" y2="10" />
               </svg>
-              <ModernDatePicker
-                value={startDateFrom}
-                onChange={(value) => setStartDateRange(value, startDateTo)}
+              <ModernCalendar
+                value={startDateFrom ? new Date(startDateFrom) : null}
+                onChange={(date) => setStartDateRange(date ? date.toISOString().split('T')[0] : null, startDateTo)}
                 placeholder="Start"
               />
               <span className="text-slate-500">→</span>
-              <ModernDatePicker
-                value={dueDateTo}
-                onChange={(value) => setDueDateRange(dueDateFrom, value)}
+              <ModernCalendar
+                value={dueDateTo ? new Date(dueDateTo) : null}
+                onChange={(date) => setDueDateRange(dueDateFrom, date ? date.toISOString().split('T')[0] : null)}
                 placeholder="Due"
               />
             </div>

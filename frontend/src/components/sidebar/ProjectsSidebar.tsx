@@ -16,6 +16,7 @@ const ProjectsSidebar = () => {
   const isAdmin = user?.role === 'admin';
   const baseNavigationLinks = [
     { path: '/workspace', label: 'All Tasks', icon: '📋' },
+    { path: '/my-tasks', label: 'My Tasks', icon: '📌' },
     { path: '/approval-bucket', label: 'Approval Bucket', icon: '✓' },
     { path: '/resubmission', label: 'Resubmission', icon: '🔄' },
     { path: '/waiting-on', label: 'Waiting On', icon: '⏳' },
@@ -39,6 +40,14 @@ const ProjectsSidebar = () => {
       path: '/cheques/new',
       label: 'Create Cheque',
       icon: '📝',
+    });
+  }
+
+  if (isAdmin) {
+    roleLinks.push({
+      path: '/admin',
+      label: 'Admin Panel',
+      icon: '⚙️',
     });
   }
 
