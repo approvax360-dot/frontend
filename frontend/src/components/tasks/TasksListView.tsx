@@ -45,6 +45,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
 
   const { columns } = useColumnStore();
   const filters = useFilterStore();
+  const [mobileTab, setMobileTab] = useState<'all' | 'open' | 'in_progress' | 'pending_approval' | 'approved' | 'rejected'>('all');
 
   // Fetch tasks and users
   useEffect(() => {
@@ -157,8 +158,36 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
         showColumnsButton={showColumnsButton}
       />
 
-      {/* Table Header */}
-      <div className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-800/95">
+      {/* Mobile: Tabs view (no horizontal scroll) */}
+      <div className="px-4 pb-3 sm:hidden">
+        <div className="rounded-xl border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-800">
+          <div className="flex flex-wrap gap-2">
+            {[
+              { key: 'all', label: 'All' },
+              { key: 'pending_approval', label: 'Pending' },
+              { key: 'in_progress', label: 'In Progress' },
+              { key: 'open', label: 'Open' },
+              { key: 'approved', label: 'Approved' },
+              { key: 'rejected', label: 'Rejected' },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                onClick={() => setMobileTab(tab.key as any)}
+                className={`flex-1 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                  mobileTab === (tab.key as any)
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Desktop/Tablet table header */}
+      <div className="sticky top-0 z-10 hidden border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-800/95 sm:block">
         <div className="flex items-center px-4 py-3 min-w-[1400px]">
           {visibleColumns.map((column) => (
             <div
@@ -172,10 +201,61 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
         </div>
       </div>
 
-      {/* Table Body - Virtualized */}
+      {/* Mobile: Card list */}
+      <div className="flex-1 overflow-auto px-4 sm:hidden">
+        {(() => {
+          const tabFiltered =
+            mobileTab === 'all'
+              ? filteredTasks
+              : filteredTasks.filter((t) => t.status === mobileTab);
+          if (tabFiltered.length === 0) {
+            return (
+              <div className="flex h-full items-center justify-center">
+                <div className="text-center">
+                  <div className="mx-auto mb-4 h-12 w-12 rounded-full border-4 border-indigo-600 border-t-transparent animate-spin" />
+                  <p className="text-slate-500 dark:text-slate-400">No tasks</p>
+                </div>
+              </div>
+            );
+          }
+          return (
+            <div className="space-y-3 pb-4">
+              {tabFiltered.map((task) => (
+                <div key={task.id} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">
+                        {task.title}
+                      </h3>
+                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
+                        {task.description || '—'}
+                      </p>
+                    </div>
+                    <span className="whitespace-nowrap rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold tracking-wide text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
+                      {task.status.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-300">
+                    <div>
+                      <span className="text-slate-400">Assignee</span>
+                      <div className="font-medium">{task.assignee?.name ?? '—'}</div>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-slate-400">Due</span>
+                      <div className="font-medium">{task.dueDate ? new Date(task.dueDate).toLocaleDateString() : '—'}</div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
+      </div>
+
+      {/* Desktop/Tablet: Table Body - Virtualized */}
       <div
         ref={parentRef}
-        className="flex-1 overflow-auto"
+        className="hidden flex-1 overflow-auto sm:block"
         style={{ height: '100%', overflowX: 'auto' }}
       >
         {filteredTasks.length === 0 ? (
