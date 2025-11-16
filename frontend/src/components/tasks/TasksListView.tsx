@@ -50,24 +50,44 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   const navigate = useNavigate();
 
   // Fetch tasks and users
+  const fetchData = async () => {
+    try {
+      setLoading(true);
+      const [tasksRes, usersRes] = await Promise.all([
+        api.get('/tasks'),
+        api.get('/users'),
+      ]);
+      setTasks(tasksRes.data);
+      setUsers(usersRes.data);
+    } catch (error) {
+      console.error('Failed to fetch data:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-        const [tasksRes, usersRes] = await Promise.all([
-          api.get('/tasks'),
-          api.get('/users'),
-        ]);
-        setTasks(tasksRes.data);
-        setUsers(usersRes.data);
-      } catch (error) {
-        console.error('Failed to fetch data:', error);
-      } finally {
-        setLoading(false);
+    fetchData();
+    
+    // Refresh when window regains focus (user comes back from another tab/window)
+    const handleFocus = () => {
+      fetchData();
+    };
+    
+    // Refresh when page becomes visible (user switches back to tab)
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        fetchData();
       }
     };
 
-    fetchData();
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, []);
 
   // Apply filters
@@ -155,10 +175,32 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
 
   return (
     <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
-      <TasksToolbar
-        users={users}
-        showColumnsButton={showColumnsButton}
-      />
+      <div className="relative">
+        <TasksToolbar
+          users={users}
+          showColumnsButton={showColumnsButton}
+        />
+        <button
+          onClick={fetchData}
+          disabled={loading}
+          className="absolute right-4 top-4 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
+          title="Refresh tasks"
+        >
+          <svg
+            className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+            />
+          </svg>
+        </button>
+      </div>
 
       {/* Mobile: Tabs view (no horizontal scroll) */}
       <div className="px-4 pb-3 sm:hidden">
