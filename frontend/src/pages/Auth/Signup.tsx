@@ -96,7 +96,7 @@ const Signup: React.FC = () => {
             Create Account
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Join Nagrik TaskFlow today
+            Join EagleEye .360 today
           </Typography>
         </Box>
 

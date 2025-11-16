@@ -85,7 +85,7 @@ const Signup = () => {
     <div className="min-h-screen flex items-center justify-center bg-gray-50">
       <div className="max-w-md w-full space-y-8 p-8 bg-white rounded-lg shadow-md">
         <div>
-          <h2 className="text-3xl font-bold text-center text-gray-900">Nagrik TaskFlow</h2>
+          <h2 className="text-3xl font-bold text-center text-gray-900">EagleEye .360</h2>
           <p className="mt-2 text-center text-gray-600">Create a new account</p>
         </div>
         
