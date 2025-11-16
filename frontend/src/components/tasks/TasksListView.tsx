@@ -264,11 +264,11 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
         </div>
       </div>
 
-      {/* Desktop/Tablet: Scrollable container with header and body */}
+      {/* Desktop/Tablet: Single scrollable container for header and body */}
       <div className="hidden flex-1 flex-col sm:flex overflow-hidden">
-        {/* Table header - scrolls with content */}
-        <div className="border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-800/95">
-          <div className="overflow-x-auto">
+        <div className="flex-1 overflow-auto">
+          {/* Table header - scrolls with body */}
+          <div className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-800/95">
             <div className="flex items-center px-4 py-3" style={{ minWidth: '1400px' }}>
               {visibleColumns.map((column) => (
                 <div
@@ -281,13 +281,11 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
               ))}
             </div>
           </div>
-        </div>
 
-        {/* Table body - scrolls with header */}
-        <div className="flex-1 overflow-auto">
+          {/* Table body - scrolls with header */}
           <div style={{ minWidth: '1400px' }}>
             {filteredTasks.length === 0 ? (
-              <div className="flex h-full items-center justify-center">
+              <div className="flex h-full items-center justify-center" style={{ minHeight: '400px' }}>
                 <div className="text-center">
                   <svg
                     className="mx-auto h-16 w-16 text-slate-400"
