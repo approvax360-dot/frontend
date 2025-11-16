@@ -15,7 +15,7 @@ import AdminPanel from '../pages/AdminPanel';
 import TestLogin from '../pages/TestLogin';
 import ReceptionDashboard from '../pages/Reception/ReceptionDashboard';
 import ChequeCreate from '../pages/Cheques/ChequeCreate';
-import MyTasksPage from './MyTasksPage';
+import MyTasksPage from '../pages/MyTasksPage';
 
 const PrivateRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated } = useAuth();
