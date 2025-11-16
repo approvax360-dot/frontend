@@ -20,9 +20,10 @@ const MyTasksPage: React.FC = () => {
       setLoading(true);
       const response = await api.get('/personal-tasks');
       setTasks(response.data);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to fetch personal tasks', error);
-      alert('Could not load your tasks.');
+      const errorMessage = error.response?.data?.error || error.message || 'Could not load your tasks.';
+      alert(errorMessage);
     } finally {
       setLoading(false);
     }
@@ -40,8 +41,10 @@ const MyTasksPage: React.FC = () => {
       const response = await api.post('/personal-tasks', { title: newTaskTitle.trim() });
       setTasks(prev => [response.data, ...prev]);
       setNewTaskTitle('');
-    } catch (error) {
-      alert('Failed to create task.');
+    } catch (error: any) {
+      console.error('Failed to create task:', error);
+      const errorMessage = error.response?.data?.error || error.message || 'Failed to create task.';
+      alert(errorMessage);
     }
   };
 
@@ -50,8 +53,10 @@ const MyTasksPage: React.FC = () => {
       const updatedTask = { ...task, completed: !task.completed };
       await api.put(`/personal-tasks/${task.id}`, { completed: updatedTask.completed });
       setTasks(prev => prev.map(t => t.id === task.id ? updatedTask : t));
-    } catch (error) {
-      alert('Failed to update task.');
+    } catch (error: any) {
+      console.error('Failed to update task:', error);
+      const errorMessage = error.response?.data?.error || error.message || 'Failed to update task.';
+      alert(errorMessage);
     }
   };
   
@@ -60,8 +65,10 @@ const MyTasksPage: React.FC = () => {
     try {
       await api.delete(`/personal-tasks/${id}`);
       setTasks(prev => prev.filter(t => t.id !== id));
-    } catch (error) {
-      alert('Failed to delete task.');
+    } catch (error: any) {
+      console.error('Failed to delete task:', error);
+      const errorMessage = error.response?.data?.error || error.message || 'Failed to delete task.';
+      alert(errorMessage);
     }
   }
 

@@ -84,7 +84,7 @@ const EagleEyeApp = () => {
             }
           />
           <Route
-            path="/admin/users"
+            path="/admin"
             element={
               <AdminRoute>
                 <AdminPanel />
