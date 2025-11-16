@@ -1,6 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useVirtualizer } from '@tanstack/react-virtual';
 import { useColumnStore } from '../../stores/columnStore';
 import { useFilterStore } from '../../stores/filterStore';
 import { useAuth } from '../../contexts/AuthContext';
@@ -171,14 +170,6 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     return result;
   }, [tasks, filters, meMode, user]);
 
-  // Virtual scrolling setup
-  const parentRef = useRef<HTMLDivElement | null>(null);
-  const virtualizer = useVirtualizer({
-    count: filteredTasks.length,
-    getScrollElement: () => parentRef.current,
-    estimateSize: () => 48, // Row height
-    overscan: 10,
-  });
 
   const visibleColumns = columns.filter((c) => c.visible).sort((a, b) => a.order - b.order);
 
@@ -383,45 +374,6 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
             </div>
           );
         })()}
-      </div>
-
-                {filters.searchQuery || filters.selectedStatuses.length > 0
-                  ? 'Try adjusting your filters'
-                  : 'Get started by creating a new task'}
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div
-            style={{
-              height: `${virtualizer.getTotalSize()}px`,
-              width: '100%',
-              minWidth: '1400px',
-              position: 'relative',
-            }}
-          >
-            {virtualizer.getVirtualItems().map((virtualRow) => {
-              const task = filteredTasks[virtualRow.index];
-              return (
-                <div
-                  key={virtualRow.key}
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    width: '100%',
-                    minWidth: '1400px',
-                    height: `${virtualRow.size}px`,
-                    transform: `translateY(${virtualRow.start}px)`,
-                  }}
-                >
-                  <TaskRow task={task} columns={visibleColumns} />
-                </div>
-              );
-            })}
-          </div>
-        )}
-        </div>
       </div>
 
       {/* Footer with count */}
