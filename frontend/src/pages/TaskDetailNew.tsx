@@ -245,6 +245,7 @@ const TaskDetailNew = () => {
     if (typeof window === 'undefined') return false;
     return window.matchMedia('(max-width: 768px)').matches;
   }, []);
+  const [mobileTab, setMobileTab] = useState<'comments' | 'activity'>('comments');
 
   useEffect(() => {
     const loadInitial = async () => {
@@ -516,7 +517,36 @@ const TaskDetailNew = () => {
         </div>
       </header>
 
-      <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-12 gap-6 overflow-y-auto px-4 py-6 sm:px-6">
+      {/* Mobile bottom tab bar */}
+      {isMobile && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 p-2 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              onClick={() => setMobileTab('comments')}
+              className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                mobileTab === 'comments'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+              }`}
+            >
+              Comments
+            </button>
+            <button
+              onClick={() => setMobileTab('activity')}
+              className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                mobileTab === 'activity'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+              }`}
+            >
+              Activity
+            </button>
+          </div>
+        </div>
+      )}
+
+      <main className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-12 gap-6 overflow-y-auto px-4 py-6 sm:px-6 ${isMobile ? 'pb-24' : ''}`}>
+        {( !isMobile || mobileTab === 'comments') && (
         <div className="col-span-12 md:col-span-8 flex min-w-0 flex-col gap-6 pb-24 lg:pb-0">
           <SectionCard
             title="Overview"
@@ -769,24 +799,29 @@ const TaskDetailNew = () => {
             </div>
           </SectionCard>
         </div>
+        )}
 
         <aside className="col-span-12 md:col-span-4">
           <div className="relative">
-            <div className="sticky top-20 z-10 space-y-4">
-              <section>
-                <CommentsPanel
-                  taskId={task.id}
-                  comments={(timeline.filter(t => t.type === 'comment') as any) || []}
-                  commentValue={comment}
-                  onChangeComment={setComment}
-                  onSubmit={handleAddComment}
-                  isSubmitting={commentBusy}
-                  headerExtras={<Badge variant={task.approvalStatus ?? 'none'} />}
-                />
-              </section>
-              <section>
-                <TimelinePanel items={timeline} />
-              </section>
+            <div className={`${isMobile ? '' : 'sticky top-20'} z-10 space-y-4`}>
+              {(!isMobile || mobileTab === 'comments') && (
+                <section>
+                  <CommentsPanel
+                    taskId={task.id}
+                    comments={(timeline.filter(t => t.type === 'comment') as any) || []}
+                    commentValue={comment}
+                    onChangeComment={setComment}
+                    onSubmit={handleAddComment}
+                    isSubmitting={commentBusy}
+                    headerExtras={<Badge variant={task.approvalStatus ?? 'none'} />}
+                  />
+                </section>
+              )}
+              {(!isMobile || mobileTab === 'activity') && (
+                <section>
+                  <TimelinePanel items={timeline} />
+                </section>
+              )}
             </div>
           </div>
         </aside>

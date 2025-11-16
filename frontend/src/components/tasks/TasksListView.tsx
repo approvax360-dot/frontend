@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useColumnStore } from '../../stores/columnStore';
 import { useFilterStore } from '../../stores/filterStore';
@@ -46,6 +47,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   const { columns } = useColumnStore();
   const filters = useFilterStore();
   const [mobileTab, setMobileTab] = useState<'all' | 'open' | 'in_progress' | 'pending_approval' | 'approved' | 'rejected'>('all');
+  const navigate = useNavigate();
 
   // Fetch tasks and users
   useEffect(() => {
@@ -221,7 +223,11 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
           return (
             <div className="space-y-3 pb-4">
               {tabFiltered.map((task) => (
-                <div key={task.id} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+                <button
+                  key={task.id}
+                  onClick={() => navigate(`/tasks/${task.id}`)}
+                  className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700/60"
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">
@@ -245,7 +251,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
                       <div className="font-medium">{task.dueDate ? new Date(task.dueDate).toLocaleDateString() : '—'}</div>
                     </div>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           );

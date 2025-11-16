@@ -62,6 +62,7 @@ const EagleEyeApp = () => {
           <Route path="/waiting-on" element={<WaitingOn />} />
           <Route path="/tasks/create" element={<TaskCreateNew />} />
           <Route path="/tasks/:id" element={<TaskDetailNew />} />
+          <Route path="/tasks/:id" element={<TaskDetailNew />} />
           <Route path="/tasks/:id/edit" element={<TaskEdit />} />
           <Route
             path="/reception/cheques"
