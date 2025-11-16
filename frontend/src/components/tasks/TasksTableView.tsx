@@ -835,8 +835,8 @@ const TasksTableView = () => {
   const virtualRows = rowVirtualizer.getVirtualItems();
   const paddingTop = virtualRows.length > 0 ? virtualRows[0]?.start ?? 0 : 0;
   const paddingBottom =
-    virtualRows.length > 0
-      ? (rowVirtualizer.getTotalSize() - (virtualRows[virtualRows.length - 1]?.end ?? 0)) ?? 0
+    virtualRows.length > 0 && virtualRows[virtualRows.length - 1]
+      ? Math.max(0, rowVirtualizer.getTotalSize() - virtualRows[virtualRows.length - 1].end)
       : 0;
 
   const [dragColumnId, setDragColumnId] = useState<string | null>(null);
