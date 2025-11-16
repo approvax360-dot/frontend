@@ -88,6 +88,24 @@ app.get('/health', (req, res) => {
   res.json({ status: 'OK', timestamp: new Date().toISOString() });
 });
 
+// Route verification endpoint (for debugging)
+app.get('/api/routes', (req, res) => {
+  res.json({
+    routes: [
+      '/api/auth',
+      '/api/users',
+      '/api/departments',
+      '/api/tasks',
+      '/api/admin/templates',
+      '/api/dashboard',
+      '/api/documents',
+      '/api/settings',
+      '/api/personal-tasks',
+    ],
+    timestamp: new Date().toISOString(),
+  });
+});
+
 // API routes
 // Apply more lenient limiter to auth routes (user switching)
 app.use('/api/auth', authLimiter);
