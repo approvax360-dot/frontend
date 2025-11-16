@@ -17,6 +17,7 @@ const ProjectsSidebar = () => {
   const baseNavigationLinks = [
     { path: '/workspace', label: 'All Tasks', icon: '📋' },
     { path: '/approval-bucket', label: 'Approval Bucket', icon: '✓' },
+    { path: '/resubmission', label: 'Resubmission', icon: '🔄' },
     { path: '/waiting-on', label: 'Waiting On', icon: '⏳' },
   ];
   const roleLinks: { path: string; label: string; icon: string }[] = [];

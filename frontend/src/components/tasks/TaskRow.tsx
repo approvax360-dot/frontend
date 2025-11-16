@@ -32,7 +32,7 @@ const STATUS_STYLES: Record<string, string> = {
   open: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
   in_progress: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
   pending_approval: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400',
-  approved: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
+          completed: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
   rejected: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
 };
 
@@ -113,7 +113,7 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
         
         const approvalColors: Record<string, string> = {
           pending: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400',
-          approved: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
+          completed: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
           rejected: 'bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-400',
           partial: 'bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-400',
         };
@@ -200,7 +200,8 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
   return (
     <div
       onClick={handleClick}
-      className="flex items-center border-b border-slate-200 bg-white px-4 py-3 transition-colors hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700/50 min-w-[1400px]"
+      className="flex items-center border-b border-slate-200 bg-white px-4 py-3 transition-colors hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700/50"
+      style={{ minWidth: '1400px' }}
     >
       {columns.map((column) => (
         <div

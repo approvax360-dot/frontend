@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext';
 import AppShell from '../components/shell/AppShell';
 import EagleEyeHome from './EagleEyeHome';
 import ApprovalBucket from '../pages/ApprovalBucket';
+import ResubmissionBucket from '../pages/ResubmissionBucket';
 import WaitingOn from '../pages/WaitingOn';
 import TaskDetailNew from '../pages/TaskDetailNew';
 import TaskCreateNew from '../pages/TaskCreateNew';
@@ -59,6 +60,7 @@ const EagleEyeApp = () => {
         >
           <Route path="/workspace" element={<EagleEyeHome />} />
           <Route path="/approval-bucket" element={<ApprovalBucket />} />
+          <Route path="/resubmission" element={<ResubmissionBucket />} />
           <Route path="/waiting-on" element={<WaitingOn />} />
           <Route path="/tasks/create" element={<TaskCreateNew />} />
           <Route path="/tasks/:id" element={<TaskDetailNew />} />

@@ -34,6 +34,8 @@ interface Task {
   recurrenceType?: string | null;
   recurrenceRule?: string | null;
   amount?: number | null;
+  requiresResubmission?: boolean;
+  rejectionReason?: string | null;
   createdAt: string;
   updatedAt: string;
   creator: TaskUser;
@@ -100,7 +102,7 @@ const priorityLabel = (flag?: string | null) => {
 
 const approvalBadgeStyles: Record<string, string> = {
   pending: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
-  approved: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
+  completed: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
   rejected: 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300',
   partial: 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300',
   none: 'bg-slate-100 text-slate-700 dark:bg-slate-800/60 dark:text-slate-300',
@@ -110,7 +112,7 @@ const statusBadgeStyles: Record<string, string> = {
   open: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',
   in_progress: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300',
   pending_approval: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300',
-  approved: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
+  completed: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
   rejected: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300',
 };
 
@@ -118,7 +120,7 @@ const statusAccentStyles: Record<string, string> = {
   open: 'bg-blue-400',
   in_progress: 'bg-amber-400',
   pending_approval: 'bg-purple-400',
-  approved: 'bg-emerald-400',
+  completed: 'bg-emerald-400',
   rejected: 'bg-rose-400',
 };
 
@@ -129,7 +131,7 @@ const STATUS_OPTIONS = [
   { value: 'open', label: 'Open', description: 'Task yet to start' },
   { value: 'in_progress', label: 'In Progress', description: 'Work has started' },
   { value: 'pending_approval', label: 'Pending Approval', description: 'Waiting for reviewer sign-off' },
-  { value: 'approved', label: 'Approved', description: 'Task completed and approved' },
+      { value: 'completed', label: 'Completed', description: 'Task completed and approved' },
   { value: 'rejected', label: 'Rejected', description: 'Changes requested' },
 ] as const;
 
@@ -287,7 +289,7 @@ const TaskDetailNew = () => {
         approversData.length > 0 &&
         (item.action === 'submitted_for_approval' ||
           item.action === 'approval_workflow_created' ||
-          item.action === 'approved' ||
+          item.action === 'completed' ||
           item.action === 'rejected')
       ) {
         return {
@@ -481,7 +483,7 @@ const TaskDetailNew = () => {
       // Show success message if available
       if (response.data?.message) {
         // Could use a toast here if available
-        console.log('Approved:', response.data.message);
+        console.log('Completed:', response.data.message);
       }
     } catch (error: any) {
       const errorMsg = error.response?.data?.error || error.response?.data?.message || 'Failed to approve task';
@@ -725,6 +727,36 @@ const TaskDetailNew = () => {
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-600 dark:text-slate-300">
                   {task.description}
                 </p>
+              </div>
+            )}
+            {task.requiresResubmission && task.rejectionReason && (
+              <div className="mt-6 rounded-lg border border-rose-200 bg-rose-50 p-4 dark:border-rose-800 dark:bg-rose-900/20">
+                <div className="flex items-start gap-3">
+                  <svg
+                    className="h-5 w-5 flex-shrink-0 text-rose-600 dark:text-rose-400"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+                    />
+                  </svg>
+                  <div className="flex-1">
+                    <p className="text-sm font-semibold text-rose-900 dark:text-rose-300">
+                      Rejection Reason
+                    </p>
+                    <p className="mt-1 text-sm text-rose-700 dark:text-rose-400">
+                      {task.rejectionReason}
+                    </p>
+                    <p className="mt-2 text-xs text-rose-600 dark:text-rose-500">
+                      This task requires resubmission. Please address the feedback above and resubmit.
+                    </p>
+                  </div>
+                </div>
               </div>
             )}
           </SectionCard>

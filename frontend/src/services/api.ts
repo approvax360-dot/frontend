@@ -51,27 +51,29 @@ axiosInstance.interceptors.response.use(
     if (error.response?.status === 429 && config) {
       const retryCount = config._retryCount || 0;
       
+      // Get retry-after from header or response body
+      const retryAfterHeader = error.response.headers['retry-after'];
+      const retryAfterBody = error.response.data?.retryAfter;
+      const retryAfter = retryAfterHeader || retryAfterBody || 5; // Default 5 seconds
+      
       if (retryCount < MAX_RETRIES) {
         config._retryCount = retryCount + 1;
         
-        // Exponential backoff: 1s, 2s, 4s
-        const delay = INITIAL_RETRY_DELAY * Math.pow(2, retryCount);
+        // Use server-provided retry-after or exponential backoff
+        const delay = retryAfterHeader ? parseInt(retryAfterHeader) * 1000 : 
+                     retryAfterBody ? retryAfterBody * 1000 :
+                     INITIAL_RETRY_DELAY * Math.pow(2, retryCount);
         
-        // Check if server provided Retry-After header
-        const retryAfter = error.response.headers['retry-after'];
-        const waitTime = retryAfter ? parseInt(retryAfter) * 1000 : delay;
+        console.log(`[API] Rate limited (${error.response.data?.code || 'RATE_LIMIT'}). Retrying in ${delay}ms (attempt ${retryCount + 1}/${MAX_RETRIES})`);
         
-        console.log(`[API] Rate limited. Retrying in ${waitTime}ms (attempt ${retryCount + 1}/${MAX_RETRIES})`);
-        
-        await wait(waitTime);
+        await wait(delay);
         
         return axiosInstance.request(config);
       } else {
         console.error('[API] Max retries reached for rate limit');
-        // Create a more user-friendly error
-        const friendlyError = new Error(
-          'Server is busy. Please wait a moment and try again.'
-        ) as AxiosError;
+        // Create a more user-friendly error with server message
+        const serverMessage = error.response.data?.error || 'Server is busy. Please wait a moment and try again.';
+        const friendlyError = new Error(serverMessage) as AxiosError;
         friendlyError.response = error.response;
         return Promise.reject(friendlyError);
       }

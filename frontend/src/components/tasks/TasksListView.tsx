@@ -53,7 +53,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   const { columns } = useColumnStore();
   const filters = useFilterStore();
   const { user } = useAuth();
-  const [mobileTab, setMobileTab] = useState<'all' | 'open' | 'in_progress' | 'pending_approval' | 'approved' | 'rejected'>('all');
+  const [mobileTab, setMobileTab] = useState<'all' | 'open' | 'in_progress' | 'pending_approval' | 'completed' | 'rejected'>('all');
   const [meMode, setMeMode] = useState(() => {
     const saved = localStorage.getItem('taskflow-me-mode');
     return saved === 'true';
@@ -250,7 +250,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
               { key: 'pending_approval', label: 'Pending' },
               { key: 'in_progress', label: 'In Progress' },
               { key: 'open', label: 'Open' },
-              { key: 'approved', label: 'Approved' },
+              { key: 'completed', label: 'Completed' },
               { key: 'rejected', label: 'Rejected' },
             ].map((tab) => (
               <button
@@ -271,7 +271,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
 
       {/* Desktop/Tablet table header */}
       <div className="sticky top-0 z-10 hidden border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-800/95 sm:block">
-        <div className="flex items-center px-4 py-3 min-w-[1400px]">
+        <div className="flex items-center px-4 py-3" style={{ minWidth: '1400px' }}>
           {visibleColumns.map((column) => (
             <div
               key={column.key}
@@ -340,11 +340,11 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       </div>
 
       {/* Desktop/Tablet: Table Body - Virtualized */}
-      <div className="hidden flex-1 overflow-x-auto w-full sm:block" style={{ overflowX: 'auto' }}>
+      <div className="hidden flex-1 w-full sm:block" style={{ overflowX: 'auto', overflowY: 'auto' }}>
         <div
           ref={parentRef}
           className="h-full"
-          style={{ minWidth: '1400px', width: '100%' }}
+          style={{ minWidth: '1400px' }}
         >
         {filteredTasks.length === 0 ? (
           <div className="flex h-full items-center justify-center">
