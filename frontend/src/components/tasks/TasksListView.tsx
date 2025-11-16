@@ -385,33 +385,6 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
         })()}
       </div>
 
-      {/* Desktop/Tablet: Table Body - Virtualized */}
-      <div className="hidden flex-1 w-full sm:block" style={{ overflowX: 'auto', overflowY: 'auto' }}>
-        <div
-          ref={parentRef}
-          className="h-full"
-          style={{ minWidth: '1400px' }}
-        >
-        {filteredTasks.length === 0 ? (
-          <div className="flex h-full items-center justify-center">
-            <div className="text-center">
-              <svg
-                className="mx-auto h-16 w-16 text-slate-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={1.5}
-                  d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"
-                />
-              </svg>
-              <h3 className="mt-4 text-lg font-medium text-slate-900 dark:text-slate-100">
-                No tasks found
-              </h3>
-              <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
                 {filters.searchQuery || filters.selectedStatuses.length > 0
                   ? 'Try adjusting your filters'
                   : 'Get started by creating a new task'}
