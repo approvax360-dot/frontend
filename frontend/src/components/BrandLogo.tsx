@@ -5,7 +5,7 @@ const BrandLogo = () => {
   return (
     <Link
       to="/"
-      aria-label="EagleEye by Nagrik — go to dashboard"
+      aria-label="EagleEye .360 — go to dashboard"
       className="flex items-center gap-3 hover:translate-y-[-1px] hover:scale-[1.01] transition-transform duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-cyan-400"
       role="link"
     >
@@ -29,9 +29,9 @@ const BrandLogo = () => {
       </div>
       <div className="leading-tight">
         <div className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-50">
-          EagleEye
+          EagleEye.360
         </div>
-        <div className="text-xs text-slate-500 dark:text-slate-400">by Nagrik</div>
+        <div className="text-xs text-slate-500 dark:text-slate-400">Workflow intelligence</div>
       </div>
     </Link>
   );
