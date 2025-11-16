@@ -51,18 +51,28 @@ const MyTasksPage: React.FC = () => {
     if (!newTaskTitle.trim()) return;
 
     try {
+      console.log('Creating task:', { title: newTaskTitle.trim(), dueDate: newTaskDueDate });
       const response = await api.post('/personal-tasks', {
         title: newTaskTitle.trim(),
         content: null,
         dueDate: newTaskDueDate ? newTaskDueDate.toISOString() : null,
       });
+      console.log('Task created successfully:', response.data);
       setTasks(prev => [response.data, ...prev]);
       setNewTaskTitle('');
       setNewTaskDueDate(null);
     } catch (error: any) {
       console.error('Failed to create task:', error);
+      console.error('Error details:', {
+        status: error.response?.status,
+        statusText: error.response?.statusText,
+        data: error.response?.data,
+        message: error.message,
+        url: error.config?.url,
+        baseURL: error.config?.baseURL,
+      });
       const errorMessage = error.response?.data?.error || error.message || 'Failed to create task.';
-      alert(errorMessage);
+      alert(`Error: ${errorMessage}\n\nStatus: ${error.response?.status || 'Unknown'}\nURL: ${error.config?.url || 'Unknown'}`);
     }
   };
 

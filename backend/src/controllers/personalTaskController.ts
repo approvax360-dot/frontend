@@ -18,8 +18,13 @@ export const getPersonalTasks = async (req: AuthRequest, res: Response) => {
 // Create a new personal task
 export const createPersonalTask = async (req: AuthRequest, res: Response) => {
   try {
+    console.log('[createPersonalTask] Request received:', {
+      body: req.body,
+      userId: req.user?.userId,
+    });
     const { title, content, dueDate } = req.body;
     if (!title) {
+      console.log('[createPersonalTask] Validation failed: title is required');
       return res.status(400).json({ error: 'Title is required' });
     }
     const newTask = await prisma.personalTask.create({
@@ -30,8 +35,10 @@ export const createPersonalTask = async (req: AuthRequest, res: Response) => {
         userId: req.user!.userId,
       },
     });
+    console.log('[createPersonalTask] Task created successfully:', newTask.id);
     res.status(201).json(newTask);
   } catch (error) {
+    console.error('[createPersonalTask] Error:', error);
     res.status(500).json({ error: 'Failed to create personal task' });
   }
 };

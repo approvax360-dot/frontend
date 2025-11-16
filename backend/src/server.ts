@@ -112,7 +112,14 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 
 // 404 handler
 app.use('*', (req, res) => {
-  res.status(404).json({ error: 'Route not found' });
+  console.log(`[404] Route not found: ${req.method} ${req.originalUrl}`);
+  console.log(`[404] Available routes include: /api/personal-tasks`);
+  res.status(404).json({ 
+    error: 'Route not found',
+    method: req.method,
+    path: req.originalUrl,
+    message: `The route ${req.method} ${req.originalUrl} was not found on this server.`
+  });
 });
 
 // Start server
