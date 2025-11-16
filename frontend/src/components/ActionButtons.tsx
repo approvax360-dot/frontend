@@ -9,6 +9,8 @@ interface ActionButtonsProps {
   onComplete: () => void;
   onStart: () => void;
   onBackToOpen: () => void;
+  approveBusy?: boolean;
+  rejectBusy?: boolean;
 }
 
 export default function ActionButtons({
@@ -20,6 +22,8 @@ export default function ActionButtons({
   onComplete,
   onStart,
   onBackToOpen,
+  approveBusy = false,
+  rejectBusy = false,
 }: ActionButtonsProps) {
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -30,7 +34,13 @@ export default function ActionButtons({
       case 'in_progress':
         return { label: 'Submit for Approval', onClick: onComplete, className: 'bg-cyan-400 text-slate-900 hover:bg-cyan-300 focus:ring-cyan-400' };
       case 'pending_approval':
-        return { label: 'Approve', onClick: onApprove, className: `bg-cyan-400 text-slate-900 hover:bg-cyan-300 focus:ring-cyan-400 ${!canApprove ? 'opacity-60 cursor-not-allowed' : ''}`, disabled: !canApprove, title: !canApprove ? 'Only approvers can perform this action' : 'Approve' };
+        return { 
+          label: approveBusy ? 'Approving...' : 'Approve', 
+          onClick: onApprove, 
+          className: `bg-cyan-400 text-slate-900 hover:bg-cyan-300 focus:ring-cyan-400 ${!canApprove || approveBusy ? 'opacity-60 cursor-not-allowed' : ''}`, 
+          disabled: !canApprove || approveBusy, 
+          title: !canApprove ? 'Only approvers can perform this action' : approveBusy ? 'Approving...' : 'Approve this task'
+        };
       default:
         return undefined;
     }
@@ -95,11 +105,12 @@ export default function ActionButtons({
                     </div>
                     <button
                       onClick={() => { setMenuOpen(false); onReject(); }}
-                      className="inline-flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-slate-900 transition hover:bg-amber-500/80"
+                      disabled={rejectBusy}
+                      className="inline-flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-slate-900 transition hover:bg-amber-500/80 disabled:opacity-50 disabled:cursor-not-allowed"
                       style={{ backgroundColor: 'rgba(245, 158, 11, 0.2)' }}
                     >
                       <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                      Request Changes…
+                      {rejectBusy ? 'Rejecting...' : 'Request Changes…'}
                     </button>
                   </>
                 )}

@@ -148,16 +148,17 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
 
       case 'flag':
         const flag = (task.flag as TaskFlag) || 'NONE';
+        if (!task.flag || flag === 'NONE') {
+          return <span className="text-slate-400 text-sm" aria-hidden="true">—</span>;
+        }
         return (
           <div className="flex items-center gap-1">
             <span className={`text-lg ${FLAG_COLORS[flag]}`}>
               {FLAG_ICONS[flag]}
             </span>
-            {flag !== 'NONE' && (
-              <span className="text-xs text-slate-600 dark:text-slate-400">
-                {flag.replace(/_/g, ' ')}
-              </span>
-            )}
+            <span className="text-xs text-slate-600 dark:text-slate-400">
+              {flag.replace(/_/g, ' ')}
+            </span>
           </div>
         );
 

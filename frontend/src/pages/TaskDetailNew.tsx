@@ -216,7 +216,11 @@ const parseRecurrenceSummary = (type?: string | null, rule?: string | null) => {
 const resolveAttachmentUrl = (filepath: string) => {
   if (!filepath) return '#';
   if (filepath.startsWith('http')) return filepath;
-  const base = (import.meta.env.VITE_API_URL || api.defaults.baseURL || '').replace(/\/$/, '');
+  const apiBase = import.meta.env.VITE_API_URL || 
+    (import.meta.env.MODE === 'development' 
+      ? 'http://localhost:3001/api' 
+      : 'https://taskflow-backend-53y4.onrender.com/api');
+  const base = apiBase.replace(/\/$/, '');
   const baseWithoutApi = base.replace(/\/api$/, '');
   const normalizedPath = filepath.startsWith('/') ? filepath : `/${filepath}`;
   return `${baseWithoutApi}${normalizedPath}`;
@@ -240,6 +244,8 @@ const TaskDetailNew = () => {
   const [uploadBusy, setUploadBusy] = useState(false);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
+  const [approveBusy, setApproveBusy] = useState(false);
+  const [rejectBusy, setRejectBusy] = useState(false);
 
   const isMobile = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -465,25 +471,45 @@ const TaskDetailNew = () => {
   };
 
   const handleApprove = async () => {
-    if (!id) return;
+    if (!id || approveBusy) return;
     if (!confirm('Approve this task?')) return;
+    
+    setApproveBusy(true);
     try {
-      await api.post(`/tasks/${id}/approve`);
+      const response = await api.post(`/tasks/${id}/approve`);
       await Promise.all([fetchTask(), fetchTimeline()]);
+      // Show success message if available
+      if (response.data?.message) {
+        // Could use a toast here if available
+        console.log('Approved:', response.data.message);
+      }
     } catch (error: any) {
-      alert(error.response?.data?.error || 'Failed to approve task');
+      const errorMsg = error.response?.data?.error || error.response?.data?.message || 'Failed to approve task';
+      alert(errorMsg);
+      console.error('Approve error:', error);
+    } finally {
+      setApproveBusy(false);
     }
   };
 
   const handleReject = async () => {
-    if (!id) return;
+    if (!id || rejectBusy) return;
     const reason = prompt('Reason for rejection (optional):');
     if (reason === null) return; // User cancelled
+    
+    setRejectBusy(true);
     try {
-      await api.post(`/tasks/${id}/reject`, { reason });
+      const response = await api.post(`/tasks/${id}/reject`, { reason: reason || undefined });
       await Promise.all([fetchTask(), fetchTimeline()]);
+      if (response.data?.message) {
+        console.log('Rejected:', response.data.message);
+      }
     } catch (error: any) {
-      alert(error.response?.data?.error || 'Failed to reject task');
+      const errorMsg = error.response?.data?.error || error.response?.data?.message || 'Failed to reject task';
+      alert(errorMsg);
+      console.error('Reject error:', error);
+    } finally {
+      setRejectBusy(false);
     }
   };
 
@@ -510,7 +536,7 @@ const TaskDetailNew = () => {
               ← Back
             </button>
             <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-              {task.title}
+              {task?.title || 'Loading task...'}
             </h1>
           </div>
           <div className="flex items-center gap-2" />
@@ -712,6 +738,8 @@ const TaskDetailNew = () => {
             onComplete={submitForApproval}
             onStart={() => updateStatus('in_progress')}
             onBackToOpen={() => updateStatus('open')}
+            approveBusy={approveBusy}
+            rejectBusy={rejectBusy}
           />
 
           {/* Priority & Recurrence remains under overview */}

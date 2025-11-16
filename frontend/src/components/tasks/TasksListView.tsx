@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useColumnStore } from '../../stores/columnStore';
 import { useFilterStore } from '../../stores/filterStore';
+import { useAuth } from '../../contexts/AuthContext';
 import TasksToolbar from './TasksToolbar';
 import TaskRow from './TaskRow';
 import api from '../../services/api';
@@ -19,6 +20,11 @@ interface Task {
   dueDate?: string;
   updatedAt: string;
   assignee?: {
+    id: string;
+    name: string;
+    email: string;
+  };
+  creator?: {
     id: string;
     name: string;
     email: string;
@@ -46,7 +52,12 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
 
   const { columns } = useColumnStore();
   const filters = useFilterStore();
+  const { user } = useAuth();
   const [mobileTab, setMobileTab] = useState<'all' | 'open' | 'in_progress' | 'pending_approval' | 'approved' | 'rejected'>('all');
+  const [meMode, setMeMode] = useState(() => {
+    const saved = localStorage.getItem('taskflow-me-mode');
+    return saved === 'true';
+  });
   const navigate = useNavigate();
 
   // Fetch tasks and users
@@ -93,6 +104,15 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   // Apply filters
   const filteredTasks = useMemo(() => {
     let result = [...tasks];
+
+    // Me Mode filter - show only tasks assigned to or created by current user
+    if (meMode && user) {
+      result = result.filter(
+        (task) =>
+          task.assignee?.id === user.id || 
+          task.creator?.id === user.id
+      );
+    }
 
     // Search filter
     if (filters.searchQuery) {
@@ -149,7 +169,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     }
 
     return result;
-  }, [tasks, filters]);
+  }, [tasks, filters, meMode, user]);
 
   // Virtual scrolling setup
   const parentRef = useRef<HTMLDivElement | null>(null);
@@ -173,6 +193,12 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     );
   }
 
+  const toggleMeMode = () => {
+    const newMode = !meMode;
+    setMeMode(newMode);
+    localStorage.setItem('taskflow-me-mode', String(newMode));
+  };
+
   return (
     <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
       <div className="relative">
@@ -180,26 +206,39 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
           users={users}
           showColumnsButton={showColumnsButton}
         />
-        <button
-          onClick={fetchData}
-          disabled={loading}
-          className="absolute right-4 top-4 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
-          title="Refresh tasks"
-        >
-          <svg
-            className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
+        <div className="absolute right-4 top-4 flex items-center gap-2">
+          <button
+            onClick={toggleMeMode}
+            className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition ${
+              meMode
+                ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+            }`}
+            title={meMode ? 'Show all tasks' : 'Show only my tasks'}
           >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-            />
-          </svg>
-        </button>
+            {meMode ? 'Me Mode' : 'All Tasks'}
+          </button>
+          <button
+            onClick={fetchData}
+            disabled={loading}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
+            title="Refresh tasks"
+          >
+            <svg
+              className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+              />
+            </svg>
+          </button>
+        </div>
       </div>
 
       {/* Mobile: Tabs view (no horizontal scroll) */}
@@ -301,11 +340,12 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       </div>
 
       {/* Desktop/Tablet: Table Body - Virtualized */}
-      <div
-        ref={parentRef}
-        className="hidden flex-1 overflow-auto sm:block"
-        style={{ height: '100%', overflowX: 'auto' }}
-      >
+      <div className="hidden flex-1 overflow-x-auto w-full sm:block" style={{ overflowX: 'auto' }}>
+        <div
+          ref={parentRef}
+          className="h-full"
+          style={{ minWidth: '1400px', width: '100%' }}
+        >
         {filteredTasks.length === 0 ? (
           <div className="flex h-full items-center justify-center">
             <div className="text-center">
@@ -362,6 +402,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
             })}
           </div>
         )}
+        </div>
       </div>
 
       {/* Footer with count */}

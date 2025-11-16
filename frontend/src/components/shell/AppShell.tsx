@@ -133,7 +133,7 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
 
       {/* Below the header: Sidebar + Main Content */}
       <div className="flex min-h-[calc(100vh-56px)]">
-        <aside className="hidden lg:flex flex-shrink-0 border-r border-slate-200 bg-white/80 backdrop-blur supports-[backdrop-filter]:bg-white/60 dark:border-slate-700 dark:bg-slate-800/80">
+        <aside className="hidden lg:flex flex-shrink-0 sticky top-[56px] h-[calc(100vh-56px)] z-10 border-r border-slate-200 bg-white/80 backdrop-blur supports-[backdrop-filter]:bg-white/60 dark:border-slate-700 dark:bg-slate-800/80">
           <div className="flex h-full w-full flex-col">
             {sidebar ?? <ProjectsSidebar />}
           </div>
