@@ -332,17 +332,20 @@ model HandoverOverride {
 }
 
 model PersonalTask {
-  id        String   @id @default(uuid())
-  title     String
-  content   String?
-  dueDate   DateTime?
-  completed Boolean  @default(false)
+  id          String   @id @default(uuid())
+  title       String
+  content     String?
+  dueDate     DateTime?
+  reminderAt  DateTime? // When to remind the user
+  category    String   @default("task") // 'task' | 'reminder' | 'meeting' | 'note'
+  priority    String   @default("medium") // 'low' | 'medium' | 'high'
+  completed   Boolean  @default(false)
   
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   @@map("personal_tasks")
 }

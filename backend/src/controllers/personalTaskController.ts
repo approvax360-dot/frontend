@@ -22,7 +22,7 @@ export const createPersonalTask = async (req: AuthRequest, res: Response) => {
       body: req.body,
       userId: req.user?.userId,
     });
-    const { title, content, dueDate } = req.body;
+    const { title, content, dueDate, reminderAt, category, priority } = req.body;
     if (!title) {
       console.log('[createPersonalTask] Validation failed: title is required');
       return res.status(400).json({ error: 'Title is required' });
@@ -32,6 +32,9 @@ export const createPersonalTask = async (req: AuthRequest, res: Response) => {
         title,
         content,
         dueDate: dueDate ? new Date(dueDate) : null,
+        reminderAt: reminderAt ? new Date(reminderAt) : null,
+        category: category || 'task',
+        priority: priority || 'medium',
         userId: req.user!.userId,
       },
     });
@@ -47,7 +50,7 @@ export const createPersonalTask = async (req: AuthRequest, res: Response) => {
 export const updatePersonalTask = async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const { title, content, dueDate, completed } = req.body;
+    const { title, content, dueDate, reminderAt, category, priority, completed } = req.body;
 
     const task = await prisma.personalTask.findUnique({ where: { id } });
     if (!task || task.userId !== req.user!.userId) {
@@ -60,6 +63,9 @@ export const updatePersonalTask = async (req: AuthRequest, res: Response) => {
         title,
         content,
         dueDate: dueDate ? new Date(dueDate) : null,
+        reminderAt: reminderAt ? new Date(reminderAt) : null,
+        category,
+        priority,
         completed,
       },
     });
