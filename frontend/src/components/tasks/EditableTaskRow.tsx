@@ -40,7 +40,7 @@ const TASK_STATUSES = [
   { value: 'open', label: 'Open' },
   { value: 'in_progress', label: 'In Progress' },
   { value: 'pending_approval', label: 'Pending Approval' },
-  { value: 'approved', label: 'Approved' },
+  { value: 'completed', label: 'Completed' },
   { value: 'rejected', label: 'Rejected' },
 ];
 

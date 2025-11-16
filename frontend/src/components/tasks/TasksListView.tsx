@@ -202,42 +202,46 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   return (
     <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
       <div className="relative">
-        <TasksToolbar
-          users={users}
-          showColumnsButton={showColumnsButton}
-        />
-        <div className="absolute right-4 top-4 flex items-center gap-2">
-          <button
-            onClick={toggleMeMode}
-            className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition ${
-              meMode
-                ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-            }`}
-            title={meMode ? 'Show all tasks' : 'Show only my tasks'}
-          >
-            {meMode ? 'Me Mode' : 'All Tasks'}
-          </button>
-          <button
-            onClick={fetchData}
-            disabled={loading}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
-            title="Refresh tasks"
-          >
-            <svg
-              className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex-1 min-w-0">
+            <TasksToolbar
+              users={users}
+              showColumnsButton={showColumnsButton}
+            />
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0 pt-4 pr-4">
+            <button
+              onClick={toggleMeMode}
+              className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition whitespace-nowrap ${
+                meMode
+                  ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+              }`}
+              title={meMode ? 'Show all tasks' : 'Show only my tasks'}
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-              />
-            </svg>
-          </button>
+              {meMode ? 'Me Mode' : 'All Tasks'}
+            </button>
+            <button
+              onClick={fetchData}
+              disabled={loading}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
+              title="Refresh tasks"
+            >
+              <svg
+                className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                />
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -269,18 +273,60 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
         </div>
       </div>
 
-      {/* Desktop/Tablet table header */}
-      <div className="sticky top-0 z-10 hidden border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-800/95 sm:block">
-        <div className="flex items-center px-4 py-3" style={{ minWidth: '1400px' }}>
-          {visibleColumns.map((column) => (
-            <div
-              key={column.key}
-              style={{ width: column.width, minWidth: column.width, maxWidth: column.width }}
-              className="px-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider dark:text-slate-400 flex-shrink-0"
-            >
-              {column.label}
+      {/* Desktop/Tablet: Scrollable container with header and body */}
+      <div className="hidden flex-1 flex-col sm:flex overflow-hidden">
+        {/* Table header - scrolls with content */}
+        <div className="border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-800/95">
+          <div className="overflow-x-auto">
+            <div className="flex items-center px-4 py-3" style={{ minWidth: '1400px' }}>
+              {visibleColumns.map((column) => (
+                <div
+                  key={column.key}
+                  style={{ width: column.width, minWidth: column.width, maxWidth: column.width }}
+                  className="px-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider dark:text-slate-400 flex-shrink-0"
+                >
+                  {column.label}
+                </div>
+              ))}
             </div>
-          ))}
+          </div>
+        </div>
+
+        {/* Table body - scrolls with header */}
+        <div className="flex-1 overflow-auto">
+          <div style={{ minWidth: '1400px' }}>
+            {filteredTasks.length === 0 ? (
+              <div className="flex h-full items-center justify-center">
+                <div className="text-center">
+                  <svg
+                    className="mx-auto h-16 w-16 text-slate-400"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+                    />
+                  </svg>
+                  <h3 className="mt-2 text-sm font-medium text-slate-900 dark:text-slate-100">No tasks</h3>
+                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                    {filters.searchQuery || Object.keys(filters).some((k) => k !== 'searchQuery' && filters[k as keyof typeof filters])
+                      ? 'No tasks match your filters.'
+                      : 'Get started by creating a new task.'}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div>
+                {filteredTasks.map((task) => (
+                  <TaskRow key={task.id} task={task} columns={visibleColumns} />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

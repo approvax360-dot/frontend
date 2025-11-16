@@ -13,7 +13,7 @@ const STATUS_META = {
   open: { label: 'Open', chipClass: 'bg-slate-700/70 text-slate-200' },
   in_progress: { label: 'In Progress', chipClass: 'bg-amber-400/80 text-slate-900' },
   pending_approval: { label: 'Pending Approval', chipClass: 'bg-violet-400/80 text-slate-900' },
-  approved: { label: 'Approved', chipClass: 'bg-emerald-300/80 text-emerald-900' },
+  completed: { label: 'Completed', chipClass: 'bg-emerald-300/80 text-emerald-900' },
   rejected: { label: 'Rejected', chipClass: 'bg-rose-400/80 text-white' },
 } as const;
 

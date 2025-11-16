@@ -96,13 +96,15 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
         );
 
       case 'status':
+        const statusLabel = task.status === 'approved' ? 'completed' : task.status;
+        const displayLabel = statusLabel === 'completed' ? 'Completed' : statusLabel.replace(/_/g, ' ');
         return (
           <span
             className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${
-              STATUS_STYLES[task.status] || 'bg-slate-100 text-slate-800'
+              STATUS_STYLES[statusLabel] || 'bg-slate-100 text-slate-800'
             }`}
           >
-            {task.status.replace(/_/g, ' ')}
+            {displayLabel}
           </span>
         );
 

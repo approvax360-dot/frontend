@@ -45,7 +45,7 @@ const STATUS_LABELS: Record<string, string> = {
   open: 'Open',
   in_progress: 'In Progress',
   pending_approval: 'Pending Approval',
-  approved: 'Approved',
+  completed: 'Completed',
   rejected: 'Rejected',
 };
 
@@ -53,7 +53,7 @@ const STATUS_BADGE_CLASSES: Record<string, string> = {
   open: 'bg-slate-700/70 text-slate-200',
   in_progress: 'bg-amber-300 text-slate-900',
   pending_approval: 'bg-violet-300 text-slate-900',
-  approved: 'bg-emerald-300 text-emerald-900',
+  completed: 'bg-emerald-300 text-emerald-900',
   rejected: 'bg-rose-400 text-white',
 };
 

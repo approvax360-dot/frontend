@@ -57,11 +57,13 @@ const Login = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <div className="max-w-md w-full space-y-8 p-8 bg-white rounded-lg shadow-md">
+    <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-slate-900">
+      <div className="max-w-md w-full space-y-8 p-8 bg-white dark:bg-slate-800 rounded-lg shadow-md">
         <div className="flex flex-col items-center gap-3">
-          <BrandLogo />
-          <p className="mt-2 text-center text-gray-600">Sign in to your account</p>
+          <div className="w-full">
+            <BrandLogo />
+          </div>
+          <p className="mt-2 text-center text-gray-600 dark:text-slate-300">Sign in to your account</p>
         </div>
         <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
           {error && (
