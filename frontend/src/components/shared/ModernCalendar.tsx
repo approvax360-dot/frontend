@@ -27,10 +27,10 @@ const ModernCalendar = ({ value, onChange, placeholder, minDate, maxDate }: Mode
   const maxDateString = maxDate ? maxDate.toISOString().split('T')[0] : undefined;
 
   return (
-    <div className="relative w-full">
+    <div className="relative">
       <div className="flex items-center">
         <svg 
-          className="absolute left-3 h-4 w-4 text-slate-400 pointer-events-none" 
+          className="absolute left-2 h-4 w-4 text-slate-400 pointer-events-none z-10" 
           fill="none" 
           viewBox="0 0 24 24" 
           stroke="currentColor"
@@ -44,7 +44,7 @@ const ModernCalendar = ({ value, onChange, placeholder, minDate, maxDate }: Mode
           min={minDateString}
           max={maxDateString}
           placeholder={placeholder}
-          className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pl-10 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400"
+          className="w-auto min-w-[140px] rounded-lg border border-slate-300 bg-white px-2.5 py-2 pl-8 pr-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400"
         />
       </div>
     </div>

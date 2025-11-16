@@ -343,9 +343,9 @@ const TasksToolbar = ({ users, showColumnsButton = false }: TasksToolbarProps) =
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/60 px-3 py-2 text-sm text-slate-300">
+            <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/60 px-3 py-2 text-sm text-slate-300">
               <svg
-                className="h-4 w-4 text-slate-500"
+                className="h-4 w-4 text-slate-500 flex-shrink-0"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -363,7 +363,7 @@ const TasksToolbar = ({ users, showColumnsButton = false }: TasksToolbarProps) =
                 onChange={(date) => setStartDateRange(date ? date.toISOString().split('T')[0] : null, startDateTo)}
                 placeholder="Start"
               />
-              <span className="text-slate-500">→</span>
+              <span className="text-slate-500 flex-shrink-0">→</span>
               <ModernCalendar
                 value={dueDateTo ? new Date(dueDateTo) : null}
                 onChange={(date) => setDueDateRange(dueDateFrom, date ? date.toISOString().split('T')[0] : null)}
