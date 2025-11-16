@@ -15,6 +15,7 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const Content = () => <>{children ?? <Outlet />}</>;
 
   const handleLogout = () => {
@@ -36,7 +37,19 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
       {/* Global Header (full width) */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/80 backdrop-blur supports-[backdrop-filter]:bg-white/60 dark:border-slate-700 dark:bg-slate-900/80">
         <div className="flex w-full items-center justify-between px-4 py-3">
-          {header ?? <BrandLogo />}
+          <div className="flex items-center gap-2">
+            {/* Mobile menu button */}
+            <button
+              className="inline-flex items-center justify-center rounded-md p-2 text-slate-600 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden"
+              aria-label="Open menu"
+              onClick={() => setIsMobileSidebarOpen(true)}
+            >
+              <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+            {header ?? <BrandLogo />}
+          </div>
 
           {/* User Profile Section */}
           <div className="flex items-center gap-2">
@@ -129,6 +142,36 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
           <Content />
         </main>
       </div>
+
+      {/* Mobile Sidebar Drawer */}
+      {isMobileSidebarOpen && (
+        <>
+          {/* Backdrop */}
+          <div
+            className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm lg:hidden"
+            onClick={() => setIsMobileSidebarOpen(false)}
+          />
+          {/* Panel */}
+          <div className="fixed inset-y-0 left-0 z-50 w-80 max-w-[85vw] transform bg-white shadow-xl transition-all dark:bg-slate-900 lg:hidden">
+            <div className="flex h-12 items-center justify-between border-b border-slate-200 px-3 dark:border-slate-700">
+              <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Menu</div>
+              <button
+                className="rounded p-2 text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                aria-label="Close menu"
+                onClick={() => setIsMobileSidebarOpen(false)}
+              >
+                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            <div className="h-[calc(100%-48px)] overflow-y-auto">
+              {/* Reuse the same sidebar content */}
+              <ProjectsSidebar />
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 };
