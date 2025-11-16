@@ -39,6 +39,7 @@ model User {
   auditLogs              AuditLog[]         @relation("AuditPerformedBy")
   requestedOverrides     HandoverOverride[] @relation("OverrideRequestedBy")
   approvedOverrides      HandoverOverride[] @relation("OverrideApprovedBy")
+  personalTasks          PersonalTask[]
 
   @@map("users")
 }
@@ -73,6 +74,10 @@ model Task {
   approvalTemplateId String?
   approvalTemplate   ApprovalTemplate? @relation(fields: [approvalTemplateId], references: [id])
   status             String       @default("open") // 'open' | 'in_progress' | 'pending_approval' | 'completed' | 'rejected'
+  statusId           String?
+  taskStatus         Status?      @relation(fields: [statusId], references: [id])
+  flagId             String?
+  flag               Flag?        @relation(fields: [flagId], references: [id])
   requiresResubmission Boolean    @default(false)
   rejectionReason    String?
   createdAt          DateTime     @default(now())
@@ -85,6 +90,32 @@ model Task {
   checklistItems ChecklistItem[]
 
   @@map("tasks")
+}
+
+model Status {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  color     String   @default("#808080") // Default to grey
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tasks     Task[]
+
+  @@map("statuses")
+}
+
+model Flag {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  color     String   @default("#808080") // Default to grey
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tasks     Task[]
+
+  @@map("flags")
 }
 
 model TaskNode {
@@ -298,5 +329,21 @@ model HandoverOverride {
   updatedAt       DateTime  @updatedAt
 
   @@map("handover_overrides")
+}
+
+model PersonalTask {
+  id        String   @id @default(uuid())
+  title     String
+  content   String?
+  dueDate   DateTime?
+  completed Boolean  @default(false)
+  
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("personal_tasks")
 }
 

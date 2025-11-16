@@ -1,0 +1,80 @@
+import { Response } from 'express';
+import { AuthRequest } from '../middleware/auth';
+import { prisma } from '../utils/prismaClient';
+
+// Get all personal tasks for the logged-in user
+export const getPersonalTasks = async (req: AuthRequest, res: Response) => {
+  try {
+    const tasks = await prisma.personalTask.findMany({
+      where: { userId: req.user!.userId },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(tasks);
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to retrieve personal tasks' });
+  }
+};
+
+// Create a new personal task
+export const createPersonalTask = async (req: AuthRequest, res: Response) => {
+  try {
+    const { title, content, dueDate } = req.body;
+    if (!title) {
+      return res.status(400).json({ error: 'Title is required' });
+    }
+    const newTask = await prisma.personalTask.create({
+      data: {
+        title,
+        content,
+        dueDate: dueDate ? new Date(dueDate) : null,
+        userId: req.user!.userId,
+      },
+    });
+    res.status(201).json(newTask);
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to create personal task' });
+  }
+};
+
+// Update a personal task
+export const updatePersonalTask = async (req: AuthRequest, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { title, content, dueDate, completed } = req.body;
+
+    const task = await prisma.personalTask.findUnique({ where: { id } });
+    if (!task || task.userId !== req.user!.userId) {
+      return res.status(404).json({ error: 'Task not found or access denied' });
+    }
+
+    const updatedTask = await prisma.personalTask.update({
+      where: { id },
+      data: {
+        title,
+        content,
+        dueDate: dueDate ? new Date(dueDate) : null,
+        completed,
+      },
+    });
+    res.json(updatedTask);
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to update personal task' });
+  }
+};
+
+// Delete a personal task
+export const deletePersonalTask = async (req: AuthRequest, res: Response) => {
+  try {
+    const { id } = req.params;
+    const task = await prisma.personalTask.findUnique({ where: { id } });
+
+    if (!task || task.userId !== req.user!.userId) {
+      return res.status(404).json({ error: 'Task not found or access denied' });
+    }
+
+    await prisma.personalTask.delete({ where: { id } });
+    res.status(204).send();
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to delete personal task' });
+  }
+};

@@ -14,6 +14,8 @@ import taskRoutes from './routes/tasks';
 import approvalTemplateRoutes from './routes/approvalTemplates';
 import dashboardRoutes from './routes/dashboard';
 import documentRoutes from './routes/documents';
+import settingsRoutes from './routes/settings';
+import personalTaskRoutes from './routes/personalTasks';
 
 // Load environment variables
 dotenv.config();
@@ -96,6 +98,8 @@ app.use('/api/tasks', taskRoutes);
 app.use('/api/admin/templates', approvalTemplateRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/documents', documentRoutes);
+app.use('/api/settings', settingsRoutes);
+app.use('/api/personal-tasks', personalTaskRoutes);
 
 // Error handling middleware
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
