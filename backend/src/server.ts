@@ -117,7 +117,9 @@ app.use('/api/admin/templates', approvalTemplateRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/documents', documentRoutes);
 app.use('/api/settings', settingsRoutes);
+// Register personal tasks routes
 app.use('/api/personal-tasks', personalTaskRoutes);
+console.log('✅ Personal tasks routes registered at /api/personal-tasks');
 
 // Error handling middleware
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
@@ -143,10 +145,24 @@ app.use('*', (req, res) => {
 // Start server
 const startServer = async () => {
   try {
+    // Log all registered routes
+    console.log('\n📋 Registered API Routes:');
+    console.log('  - /api/auth');
+    console.log('  - /api/users');
+    console.log('  - /api/departments');
+    console.log('  - /api/tasks');
+    console.log('  - /api/admin/templates');
+    console.log('  - /api/dashboard');
+    console.log('  - /api/documents');
+    console.log('  - /api/settings');
+    console.log('  - /api/personal-tasks ✅');
+    console.log('');
+    
     app.listen(PORT, () => {
       console.log(`🚀 Nagrik TaskFlow Server running on port ${PORT}`);
       console.log(`📚 API Documentation available at http://localhost:${PORT}/api/docs`);
       console.log(`🔒 Environment: ${process.env.NODE_ENV || 'development'}`);
+      console.log(`🔗 Test personal tasks route: http://localhost:${PORT}/api/personal-tasks/test`);
     });
   } catch (error) {
     console.error('Failed to start server:', error);

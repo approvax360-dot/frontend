@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { prisma } from '../utils/prismaClient';
+import prisma from '../database';
 
 // Status Handlers
 export const getStatuses = async (req: Request, res: Response) => {

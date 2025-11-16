@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
-import { prisma } from '../utils/prismaClient';
+import prisma from '../database';
 
 // Get all personal tasks for the logged-in user
 export const getPersonalTasks = async (req: AuthRequest, res: Response) => {
