@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { format } from 'date-fns';
+import ModernCalendar from '../../components/shared/ModernCalendar';
 import chequeService from '../../services/chequeService';
 
 interface FormState {
@@ -219,13 +221,15 @@ const ChequeCreate: React.FC = () => {
               <label className="block text-sm font-medium text-slate-300 mb-2">
                 Due Date *
               </label>
-              <input
-                name="dueDate"
-                value={form.dueDate}
-                onChange={handleChange}
-                required
-                type="date"
-                className="w-full rounded-lg border border-slate-600 bg-slate-900/60 px-4 py-3 text-slate-100 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
+              <ModernCalendar
+                value={form.dueDate ? new Date(form.dueDate) : null}
+                onChange={(date) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    dueDate: date ? format(date, 'yyyy-MM-dd') : '',
+                  }))
+                }
+                placeholder="Select due date"
               />
             </div>
 

@@ -47,6 +47,7 @@ import { apiService } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { Task, Comment, Attachment, TaskStatus, TaskPriority, TaskCategory } from '../../types';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
+import ModernCalendar from '../../components/shared/ModernCalendar';
 
 const TaskDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -494,15 +495,21 @@ const TaskDetail: React.FC = () => {
               ))}
             </Select>
           </FormControl>
-          <TextField
-            fullWidth
-            label="Due Date"
-            type="date"
-            value={editForm.dueDate}
-            onChange={(e) => setEditForm({ ...editForm, dueDate: e.target.value })}
-            margin="normal"
-            InputLabelProps={{ shrink: true }}
-          />
+          <Box mt={2}>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>
+              Due Date
+            </Typography>
+            <ModernCalendar
+              value={editForm.dueDate ? new Date(editForm.dueDate) : null}
+              onChange={(date) =>
+                setEditForm({
+                  ...editForm,
+                  dueDate: date ? format(date, 'yyyy-MM-dd') : '',
+                })
+              }
+              placeholder="Select due date"
+            />
+          </Box>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setEditingTask(false)}>Cancel</Button>

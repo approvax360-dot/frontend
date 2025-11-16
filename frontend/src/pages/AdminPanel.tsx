@@ -1,112 +1,47 @@
-import { useState, useEffect } from 'react';
+import { useMemo, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import api from '../services/api';
 import StatCard from '../components/admin/StatCard';
 import UserTable from '../components/admin/UserTable';
 import UserFormModal from '../components/admin/UserFormModal';
-import SettingsManager from '../components/admin/SettingsManager';
-
-interface User {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-  departmentId?: string;
-  active: boolean;
-  createdAt: string;
-}
+import StatusManager from '../components/admin/StatusManager';
+import FlagManager from '../components/admin/FlagManager';
+import {
+  AdminUser,
+  AdminUserPayload,
+  createEmptyUserPayload,
+  useAdminUsers,
+} from '../hooks/useAdminUsers';
 
 const AdminPanel = () => {
   const { user: currentUser } = useAuth();
-  const [users, setUsers] = useState<User[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [selectedUser, setSelectedUser] = useState<User | null>(null);
-  
-  const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-    password: '',
-    role: 'assignee',
-    active: true,
-  });
+  const { users, loading, error, createUser, updateUser, deleteUser } = useAdminUsers();
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
+  const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
+  const [formData, setFormData] = useState<AdminUserPayload>(createEmptyUserPayload());
 
-  // Fetch all users
-  const fetchUsers = async () => {
-    try {
-      setLoading(true);
-      const response = await api.get('/users');
-      setUsers(response.data);
-      setError('');
-    } catch (err: any) {
-      console.error('Error fetching users:', err);
-      setError('Failed to load users');
-    } finally {
-      setLoading(false);
-    }
+  const resetForm = () => {
+    setFormData(createEmptyUserPayload());
+    setSelectedUser(null);
   };
 
-  useEffect(() => {
-    fetchUsers();
-  }, []);
-
-  // Handle form input changes
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+  const handleInputChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
+  ) => {
     const { name, value, type } = e.target;
-    setFormData({
-      ...formData,
+    setFormData((prev) => ({
+      ...prev,
       [name]: type === 'checkbox' ? (e.target as HTMLInputElement).checked : value,
-    });
+    }));
   };
 
-  // Create new user
-  const handleCreateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await api.post('/users', formData);
-      alert('User created successfully!');
-      setShowAddModal(false);
-      setFormData({ name: '', email: '', password: '', role: 'assignee', active: true });
-      fetchUsers();
-    } catch (err: any) {
-      alert(err.response?.data?.error || 'Failed to create user');
-    }
+  const openCreateModal = () => {
+    resetForm();
+    setModalMode('create');
+    setModalOpen(true);
   };
 
-  // Update user
-  const handleUpdateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedUser) return;
-
-    try {
-      await api.put(`/users/${selectedUser.id}`, formData);
-      alert('User updated successfully!');
-      setShowEditModal(false);
-      setSelectedUser(null);
-      setFormData({ name: '', email: '', password: '', role: 'assignee', active: true });
-      fetchUsers();
-    } catch (err: any) {
-      alert(err.response?.data?.error || 'Failed to update user');
-    }
-  };
-
-  // Delete user
-  const handleDeleteUser = async (userId: string) => {
-    if (!window.confirm('Are you sure you want to delete this user?')) return;
-
-    try {
-      await api.delete(`/users/${userId}`);
-      alert('User deleted successfully!');
-      fetchUsers();
-    } catch (err: any) {
-      alert(err.response?.data?.error || 'Failed to delete user');
-    }
-  };
-
-  // Open edit modal
-  const openEditModal = (user: User) => {
+  const openEditModal = (user: AdminUser) => {
     setSelectedUser(user);
     setFormData({
       name: user.name,
@@ -115,8 +50,50 @@ const AdminPanel = () => {
       role: user.role,
       active: user.active,
     });
-    setShowEditModal(true);
+    setModalMode('edit');
+    setModalOpen(true);
   };
+
+  const closeModal = () => {
+    setModalOpen(false);
+    resetForm();
+  };
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+
+    try {
+      if (modalMode === 'create') {
+        await createUser(formData);
+        alert('User created successfully!');
+      } else if (selectedUser) {
+        await updateUser(selectedUser.id, formData);
+        alert('User updated successfully!');
+      }
+      closeModal();
+    } catch (err: any) {
+      alert(err.response?.data?.error || 'Failed to save user');
+    }
+  };
+
+  const handleDeleteUser = async (userId: string) => {
+    if (!window.confirm('Are you sure you want to delete this user?')) return;
+    try {
+      await deleteUser(userId);
+      alert('User deleted successfully!');
+    } catch (err: any) {
+      alert(err.response?.data?.error || 'Failed to delete user');
+    }
+  };
+
+  const stats = useMemo(
+    () => [
+      { title: 'Total Users', value: users.length },
+      { title: 'Active Users', value: users.filter((u) => u.active).length, color: 'text-emerald-400' },
+      { title: 'Inactive Users', value: users.filter((u) => !u.active).length, color: 'text-rose-400' },
+    ],
+    [users]
+  );
 
   if (currentUser?.role !== 'admin') {
     return (
@@ -138,19 +115,10 @@ const AdminPanel = () => {
           <p className="mt-2 text-slate-400">Manage users and system settings</p>
         </div>
 
-        {/* Stats Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          <StatCard title="Total Users" value={users.length} />
-          <StatCard
-            title="Active Users"
-            value={users.filter((u) => u.active).length}
-            colorClass="text-emerald-400"
-          />
-          <StatCard
-            title="Inactive Users"
-            value={users.filter((u) => !u.active).length}
-            colorClass="text-rose-400"
-          />
+          {stats.map((card) => (
+            <StatCard key={card.title} title={card.title} value={card.value} colorClass={card.color} />
+          ))}
         </div>
 
         {/* User Management */}
@@ -158,7 +126,7 @@ const AdminPanel = () => {
           <div className="px-6 py-4 border-b border-slate-700 flex justify-between items-center">
             <h2 className="text-xl font-semibold text-slate-100">User Management</h2>
             <button
-              onClick={() => setShowAddModal(true)}
+              onClick={openCreateModal}
               className="bg-cyan-500 hover:bg-cyan-600 text-white px-4 py-2 rounded-md font-medium transition"
             >
               + Add New User
@@ -182,31 +150,19 @@ const AdminPanel = () => {
           )}
         </div>
 
-        <SettingsManager />
+        <div className="mt-8 grid grid-cols-1 xl:grid-cols-2 gap-6">
+          <StatusManager />
+          <FlagManager />
+        </div>
       </div>
 
       <UserFormModal
-        isOpen={showAddModal}
-        onClose={() => {
-          setShowAddModal(false);
-          setFormData({ name: '', email: '', password: '', role: 'assignee', active: true });
-        }}
-        onSubmit={handleCreateUser}
+        isOpen={modalOpen}
+        onClose={closeModal}
+        onSubmit={handleSubmit}
         formData={formData}
         onInputChange={handleInputChange}
-      />
-
-      <UserFormModal
-        isOpen={showEditModal}
-        onClose={() => {
-          setShowEditModal(false);
-          setSelectedUser(null);
-          setFormData({ name: '', email: '', password: '', role: 'assignee', active: true });
-        }}
-        onSubmit={handleUpdateUser}
-        formData={formData}
-        onInputChange={handleInputChange}
-        isEditMode
+        isEditMode={modalMode === 'edit'}
       />
     </div>
   );

@@ -1,9 +1,11 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { format } from 'date-fns';
 import Layout from '../components/Layout';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { isEagleEyeUIEnabled } from '../lib/featureFlags';
+import ModernCalendar from '../components/shared/ModernCalendar';
 
 interface User {
   id: string;
@@ -48,6 +50,13 @@ const TaskEdit = () => {
     startDate: '',
     dueDate: '',
   });
+  const parseDateValue = (value: string) => (value ? new Date(`${value}T00:00:00`) : null);
+  const handleDateFieldChange = (field: 'startDate' | 'dueDate', date: Date | null) => {
+    setFormData((prev) => ({
+      ...prev,
+      [field]: date ? format(date, 'yyyy-MM-dd') : '',
+    }));
+  };
 
   useEffect(() => {
     fetchData();
@@ -340,25 +349,19 @@ const TaskEdit = () => {
                   <div className="mt-1.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label htmlFor="startDate" className="sr-only">Start Date</label>
-                      <input
-                        type="date"
-                        id="startDate"
-                        name="startDate"
-                        value={formData.startDate}
-                        onChange={handleChange}
-                        className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-500"
+                      <ModernCalendar
+                        value={parseDateValue(formData.startDate)}
+                        onChange={(date) => handleDateFieldChange('startDate', date)}
+                        placeholder="Start date"
                       />
                     </div>
                     <div>
                       <label htmlFor="dueDate" className="sr-only">Due Date</label>
-                      <input
-                        type="date"
-                        id="dueDate"
-                        name="dueDate"
-                        value={formData.dueDate}
-                        onChange={handleChange}
-                        min={formData.startDate || undefined}
-                        className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-500"
+                      <ModernCalendar
+                        value={parseDateValue(formData.dueDate)}
+                        onChange={(date) => handleDateFieldChange('dueDate', date)}
+                        minDate={parseDateValue(formData.startDate) || undefined}
+                        placeholder="Due date"
                       />
                     </div>
                   </div>
@@ -489,12 +492,10 @@ const TaskEdit = () => {
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Start Date
                 </label>
-                <input
-                  type="date"
-                  name="startDate"
-                  value={formData.startDate}
-                  onChange={handleChange}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500"
+                <ModernCalendar
+                  value={parseDateValue(formData.startDate)}
+                  onChange={(date) => handleDateFieldChange('startDate', date)}
+                  placeholder="Start date"
                 />
               </div>
 
@@ -502,12 +503,11 @@ const TaskEdit = () => {
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Due Date
                 </label>
-                <input
-                  type="date"
-                  name="dueDate"
-                  value={formData.dueDate}
-                  onChange={handleChange}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500"
+                <ModernCalendar
+                  value={parseDateValue(formData.dueDate)}
+                  onChange={(date) => handleDateFieldChange('dueDate', date)}
+                  placeholder="Due date"
+                  minDate={parseDateValue(formData.startDate) || undefined}
                 />
               </div>
             </div>

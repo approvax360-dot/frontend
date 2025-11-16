@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { format } from 'date-fns';
 import type { ColumnConfig } from '../../stores/columnStore';
 import api from '../../services/api';
+import ModernCalendar from '../shared/ModernCalendar';
 
 interface User {
   id: string;
@@ -46,12 +48,9 @@ const TASK_STATUSES = [
 
 const formatDate = (dateString?: string | null) => {
   if (!dateString) return '';
-  try {
-    const d = new Date(dateString);
-    return d.toISOString().slice(0, 10);
-  } catch {
-    return '';
-  }
+  const d = new Date(dateString);
+  if (Number.isNaN(d.getTime())) return '';
+  return format(d, 'yyyy-MM-dd');
 };
 
 const EditableTaskRow = ({ task, users, columns, onLocalUpdate }: EditableTaskRowProps) => {
@@ -146,20 +145,20 @@ const EditableTaskRow = ({ task, users, columns, onLocalUpdate }: EditableTaskRo
             ))}
           </select>
         );
-      case 'dueDate':
+      case 'dueDate': {
+        const dateValue = localDueDate ? new Date(`${localDueDate}T00:00:00`) : null;
         return (
-          <input
-            type="date"
-            value={localDueDate}
-            onChange={(e) => {
-              const next = e.target.value;
+          <ModernCalendar
+            value={dateValue}
+            onChange={(date) => {
+              const next = date ? format(date, 'yyyy-MM-dd') : '';
               setLocalDueDate(next);
-              const iso = next ? new Date(next + 'T00:00:00').toISOString() : null;
-              savePatch({ dueDate: iso });
+              savePatch({ dueDate: date ? date.toISOString() : null });
             }}
-            className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            placeholder="Due date"
           />
         );
+      }
       default:
         // Fallback to non-editable text via task fields
         // Consumers can mix editable and non-editable columns freely

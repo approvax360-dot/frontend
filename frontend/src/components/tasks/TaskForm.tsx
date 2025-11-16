@@ -105,7 +105,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         weekdays: [] as string[],
         monthlyDay: 1,
         ends: 'never' as RecurrenceEnds,
-        endDate: '',
+        endDate: null as Date | null,
         occurrences: 10,
       });
 
@@ -225,12 +225,17 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
     const buildRecurrenceRule = () => {
         if (recurrence.type === 'none') return null;
     
+        const endDate =
+          recurrence.ends === 'on_date' && recurrence.endDate
+            ? recurrence.endDate.toISOString().split('T')[0]
+            : undefined;
+    
         const rule = {
           interval: recurrence.interval,
           weekdays: recurrence.type === 'weekly' ? recurrence.weekdays : undefined,
           monthlyDay: recurrence.type === 'monthly' ? recurrence.monthlyDay : undefined,
           ends: recurrence.ends,
-          endDate: recurrence.ends === 'on_date' ? recurrence.endDate : undefined,
+          endDate,
           occurrences: recurrence.ends === 'after' ? recurrence.occurrences : undefined,
         };
     
@@ -531,6 +536,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                   setRecurrence((prev) => ({
                                     ...prev,
                                     ends: endType,
+                                    endDate: endType === 'on_date' ? prev.endDate : null,
                                   }))
                                 }
                                 className={`rounded-lg border px-3 py-2 text-sm font-medium capitalize transition focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
@@ -548,17 +554,16 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                               <label className="block text-sm font-medium text-slate-600 dark:text-slate-300 mb-1.5">
                                 End date
                               </label>
-                              <input
-                                type="date"
+                              <ModernCalendar
                                 value={recurrence.endDate}
-                                onChange={(event) =>
+                                onChange={(date) =>
                                   setRecurrence((prev) => ({
                                     ...prev,
-                                    endDate: event.target.value,
+                                    endDate: date,
                                   }))
                                 }
-                                min={formData.startDate?.toISOString().split('T')[0] || undefined}
-                                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                minDate={formData.startDate || undefined}
+                                placeholder="Select end date"
                               />
                             </div>
                           )}

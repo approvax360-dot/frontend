@@ -17,6 +17,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import TasksToolbar from './TasksToolbar';
 import api from '../../services/api';
 import type { TaskFlag } from '../../types/task';
+import ModernCalendar from '../shared/ModernCalendar';
 
 const cn = (...classes: Array<string | false | null | undefined>) =>
   classes.filter(Boolean).join(' ');
@@ -353,22 +354,16 @@ type DueDateCellProps = {
 };
 
 const DueDateCell = ({ task, canEdit, busy, justSaved, onChange }: DueDateCellProps) => {
-  const value = task.dueDate ? task.dueDate.slice(0, 10) : '';
+  const dateValue = task.dueDate ? new Date(task.dueDate) : null;
   return (
     <div className="flex items-center gap-2">
-      <input
-        type="date"
-        value={value}
-        onChange={(event) => {
-          const raw = event.target.value;
-          onChange(raw ? new Date(`${raw}T00:00:00`).toISOString() : null);
-        }}
-        disabled={!canEdit || busy}
-        className={cn(
-          'rounded-lg border border-transparent bg-slate-800/60 px-3 py-1.5 text-sm text-slate-100 transition focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
-          (!canEdit || busy) && 'cursor-not-allowed opacity-60'
-        )}
-      />
+      <div className={cn('flex-1', (!canEdit || busy) && 'pointer-events-none opacity-60')}>
+        <ModernCalendar
+          value={dateValue}
+          onChange={(date) => onChange(date ? date.toISOString() : null)}
+          placeholder="Due date"
+        />
+      </div>
       {busy && <SpinnerMini />}
       {!busy && justSaved && <CheckMini />}
     </div>

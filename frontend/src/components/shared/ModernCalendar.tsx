@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { DayPicker } from 'react-day-picker';
+import { DayPicker, type Matcher } from 'react-day-picker';
 import 'react-day-picker/dist/style.css';
 import { format } from 'date-fns';
 
@@ -7,9 +7,11 @@ interface ModernCalendarProps {
   value: Date | null;
   onChange: (date: Date | null) => void;
   placeholder?: string;
+  minDate?: Date;
+  maxDate?: Date;
 }
 
-const ModernCalendar = ({ value, onChange, placeholder }: ModernCalendarProps) => {
+const ModernCalendar = ({ value, onChange, placeholder, minDate, maxDate }: ModernCalendarProps) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -23,8 +25,8 @@ const ModernCalendar = ({ value, onChange, placeholder }: ModernCalendarProps) =
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isOpen]);
 
-  const handleDayClick = (day: Date) => {
-    onChange(day);
+  const handleDayClick = (day: Date | undefined) => {
+    onChange(day ?? null);
     setIsOpen(false);
   };
   
@@ -64,8 +66,14 @@ const ModernCalendar = ({ value, onChange, placeholder }: ModernCalendarProps) =
           <DayPicker
             mode="single"
             selected={value || undefined}
-            onSelect={(day) => handleDayClick(day || new Date())}
+            onSelect={handleDayClick}
             initialFocus
+            disabled={(() => {
+              const matchers: Matcher[] = [];
+              if (minDate) matchers.push({ before: minDate });
+              if (maxDate) matchers.push({ after: maxDate });
+              return matchers.length > 0 ? matchers : undefined;
+            })()}
             classNames={{
               root: 'p-2',
               caption: 'flex justify-between items-center mb-2 px-2',
