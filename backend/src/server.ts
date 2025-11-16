@@ -31,23 +31,43 @@ app.use(
 );
 
 // Rate limiting - More generous limits for task management app
-const limiter = rateLimit({
-  windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000'), // 1 minute (reduced window)
-  max: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '100'), // 100 requests per minute
-  message: 'Too many requests from this IP, please try again later.',
+const generalLimiter = rateLimit({
+  windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000'), // 1 minute
+  max: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '200'), // 200 requests per minute (increased)
   standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
-  legacyHeaders: false, // Disable the `X-RateLimit-*` headers
-  // Skip rate limiting for successful requests to reduce false positives
-  skipSuccessfulRequests: false,
-  // Add Retry-After header
+  legacyHeaders: false,
+  skipSuccessfulRequests: true, // Don't count successful requests
   handler: (req, res) => {
+    const retryAfter = Math.ceil(parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000') / 1000);
+    res.set('Retry-After', String(retryAfter));
     res.status(429).json({
-      error: 'Too many requests, please slow down.',
-      retryAfter: Math.ceil(parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000') / 1000),
+      error: 'Server is busy. Please wait a moment and try again.',
+      code: 'RATE_LIMIT_EXCEEDED',
+      retryAfter,
     });
   },
 });
-app.use(limiter);
+
+// More lenient limiter for auth/user endpoints (user switching)
+const authLimiter = rateLimit({
+  windowMs: 30000, // 30 seconds
+  max: 50, // 50 requests per 30 seconds
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  handler: (req, res) => {
+    const retryAfter = 5; // 5 seconds
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many authentication requests. Please wait a moment.',
+      code: 'AUTH_RATE_LIMIT',
+      retryAfter,
+    });
+  },
+});
+
+// Apply general limiter to all routes
+app.use(generalLimiter);
 
 // Body parsing middleware
 app.use(express.json({ limit: '10mb' }));
@@ -67,6 +87,8 @@ app.get('/health', (req, res) => {
 });
 
 // API routes
+// Apply more lenient limiter to auth routes (user switching)
+app.use('/api/auth', authLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/departments', departmentRoutes);

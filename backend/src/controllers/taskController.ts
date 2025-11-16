@@ -308,9 +308,9 @@ export const approveTask = async (req: AuthRequest, res: Response): Promise<void
 export const rejectTask = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const { forwardToUserId } = req.body;
+    const { forwardToUserId, reason } = req.body;
 
-    const result = await processRejection(id, req.user!.userId, forwardToUserId);
+    const result = await processRejection(id, req.user!.userId, forwardToUserId, reason);
 
     if (!result.success) {
       res.status(400).json({ error: result.error });
@@ -337,6 +337,114 @@ export const rejectTask = async (req: AuthRequest, res: Response): Promise<void>
   } catch (error: any) {
     console.error('Reject task error:', error);
     res.status(500).json({ error: 'Failed to reject task' });
+  }
+};
+
+export const getResubmissionTasks = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.userId;
+    
+    // Get tasks that require resubmission and are assigned to current user
+    const tasks = await prisma.task.findMany({
+      where: {
+        requiresResubmission: true,
+        assigneeId: userId,
+        status: {
+          in: ['open', 'in_progress'],
+        },
+      },
+      include: {
+        creator: { select: { id: true, name: true, email: true } },
+        assignee: { select: { id: true, name: true, email: true } },
+        department: { select: { id: true, name: true } },
+        approvers: {
+          include: {
+            approver: { select: { id: true, name: true, email: true } },
+          },
+          orderBy: { levelOrder: 'asc' },
+        },
+        nodes: {
+          include: {
+            fromUser: { select: { id: true, name: true, email: true } },
+            toUser: { select: { id: true, name: true, email: true } },
+          },
+          orderBy: { forwardedAt: 'desc' },
+        },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+
+    res.json(tasks);
+  } catch (error: any) {
+    console.error('Get resubmission tasks error:', error);
+    res.status(500).json({ error: 'Failed to fetch resubmission tasks' });
+  }
+};
+
+export const resubmitTask = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const userId = req.user!.userId;
+
+    // Verify task requires resubmission and is assigned to current user
+    const task = await prisma.task.findUnique({
+      where: { id },
+    });
+
+    if (!task) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    if (!task.requiresResubmission) {
+      res.status(400).json({ error: 'Task does not require resubmission' });
+      return;
+    }
+
+    if (task.assigneeId !== userId) {
+      res.status(403).json({ error: 'Only the assignee can resubmit this task' });
+      return;
+    }
+
+    // Clear resubmission flag and set status to pending_approval
+    await prisma.task.update({
+      where: { id },
+      data: {
+        requiresResubmission: false,
+        rejectionReason: null,
+        status: 'pending_approval',
+      },
+    });
+
+    // Reinitialize approval flow
+    const result = await processTaskCompletion(id, userId);
+
+    if (!result.success) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+
+    const updatedTask = await prisma.task.findUnique({
+      where: { id },
+      include: {
+        creator: { select: { id: true, name: true, email: true } },
+        assignee: { select: { id: true, name: true, email: true } },
+        approvers: {
+          include: {
+            approver: { select: { id: true, name: true, email: true } },
+          },
+          orderBy: { levelOrder: 'asc' },
+        },
+      },
+    });
+
+    res.json({
+      task: updatedTask,
+      message: 'Task resubmitted successfully',
+    });
+  } catch (error: any) {
+    console.error('Resubmit task error:', error);
+    res.status(500).json({ error: 'Failed to resubmit task' });
   }
 };
 
@@ -373,7 +481,7 @@ export const updateTaskStatus = async (req: AuthRequest, res: Response): Promise
     }
 
     // Don't allow status change if task is already completed or in approval
-    if (['pending_approval', 'approved'].includes(task.status)) {
+    if (['pending_approval', 'completed'].includes(task.status)) {
       res.status(400).json({ error: 'Cannot change status of task in approval or completed' });
       return;
     }

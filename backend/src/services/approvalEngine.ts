@@ -182,7 +182,7 @@ export const processTaskCompletion = async (
     return { success: false, error: 'Task not found', approvers: [] };
   }
 
-  if (task.status === 'approved' || task.status === 'completed') {
+  if (task.status === 'completed') {
     return { success: false, error: 'Task already completed', approvers: [] };
   }
 
@@ -281,14 +281,14 @@ export const processApproval = async (
   const isComplete = remainingApprovers.length === 1; // This was the last one
 
   if (isComplete) {
-    // Mark task as approved
+    // Mark task as completed (was "approved")
     await prisma.task.update({
       where: { id: taskId },
-      data: { status: 'approved' },
+      data: { status: 'completed' },
     });
 
     // TODO: Send notification to creator (console log for now)
-    console.log(`Task ${taskId} approved. Notifying creator ${task.creatorId}`);
+    console.log(`Task ${taskId} completed. Notifying creator ${task.creatorId}`);
   }
 
   return { success: true, isComplete };
@@ -300,7 +300,8 @@ export const processApproval = async (
 export const processRejection = async (
   taskId: string,
   approverUserId: string,
-  forwardToUserId?: string
+  forwardToUserId?: string,
+  rejectionReason?: string
 ): Promise<{ success: boolean; error?: string }> => {
   const task = await prisma.task.findUnique({
     where: { id: taskId },
@@ -344,12 +345,14 @@ export const processRejection = async (
     },
   });
 
-  // Update task assignee and status
+  // Update task assignee, status, and set resubmission flags
   await prisma.task.update({
     where: { id: taskId },
     data: {
       assigneeId: targetUserId,
-      status: 'rejected',
+      status: 'open', // Reopen task for resubmission
+      requiresResubmission: true,
+      rejectionReason: rejectionReason || null,
     },
   });
 

@@ -72,7 +72,9 @@ model Task {
   approvalType       String       // '360' | 'specific' | 'predefined'
   approvalTemplateId String?
   approvalTemplate   ApprovalTemplate? @relation(fields: [approvalTemplateId], references: [id])
-  status             String       @default("open") // 'open' | 'in_progress' | 'pending_approval' | 'approved' | 'rejected' | 'completed'
+  status             String       @default("open") // 'open' | 'in_progress' | 'pending_approval' | 'completed' | 'rejected'
+  requiresResubmission Boolean    @default(false)
+  rejectionReason    String?
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 
