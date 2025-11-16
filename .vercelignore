@@ -1,0 +1,6 @@
+backend/
+backend_clean/
+docs/
+*.md
+.gitmodules
+
