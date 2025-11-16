@@ -59,10 +59,11 @@ export const requireRole = (roles: string[]) => {
       return;
     }
 
-    if (!roles.includes(req.user.role)) {
+    const roleArray = Array.isArray(roles) ? roles : [roles];
+    if (!roleArray.includes(req.user.role)) {
       res.status(403).json({ 
         error: 'Insufficient permissions',
-        required: roles,
+        required: roleArray,
         current: req.user.role,
       });
       return;
@@ -71,3 +72,6 @@ export const requireRole = (roles: string[]) => {
     next();
   };
 };
+
+// Alias for requireRole (for backward compatibility)
+export const authorize = requireRole;
