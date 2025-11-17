@@ -13,29 +13,29 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const getStoredValue = <T,>(key: string, parser?: (value: string) => T): T | null => {
+  if (typeof window === 'undefined') return null;
+  const stored = localStorage.getItem(key);
+  if (!stored) return null;
+  if (!parser) return stored as unknown as T;
+  try {
+    return parser(stored);
+  } catch (error) {
+    console.error(`Failed to parse stored value for ${key}:`, error);
+    localStorage.removeItem(key);
+    return null;
+  }
+};
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(null);
+  const [user, setUser] = useState<User | null>(() =>
+    getStoredValue<User>('user', (value) => JSON.parse(value))
+  );
+  const [token, setToken] = useState<string | null>(() => getStoredValue<string>('token'));
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Check localStorage for existing session
-    const storedToken = localStorage.getItem('token');
-    const storedUser = localStorage.getItem('user');
-    
-    if (storedToken && storedUser) {
-      try {
-        const parsedUser = JSON.parse(storedUser);
-        setToken(storedToken);
-        setUser(parsedUser);
-        console.log('Session restored from localStorage:', parsedUser.email);
-      } catch (error) {
-        console.error('Failed to parse stored user:', error);
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
-      }
-    }
-    
+    // Ensure we mark initialization complete on mount (values already pulled synchronously)
     setLoading(false);
   }, []);
 
@@ -71,28 +71,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('user');
   };
 
-  // Show loading screen while checking authentication
-  if (loading) {
-    return (
-      <div style={{ 
-        display: 'flex', 
-        justifyContent: 'center', 
-        alignItems: 'center', 
-        height: '100vh',
-        background: '#f5f5f5'
-      }}>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ 
-            fontSize: '24px', 
-            marginBottom: '16px',
-            animation: 'spin 1s linear infinite',
-          }}>⚙️</div>
-          <p style={{ color: '#666' }}>Loading...</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <AuthContext.Provider
       value={{
@@ -100,7 +78,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token,
         login,
         logout,
-        isAuthenticated: !!user && !!token,
+        isAuthenticated: Boolean(token || localStorage.getItem('token')),
         loading,
       }}
     >
