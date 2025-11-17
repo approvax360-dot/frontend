@@ -137,6 +137,9 @@ app.use(generalLimiter);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
+// Serve static files (for test page)
+app.use(express.static(path.join(__dirname, '../public')));
+
 // API Documentation
 try {
   const swaggerDocument = YAML.load(path.join(__dirname, '../swagger.yaml'));
