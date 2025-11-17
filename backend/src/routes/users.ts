@@ -14,7 +14,7 @@ const router = Router();
 router.use(authenticate);
 
 // All routes require admin role
-router.use(requireRole('admin'));
+router.use(requireRole(['admin']));
 
 router.get('/', getUsers);
 router.get('/:id', getUserById);
