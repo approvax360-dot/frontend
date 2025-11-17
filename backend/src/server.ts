@@ -16,6 +16,7 @@ import dashboardRoutes from './routes/dashboard';
 import documentRoutes from './routes/documents';
 import settingsRoutes from './routes/settings';
 import personalTaskRoutes from './routes/personalTasks';
+import prisma from './database';
 
 // Load environment variables
 dotenv.config();
@@ -149,6 +150,63 @@ app.get('/health', (req, res) => {
   res.json({ status: 'OK', timestamp: new Date().toISOString() });
 });
 
+// CORS test endpoint - simple GET to verify CORS works
+app.get('/api/test-cors', (req, res) => {
+  const origin = req.headers.origin;
+  console.log(`[CORS Test] Request from origin: ${origin}`);
+  res.json({ 
+    message: 'CORS is working!',
+    origin: origin,
+    timestamp: new Date().toISOString(),
+    corsHeaders: {
+      'Access-Control-Allow-Origin': res.getHeader('Access-Control-Allow-Origin'),
+      'Access-Control-Allow-Credentials': res.getHeader('Access-Control-Allow-Credentials'),
+    }
+  });
+});
+
+// Test signup endpoint - no auth required, creates test account
+app.post('/api/test-signup', async (req, res) => {
+  try {
+    const { name, email, password } = req.body;
+    
+    if (!name || !email || !password) {
+      return res.status(400).json({ error: 'Name, email, and password are required' });
+    }
+
+    // Check if user exists
+    const existing = await prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      return res.status(400).json({ error: 'User already exists', email });
+    }
+
+    // Create test user
+    const user = await prisma.user.create({
+      data: {
+        name,
+        email,
+        password, // Plaintext
+        role: 'assignee',
+        active: true,
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+      },
+    });
+
+    res.status(201).json({ 
+      message: 'Test account created successfully',
+      user 
+    });
+  } catch (error: any) {
+    console.error('Test signup error:', error);
+    res.status(500).json({ error: 'Failed to create test account', details: error.message });
+  }
+});
+
 // Route verification endpoint (for debugging)
 app.get('/api/routes', (req, res) => {
   res.json({
@@ -162,6 +220,8 @@ app.get('/api/routes', (req, res) => {
       '/api/documents',
       '/api/settings',
       '/api/personal-tasks',
+      '/api/test-cors',
+      '/api/test-signup',
     ],
     timestamp: new Date().toISOString(),
   });
