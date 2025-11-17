@@ -851,6 +851,57 @@ export const getResubmissionTasks = async (req: AuthRequest, res: Response): Pro
   }
 };
 
+// Get waiting-on tasks - tasks that current user forwarded and are waiting for response
+export const getWaitingOnTasks = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.userId;
+
+    // Find all task nodes where current user forwarded tasks to others
+    const forwardedNodes = await prisma.taskNode.findMany({
+      where: {
+        fromUserId: userId,
+      },
+      include: {
+        task: {
+          include: {
+            creator: { select: { id: true, name: true, email: true } },
+            assignee: { select: { id: true, name: true, email: true } },
+            department: { select: { id: true, name: true } },
+          },
+        },
+        toUser: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { forwardedAt: 'desc' },
+    });
+
+    // Filter to only include tasks that are still active (not completed)
+    const waitingOnItems = forwardedNodes
+      .filter((node) => {
+        const status = node.task.status;
+        return status !== 'completed' && status !== 'rejected';
+      })
+      .map((node) => ({
+        id: node.id,
+        task: {
+          id: node.task.id,
+          title: node.task.title,
+          status: node.task.status,
+          creator: node.task.creator,
+          assignee: node.task.assignee,
+          department: node.task.department,
+          createdAt: node.task.createdAt,
+        },
+        forwardedAt: node.forwardedAt,
+        toUser: node.toUser,
+      }));
+
+    res.json(waitingOnItems);
+  } catch (error: any) {
+    console.error('Get waiting-on tasks error:', error);
+    res.status(500).json({ error: 'Failed to fetch waiting-on tasks' });
+  }
+};
+
 export const resubmitTask = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;

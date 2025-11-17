@@ -17,6 +17,7 @@ import {
   getTaskTimeline,
   getTaskApprovers,
   getTaskAttachments,
+  getWaitingOnTasks,
 } from '../controllers/taskController';
 
 const router = Router();
@@ -26,6 +27,7 @@ router.use(authenticate);
 
 router.get('/approval/bucket', getApprovalBucket);
 router.get('/resubmission', getResubmissionTasks);
+router.get('/waiting-on', getWaitingOnTasks);
 router.get('/', getTasks);
 // Specific routes must come before /:id route
 router.get('/:id/timeline', getTaskTimeline);
