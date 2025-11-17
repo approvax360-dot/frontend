@@ -343,17 +343,43 @@ app.use('/api/personal-tasks', (req, res, next) => {
 }, personalTaskRoutes);
 console.log('✅ Personal tasks routes registered at /api/personal-tasks (v2)');
 
-// Error handling middleware
+// Error handling middleware - MUST set CORS headers before sending error response
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-  console.error(err.stack);
-  res.status(500).json({
-    error: 'Something went wrong!',
-    message: process.env.NODE_ENV === 'development' ? err.message : 'Internal server error',
-  });
+  // Set CORS headers even on errors
+  const origin = req.headers.origin;
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin');
+  } else {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  }
+  
+  console.error('Error:', err.stack || err.message);
+  
+  // Only send response if headers haven't been sent
+  if (!res.headersSent) {
+    res.status(500).json({
+      error: 'Something went wrong!',
+      message: process.env.NODE_ENV === 'development' ? err.message : 'Internal server error',
+    });
+  }
 });
 
 // 404 handler - ignore favicon requests
 app.use('*', (req, res) => {
+  // Set CORS headers for 404 responses
+  const origin = req.headers.origin;
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin');
+  } else {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  }
+  
   // Ignore favicon requests
   if (req.originalUrl === '/favicon.ico') {
     return res.status(204).end();
@@ -370,10 +396,10 @@ app.use('*', (req, res) => {
     'POST /api/auth/signup',
     'GET /api/users',
     'GET /api/departments',
-           'GET /api/tasks',
-           'PATCH /api/tasks/:id',
-           'GET /api/dashboard',
-           'GET /api/personal-tasks',
+    'GET /api/tasks',
+    'PATCH /api/tasks/:id',
+    'GET /api/dashboard',
+    'GET /api/personal-tasks',
   ];
   console.log(`[404] Available routes: ${availableRoutes.join(', ')}`);
   res.status(404).json({ 
