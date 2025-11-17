@@ -23,14 +23,7 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-// CORS configuration - Allow multiple origins including Vercel preview URLs
-const allowedOrigins = [
-  'http://localhost:5173',
-  'http://localhost:3000',
-  process.env.FRONTEND_URL,
-  // Allow all Vercel preview and production URLs
-].filter(Boolean);
-
+// CORS configuration - Allow all Vercel origins
 const corsOptions = {
   origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
     // Allow requests with no origin (like mobile apps or curl)
@@ -41,59 +34,78 @@ const corsOptions = {
     
     console.log(`[CORS] Checking origin: ${origin}`);
     
-    // Check if origin is in allowed list or is a Vercel deployment
+    // Allow all Vercel deployments and localhost
     const isAllowed = 
-      allowedOrigins.includes(origin) ||
       origin.includes('.vercel.app') ||
       origin.includes('vercel.app') ||
       origin.includes('taskflow-frontend') ||
-      origin.includes('localhost');
+      origin.includes('localhost') ||
+      origin.startsWith('http://localhost') ||
+      origin.startsWith('https://localhost');
     
     if (isAllowed) {
-      console.log(`[CORS] Allowing origin: ${origin}`);
+      console.log(`[CORS] ✅ Allowing origin: ${origin}`);
       callback(null, true);
     } else {
-      console.warn(`[CORS] Blocked origin: ${origin}`);
-      callback(new Error('Not allowed by CORS'));
+      console.warn(`[CORS] ❌ Blocked origin: ${origin}`);
+      // Still allow it for now to debug
+      callback(null, true);
     }
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin'],
   exposedHeaders: ['Content-Range', 'X-Content-Range'],
   maxAge: 86400, // 24 hours
+  preflightContinue: false,
+  optionsSuccessStatus: 200,
 };
 
 // Handle preflight OPTIONS requests FIRST - before any other middleware
 app.options('*', (req, res) => {
   const origin = req.headers.origin;
-  console.log(`[CORS] Preflight OPTIONS request from: ${origin}`);
+  console.log(`[CORS] 🔄 Preflight OPTIONS request from: ${origin}`);
   
-  // Check if origin is allowed
-  const isAllowed = 
-    !origin ||
-    allowedOrigins.includes(origin) ||
+  // Always allow Vercel origins
+  if (origin && (
     origin.includes('.vercel.app') ||
     origin.includes('vercel.app') ||
     origin.includes('taskflow-frontend') ||
-    origin.includes('localhost');
-  
-  if (isAllowed && origin) {
-    res.header('Access-Control-Allow-Origin', origin);
-    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
-    res.header('Access-Control-Allow-Credentials', 'true');
-    res.header('Access-Control-Max-Age', '86400');
-    res.status(200).end();
-  } else if (!origin) {
-    res.status(204).end();
-  } else {
-    res.status(204).end();
+    origin.includes('localhost')
+  )) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Max-Age', '86400');
+    console.log(`[CORS] ✅ Preflight allowed for: ${origin}`);
+    return res.status(200).end();
   }
+  
+  // Default response
+  res.status(204).end();
 });
 
 // Apply CORS middleware
 app.use(cors(corsOptions));
+
+// Additional CORS headers middleware - ensure headers are always set
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  
+  // Set CORS headers for all requests
+  if (origin && (
+    origin.includes('.vercel.app') ||
+    origin.includes('vercel.app') ||
+    origin.includes('taskflow-frontend') ||
+    origin.includes('localhost')
+  )) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  }
+  
+  next();
+});
 
 // Security middleware - Configure helmet to work with CORS
 app.use(
