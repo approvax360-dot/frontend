@@ -269,20 +269,23 @@ app.post('/api/seed', async (req, res) => {
 
     console.log('🌱 Starting database seed via API...');
     
-    // Import and run seed function
-    const seedScript = require('./scripts/seed');
+    // Dynamically import seed function
+    const seedModule = await import('./scripts/seed');
     
-    // The seed script runs asynchronously, so we'll execute it
-    // Note: We need to extract the main function from the seed script
+    // Return immediately to avoid timeout
     res.status(202).json({ 
       message: 'Seed process started',
       note: 'This may take a few moments. Check server logs for progress.'
     });
 
     // Run seed in background (don't await to avoid timeout)
-    seedScript.main().catch((error: any) => {
-      console.error('❌ Seed failed:', error);
-    });
+    seedModule.main()
+      .then(() => {
+        console.log('✅ Seed completed successfully via API');
+      })
+      .catch((error: any) => {
+        console.error('❌ Seed failed:', error);
+      });
 
   } catch (error: any) {
     console.error('Seed endpoint error:', error);
