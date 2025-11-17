@@ -89,9 +89,27 @@ export const getTasks = async (req: AuthRequest, res: Response): Promise<void> =
         creator: { select: { id: true, name: true, email: true } },
         assignee: { select: { id: true, name: true, email: true } },
         department: true,
+        approvers: {
+          select: {
+            id: true,
+            levelOrder: true,
+            status: true,
+            approver: { select: { id: true, name: true, email: true } },
+          },
+        },
+        comments: {
+          select: {
+            id: true,
+            content: true,
+            createdAt: true,
+            user: { select: { id: true, name: true, email: true } },
+          },
+          take: 1,
+          orderBy: { createdAt: 'desc' },
+        },
         _count: {
           select: {
-            approvers: { where: { status: 'pending' } },
+            approvers: true,
             comments: true,
           },
         },
@@ -99,10 +117,30 @@ export const getTasks = async (req: AuthRequest, res: Response): Promise<void> =
       orderBy: { createdAt: 'desc' },
     });
 
-    res.json(tasks);
+    // Add pending approvers count manually (MongoDB doesn't support where in _count)
+    const tasksWithCounts = await Promise.all(
+      tasks.map(async (task) => {
+        const pendingApproversCount = await prisma.taskApprover.count({
+          where: {
+            taskId: task.id,
+            status: 'pending',
+          },
+        });
+        return {
+          ...task,
+          _count: {
+            ...task._count,
+            pendingApprovers: pendingApproversCount,
+          },
+        };
+      })
+    );
+
+    res.json(tasksWithCounts);
   } catch (error: any) {
     console.error('Get tasks error:', error);
-    res.status(500).json({ error: 'Failed to fetch tasks' });
+    console.error('Error details:', error.message, error.stack);
+    res.status(500).json({ error: 'Failed to fetch tasks', details: error.message });
   }
 };
 
@@ -160,6 +198,214 @@ export const getTaskById = async (req: AuthRequest, res: Response): Promise<void
   } catch (error: any) {
     console.error('Get task error:', error);
     res.status(500).json({ error: 'Failed to fetch task' });
+  }
+};
+
+// Get task timeline (activities)
+export const getTaskTimeline = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+
+    const task = await prisma.task.findUnique({
+      where: { id },
+      include: {
+        creator: { select: { id: true, name: true, email: true } },
+        assignee: { select: { id: true, name: true, email: true } },
+        nodes: {
+          include: {
+            fromUser: { select: { id: true, name: true, email: true } },
+            toUser: { select: { id: true, name: true, email: true } },
+          },
+          orderBy: { forwardedAt: 'asc' },
+        },
+        approvers: {
+          include: {
+            approver: { select: { id: true, name: true, email: true } },
+          },
+          orderBy: { levelOrder: 'asc' },
+        },
+        comments: {
+          include: {
+            user: { select: { id: true, name: true, email: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        },
+        attachments: {
+          include: {
+            user: { select: { id: true, name: true, email: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+    });
+
+    if (!task) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    // Build timeline from task data
+    const timeline: any[] = [];
+
+    // Task created
+    timeline.push({
+      id: `created-${task.id}`,
+      action: 'created',
+      user: task.creator,
+      timestamp: task.createdAt,
+      type: 'activity',
+      description: `${task.creator.name} created this task`,
+    });
+
+    // Task assigned
+    if (task.assignee) {
+      timeline.push({
+        id: `assigned-${task.id}`,
+        action: 'assigned',
+        user: task.creator,
+        targetUser: task.assignee,
+        timestamp: task.createdAt,
+        type: 'activity',
+        description: `Assigned to ${task.assignee.name}`,
+      });
+    }
+
+    // Status changes
+    if (task.status !== 'open') {
+      timeline.push({
+        id: `status-${task.id}-${task.status}`,
+        action: 'status_changed',
+        user: task.assignee || task.creator,
+        timestamp: task.updatedAt,
+        type: 'activity',
+        description: `Status changed to ${task.status}`,
+        status: task.status,
+      });
+    }
+
+    // Forward nodes
+    task.nodes.forEach((node) => {
+      timeline.push({
+        id: `forward-${node.id}`,
+        action: 'forwarded',
+        user: node.fromUser,
+        targetUser: node.toUser,
+        timestamp: node.forwardedAt,
+        type: 'activity',
+        description: `${node.fromUser.name} forwarded to ${node.toUser.name}`,
+      });
+    });
+
+    // Approval workflow
+    if (task.approvers.length > 0) {
+      timeline.push({
+        id: `approval-workflow-${task.id}`,
+        action: 'approval_workflow_created',
+        user: task.creator,
+        timestamp: task.createdAt,
+        type: 'activity',
+        description: `Approval workflow created with ${task.approvers.length} approver(s)`,
+      });
+
+      // Approval actions
+      task.approvers.forEach((approver) => {
+        if (approver.status === 'approved' && approver.actionAt) {
+          timeline.push({
+            id: `approved-${approver.id}`,
+            action: 'approved',
+            user: approver.approver,
+            timestamp: approver.actionAt,
+            type: 'activity',
+            description: `${approver.approver.name} approved at level ${approver.levelOrder}`,
+            levelOrder: approver.levelOrder,
+          });
+        } else if (approver.status === 'rejected' && approver.actionAt) {
+          timeline.push({
+            id: `rejected-${approver.id}`,
+            action: 'rejected',
+            user: approver.approver,
+            timestamp: approver.actionAt,
+            type: 'activity',
+            description: `${approver.approver.name} rejected at level ${approver.levelOrder}`,
+            levelOrder: approver.levelOrder,
+          });
+        }
+      });
+    }
+
+    // Comments
+    task.comments.forEach((comment) => {
+      timeline.push({
+        id: `comment-${comment.id}`,
+        action: 'commented',
+        user: comment.user,
+        timestamp: comment.createdAt,
+        type: 'comment',
+        content: comment.content,
+        description: `${comment.user.name} commented`,
+      });
+    });
+
+    // Attachments
+    task.attachments.forEach((attachment) => {
+      timeline.push({
+        id: `attachment-${attachment.id}`,
+        action: 'attachment_added',
+        user: attachment.user,
+        timestamp: attachment.createdAt,
+        type: 'activity',
+        description: `${attachment.user.name} added attachment: ${attachment.filename}`,
+        filename: attachment.filename,
+      });
+    });
+
+    // Sort by timestamp
+    timeline.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+    res.json(timeline);
+  } catch (error: any) {
+    console.error('Get timeline error:', error);
+    res.status(500).json({ error: 'Failed to fetch timeline' });
+  }
+};
+
+// Get task approvers
+export const getTaskApprovers = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+
+    const approvers = await prisma.taskApprover.findMany({
+      where: { taskId: id },
+      include: {
+        approver: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { levelOrder: 'asc' },
+    });
+
+    res.json(approvers);
+  } catch (error: any) {
+    console.error('Get approvers error:', error);
+    res.status(500).json({ error: 'Failed to fetch approvers' });
+  }
+};
+
+// Get task attachments
+export const getTaskAttachments = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+
+    const attachments = await prisma.attachment.findMany({
+      where: { taskId: id },
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    res.json(attachments);
+  } catch (error: any) {
+    console.error('Get attachments error:', error);
+    res.status(500).json({ error: 'Failed to fetch attachments' });
   }
 };
 

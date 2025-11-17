@@ -17,13 +17,29 @@ export const getStatuses = async (req: Request, res: Response) => {
 export const createStatus = async (req: Request, res: Response) => {
   try {
     const { name, color, order } = req.body;
+    
+    if (!name) {
+      return res.status(400).json({ error: 'Status name is required' });
+    }
+
     const newStatus = await prisma.status.create({
-      data: { name, color, order },
+      data: { 
+        name, 
+        color: color || '#808080', 
+        order: order || 0 
+      },
     });
     res.status(201).json(newStatus);
-  } catch (error) {
+  } catch (error: any) {
     console.error('Failed to create status:', error);
-    res.status(500).json({ error: 'Failed to create status' });
+    console.error('Error details:', error.message, error.stack);
+    
+    // Handle unique constraint violation
+    if (error.code === 'P2002') {
+      return res.status(400).json({ error: 'Status with this name already exists' });
+    }
+    
+    res.status(500).json({ error: 'Failed to create status', details: error.message });
   }
 };
 

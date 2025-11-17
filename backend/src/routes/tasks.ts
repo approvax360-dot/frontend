@@ -13,6 +13,9 @@ import {
   addComment,
   getResubmissionTasks,
   resubmitTask,
+  getTaskTimeline,
+  getTaskApprovers,
+  getTaskAttachments,
 } from '../controllers/taskController';
 
 const router = Router();
@@ -23,6 +26,10 @@ router.use(authenticate);
 router.get('/approval/bucket', getApprovalBucket);
 router.get('/resubmission', getResubmissionTasks);
 router.get('/', getTasks);
+// Specific routes must come before /:id route
+router.get('/:id/timeline', getTaskTimeline);
+router.get('/:id/approvers', getTaskApprovers);
+router.get('/:id/attachments', getTaskAttachments);
 router.get('/:id', getTaskById);
 router.post('/', createTask);
 router.patch('/:id/status', updateTaskStatus);

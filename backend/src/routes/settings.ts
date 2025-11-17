@@ -9,12 +9,13 @@ import {
   updateFlag,
   deleteFlag,
 } from '../controllers/settingsController';
-import { authenticate, authorize } from '../middleware/auth';
+import { authenticate, requireRole } from '../middleware/auth';
 
 const router = express.Router();
 
 // All settings routes should be admin-only
-router.use(authenticate, authorize(['admin']));
+router.use(authenticate);
+router.use(requireRole(['admin']));
 
 // Status routes
 router.route('/statuses').get(getStatuses).post(createStatus);
