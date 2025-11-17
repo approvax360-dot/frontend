@@ -36,6 +36,7 @@ type TaskRow = {
   canEdit?: boolean;
   assignee?: { id: string; name: string; email: string } | null;
   project?: { id: string; name: string } | null;
+  latestComment?: { id: string; content: string; createdAt: string; user: { id: string; name: string; email: string } } | null;
 };
 
 type UserOption = { id: string; name: string; email: string };
@@ -179,7 +180,14 @@ const useIsMobile = () => {
 const formatDate = (value?: string | null) => {
   if (!value) return '';
   try {
-    const date = new Date(value);
+    // Handle date-only strings (YYYY-MM-DD) and ISO strings
+    let date: Date;
+    if (value.includes('T')) {
+      date = new Date(value);
+    } else {
+      // Date-only string, create at local midnight to avoid timezone issues
+      date = new Date(value + 'T00:00:00');
+    }
     if (isNaN(date.getTime())) return '';
     return date.toLocaleDateString();
   } catch {
@@ -369,7 +377,17 @@ const DueDateCell = ({ task, canEdit, busy, justSaved, onChange }: DueDateCellPr
       <div className={cn('flex-1', (!canEdit || busy) && 'pointer-events-none opacity-60')}>
         <ModernCalendar
           value={dateValue}
-          onChange={(date) => onChange(date ? date.toISOString() : null)}
+          onChange={(date) => {
+            // Convert to date-only string (YYYY-MM-DD) to avoid timezone issues
+            if (date) {
+              const year = date.getFullYear();
+              const month = String(date.getMonth() + 1).padStart(2, '0');
+              const day = String(date.getDate()).padStart(2, '0');
+              onChange(`${year}-${month}-${day}`);
+            } else {
+              onChange(null);
+            }
+          }}
           placeholder="Due date"
         />
       </div>
@@ -562,9 +580,24 @@ const TasksTableView = () => {
     setSavingMap((prev) => ({ ...prev, [taskId]: 'dueDate' }));
     setLastSavedField((prev) => ({ ...prev, [taskId]: null }));
     try {
-      await api.patch(`/tasks/${taskId}`, { dueDate });
+      // Convert to date-only string (YYYY-MM-DD) to avoid timezone issues
+      const dateOnly = dueDate ? (() => {
+        try {
+          const d = new Date(dueDate);
+          if (isNaN(d.getTime())) return null;
+          // Get date in local timezone as YYYY-MM-DD
+          const year = d.getFullYear();
+          const month = String(d.getMonth() + 1).padStart(2, '0');
+          const day = String(d.getDate()).padStart(2, '0');
+          return `${year}-${month}-${day}`;
+        } catch {
+          return null;
+        }
+      })() : null;
+      
+      await api.patch(`/tasks/${taskId}`, { dueDate: dateOnly });
       setTasks((prev) =>
-        prev.map((task) => (task.id === taskId ? { ...task, dueDate } : task))
+        prev.map((task) => (task.id === taskId ? { ...task, dueDate: dateOnly } : task))
       );
       setLastSavedField((prev) => ({ ...prev, [taskId]: 'dueDate' }));
       enqueueSnackbar('Due date updated', { variant: 'success' });
@@ -580,7 +613,8 @@ const TasksTableView = () => {
     setSavingMap((prev) => ({ ...prev, [taskId]: 'flag' }));
     setLastSavedField((prev) => ({ ...prev, [taskId]: null }));
     try {
-      await api.patch(`/tasks/${taskId}`, { flag });
+      // Send flag name to backend - backend will resolve to flagId
+      await api.patch(`/tasks/${taskId}`, { flag: flag && flag !== 'NONE' ? flag : null });
       setTasks((prev) =>
         prev.map((task) => (task.id === taskId ? { ...task, flag: flag ?? null } : task))
       );
@@ -648,24 +682,7 @@ const TasksTableView = () => {
           );
         },
       }),
-      columnHelper.accessor('approvalStatus', {
-        id: 'approvalStatus',
-        header: () => 'Approval Status',
-        size: columnSizing.approvalStatus ?? 160,
-        cell: (info) => {
-          const status = info.getValue<string | undefined>() ?? 'none';
-          return (
-            <span
-              className={cn(
-                'inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-wide text-slate-900',
-                STATUS_BADGE_CLASSES[status] ?? 'bg-slate-700/70 text-slate-200'
-              )}
-            >
-              {status.replace(/_/g, ' ')}
-            </span>
-          );
-        },
-      }),
+      // Approval Status column removed per user request
       columnHelper.accessor('assignee', {
         id: 'assignee',
         header: () => 'Assignee',
@@ -732,6 +749,33 @@ const TasksTableView = () => {
               justSaved={!!justSaved}
               onChange={(value) => updateDueDate(task.id, value)}
             />
+          );
+        },
+      }),
+      columnHelper.accessor('latestComment', {
+        id: 'latestComment',
+        header: () => 'Latest Comment',
+        size: columnSizing.latestComment ?? 250,
+        cell: (info) => {
+          const comment = info.getValue() as { content: string; user: { name: string }; createdAt: string } | null;
+          if (!comment) {
+            return <span className="text-sm text-slate-400">—</span>;
+          }
+          return (
+            <div className="flex flex-col gap-1">
+              <span className="text-sm text-slate-300 line-clamp-2">{comment.content}</span>
+              <span className="text-xs text-slate-500">
+                {comment.user.name} • {(() => {
+                  try {
+                    const date = new Date(comment.createdAt);
+                    if (isNaN(date.getTime())) return '—';
+                    return date.toLocaleDateString();
+                  } catch {
+                    return '—';
+                  }
+                })()}
+              </span>
+            </div>
           );
         },
       }),

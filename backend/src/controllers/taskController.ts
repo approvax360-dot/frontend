@@ -46,8 +46,20 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
         approvalType,
         approvalTemplateId: approvalType === 'predefined' ? approvalTemplateId : null,
         status: 'open',
-        startDate: startDate ? new Date(startDate) : null,
-        dueDate: dueDate ? new Date(dueDate) : null,
+        startDate: startDate ? (() => {
+          // Handle date-only strings (YYYY-MM-DD) by creating at local midnight
+          if (typeof startDate === 'string' && !startDate.includes('T')) {
+            return new Date(startDate + 'T00:00:00');
+          }
+          return new Date(startDate);
+        })() : null,
+        dueDate: dueDate ? (() => {
+          // Handle date-only strings (YYYY-MM-DD) by creating at local midnight
+          if (typeof dueDate === 'string' && !dueDate.includes('T')) {
+            return new Date(dueDate + 'T00:00:00');
+          }
+          return new Date(dueDate);
+        })() : null,
       },
       include: {
         creator: { select: { id: true, name: true, email: true } },
@@ -135,7 +147,7 @@ export const getTasks = async (req: AuthRequest, res: Response): Promise<void> =
       orderBy: { createdAt: 'desc' },
     });
 
-    // Add pending approvers count manually (MongoDB doesn't support where in _count)
+    // Add pending approvers count and latest comment manually (MongoDB doesn't support where in _count)
     const tasksWithCounts = await Promise.all(
       tasks.map(async (task) => {
         const pendingApproversCount = await prisma.taskApprover.count({
@@ -144,11 +156,41 @@ export const getTasks = async (req: AuthRequest, res: Response): Promise<void> =
             status: 'pending',
           },
         });
+        
+        // Get latest comment
+        const latestComment = await prisma.comment.findFirst({
+          where: { taskId: task.id },
+          orderBy: { createdAt: 'desc' },
+          include: {
+            user: { select: { id: true, name: true, email: true } },
+          },
+        });
+        
         return {
           ...task,
-          // Ensure dates are properly serialized
+          // Ensure dates are properly serialized as date-only strings (YYYY-MM-DD)
           createdAt: task.createdAt ? new Date(task.createdAt).toISOString() : null,
           updatedAt: task.updatedAt ? new Date(task.updatedAt).toISOString() : null,
+          startDate: task.startDate ? (() => {
+            const d = new Date(task.startDate);
+            const year = d.getFullYear();
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+          })() : null,
+          dueDate: task.dueDate ? (() => {
+            const d = new Date(task.dueDate);
+            const year = d.getFullYear();
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+          })() : null,
+          latestComment: latestComment ? {
+            id: latestComment.id,
+            content: latestComment.content,
+            createdAt: latestComment.createdAt ? new Date(latestComment.createdAt).toISOString() : null,
+            user: latestComment.user,
+          } : null,
           _count: {
             ...task._count,
             pendingApprovers: pendingApproversCount,
@@ -910,6 +952,15 @@ export const resubmitTask = async (req: AuthRequest, res: Response): Promise<voi
     // Verify task requires resubmission and is assigned to current user
     const task = await prisma.task.findUnique({
       where: { id },
+      include: {
+        approvers: {
+          where: { status: 'rejected' },
+          include: {
+            approver: { select: { id: true, name: true, email: true } },
+          },
+          orderBy: { actionAt: 'desc' },
+        },
+      },
     });
 
     if (!task) {
@@ -927,23 +978,48 @@ export const resubmitTask = async (req: AuthRequest, res: Response): Promise<voi
       return;
     }
 
-    // Clear resubmission flag and set status to pending_approval
+    // Find who rejected the task (most recent rejection)
+    const rejectedBy = task.approvers.find(a => a.status === 'rejected' && a.actionAt);
+    const rejectedByUserId = rejectedBy?.approverUserId;
+
+    if (!rejectedByUserId) {
+      res.status(400).json({ error: 'Cannot determine who rejected this task' });
+      return;
+    }
+
+    // Clear resubmission flag
     await prisma.task.update({
       where: { id },
       data: {
         requiresResubmission: false,
         rejectionReason: null,
-        status: 'pending_approval',
+        status: 'in_progress', // Set to in_progress so user can complete it
       },
     });
 
-    // Reinitialize approval flow
-    const result = await processTaskCompletion(id, userId);
+    // Create a single approver entry for the person who rejected
+    // This ensures resubmission goes back to the same person
+    await prisma.taskApprover.create({
+      data: {
+        taskId: id,
+        levelOrder: 1,
+        approverUserId: rejectedByUserId,
+        status: 'pending',
+      },
+    });
 
-    if (!result.success) {
-      res.status(400).json({ error: result.error });
-      return;
-    }
+    // Create activity log entry
+    await prisma.taskActivity.create({
+      data: {
+        taskId: id,
+        userId: userId,
+        action: 'resubmitted',
+        fieldName: 'status',
+        oldValue: 'open',
+        newValue: 'in_progress',
+        description: `Task resubmitted for approval by ${rejectedBy?.approver.name || 'previous approver'}`,
+      },
+    });
 
     const updatedTask = await prisma.task.findUnique({
       where: { id },
@@ -961,11 +1037,11 @@ export const resubmitTask = async (req: AuthRequest, res: Response): Promise<voi
 
     res.json({
       task: updatedTask,
-      message: 'Task resubmitted successfully',
+      message: 'Task resubmitted successfully. Complete the task to send it back for approval.',
     });
   } catch (error: any) {
     console.error('Resubmit task error:', error);
-    res.status(500).json({ error: 'Failed to resubmit task' });
+    res.status(500).json({ error: 'Failed to resubmit task', details: error.message });
   }
 };
 
@@ -982,6 +1058,7 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
       startDate,
       dueDate,
       flagId,
+      flag, // Accept flag name as alternative to flagId
     } = req.body;
 
     const task = await prisma.task.findUnique({
@@ -1100,7 +1177,19 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
     // Track due date changes
     if (dueDate !== undefined) {
       const oldDueDate = oldTask.dueDate;
-      const newDueDate = dueDate ? new Date(dueDate) : null;
+      // Handle date string (YYYY-MM-DD) or Date object
+      let newDueDate: Date | null = null;
+      if (dueDate) {
+        if (typeof dueDate === 'string') {
+          // If it's a date string (YYYY-MM-DD), create date at local midnight
+          newDueDate = new Date(dueDate + 'T00:00:00');
+        } else {
+          newDueDate = new Date(dueDate);
+        }
+        if (isNaN(newDueDate.getTime())) {
+          newDueDate = null;
+        }
+      }
       const oldDateStr = formatDateForDisplay(oldDueDate);
       const newDateStr = formatDateForDisplay(newDueDate);
       
@@ -1119,7 +1208,19 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
     // Track start date changes
     if (startDate !== undefined) {
       const oldStartDate = oldTask.startDate;
-      const newStartDate = startDate ? new Date(startDate) : null;
+      // Handle date string (YYYY-MM-DD) or Date object
+      let newStartDate: Date | null = null;
+      if (startDate) {
+        if (typeof startDate === 'string') {
+          // If it's a date string (YYYY-MM-DD), create date at local midnight
+          newStartDate = new Date(startDate + 'T00:00:00');
+        } else {
+          newStartDate = new Date(startDate);
+        }
+        if (isNaN(newStartDate.getTime())) {
+          newStartDate = null;
+        }
+      }
       const oldDateStr = formatDateForDisplay(oldStartDate);
       const newDateStr = formatDateForDisplay(newStartDate);
       
@@ -1180,6 +1281,46 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
         newValue: newDept?.name || '—',
         description: `Department changed from ${oldDept?.name || '—'} to ${newDept?.name || '—'}`,
       });
+    }
+
+    // Track flag changes - handle both flagId and flag name
+    if (flagId !== undefined || flag !== undefined) {
+      let resolvedFlagId: string | null = null;
+      
+      // If flag name is provided, find the flag by name
+      if (flag !== undefined && flag !== null && flag !== 'NONE') {
+        const flagRecord = await prisma.flag.findUnique({
+          where: { name: flag },
+        });
+        if (flagRecord) {
+          resolvedFlagId = flagRecord.id;
+        }
+      } else if (flagId !== undefined) {
+        resolvedFlagId = flagId || null;
+      }
+      
+      const oldFlagId = oldTask.flagId;
+      if (resolvedFlagId !== oldFlagId) {
+        updateData.flagId = resolvedFlagId;
+        
+        // Get flag names for activity log
+        const oldFlag = oldFlagId ? await prisma.flag.findUnique({
+          where: { id: oldFlagId },
+          select: { name: true },
+        }) : null;
+        const newFlag = resolvedFlagId ? await prisma.flag.findUnique({
+          where: { id: resolvedFlagId },
+          select: { name: true },
+        }) : null;
+        
+        activities.push({
+          action: 'flag_changed',
+          fieldName: 'flag',
+          oldValue: oldFlag?.name || 'None',
+          newValue: newFlag?.name || 'None',
+          description: `Flag changed from ${oldFlag?.name || 'None'} to ${newFlag?.name || 'None'}`,
+        });
+      }
     }
 
     // Update task
