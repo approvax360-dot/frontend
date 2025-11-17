@@ -179,9 +179,11 @@ const useIsMobile = () => {
 const formatDate = (value?: string | null) => {
   if (!value) return '';
   try {
-    return new Date(value).toLocaleDateString();
+    const date = new Date(value);
+    if (isNaN(date.getTime())) return '';
+    return date.toLocaleDateString();
   } catch {
-    return value;
+    return '';
   }
 };
 
@@ -354,7 +356,14 @@ type DueDateCellProps = {
 };
 
 const DueDateCell = ({ task, canEdit, busy, justSaved, onChange }: DueDateCellProps) => {
-  const dateValue = task.dueDate ? new Date(task.dueDate) : null;
+  const dateValue = task.dueDate ? (() => {
+    try {
+      const date = new Date(task.dueDate);
+      return isNaN(date.getTime()) ? null : date;
+    } catch {
+      return null;
+    }
+  })() : null;
   return (
     <div className="flex items-center gap-2">
       <div className={cn('flex-1', (!canEdit || busy) && 'pointer-events-none opacity-60')}>
@@ -732,7 +741,17 @@ const TasksTableView = () => {
         size: columnSizing.updatedAt ?? 170,
         cell: (info) => (
           <span className="text-sm text-slate-400">
-            {info.getValue() ? new Date(info.getValue()!).toLocaleString() : '—'}
+            {(() => {
+              const value = info.getValue();
+              if (!value) return '—';
+              try {
+                const date = new Date(value);
+                if (isNaN(date.getTime())) return '—';
+                return date.toLocaleString();
+              } catch {
+                return '—';
+              }
+            })()}
           </span>
         ),
       }),

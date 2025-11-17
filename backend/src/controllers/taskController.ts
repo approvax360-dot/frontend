@@ -128,6 +128,9 @@ export const getTasks = async (req: AuthRequest, res: Response): Promise<void> =
         });
         return {
           ...task,
+          // Ensure dates are properly serialized
+          createdAt: task.createdAt ? new Date(task.createdAt).toISOString() : null,
+          updatedAt: task.updatedAt ? new Date(task.updatedAt).toISOString() : null,
           _count: {
             ...task._count,
             pendingApprovers: pendingApproversCount,
@@ -194,7 +197,31 @@ export const getTaskById = async (req: AuthRequest, res: Response): Promise<void
       return;
     }
 
-    res.json(task);
+    // Ensure dates are properly serialized
+    const serializedTask = {
+      ...task,
+      createdAt: task.createdAt ? new Date(task.createdAt).toISOString() : null,
+      updatedAt: task.updatedAt ? new Date(task.updatedAt).toISOString() : null,
+      // Serialize nested dates
+      nodes: task.nodes?.map((node: any) => ({
+        ...node,
+        forwardedAt: node.forwardedAt ? new Date(node.forwardedAt).toISOString() : null,
+      })),
+      approvers: task.approvers?.map((approver: any) => ({
+        ...approver,
+        actionAt: approver.actionAt ? new Date(approver.actionAt).toISOString() : null,
+      })),
+      comments: task.comments?.map((comment: any) => ({
+        ...comment,
+        createdAt: comment.createdAt ? new Date(comment.createdAt).toISOString() : null,
+      })),
+      attachments: task.attachments?.map((attachment: any) => ({
+        ...attachment,
+        createdAt: attachment.createdAt ? new Date(attachment.createdAt).toISOString() : null,
+      })),
+    };
+
+    res.json(serializedTask);
   } catch (error: any) {
     console.error('Get task error:', error);
     res.status(500).json({ error: 'Failed to fetch task' });
@@ -359,10 +386,21 @@ export const getTaskTimeline = async (req: AuthRequest, res: Response): Promise<
       });
     });
 
-    // Sort by timestamp
-    timeline.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+    // Sort by timestamp and ensure dates are properly serialized
+    timeline.sort((a, b) => {
+      const dateA = a.timestamp ? new Date(a.timestamp).getTime() : 0;
+      const dateB = b.timestamp ? new Date(b.timestamp).getTime() : 0;
+      if (isNaN(dateA) || isNaN(dateB)) return 0;
+      return dateB - dateA;
+    });
 
-    res.json(timeline);
+    // Serialize all dates to ISO strings
+    const serializedTimeline = timeline.map((item) => ({
+      ...item,
+      timestamp: item.timestamp ? new Date(item.timestamp).toISOString() : null,
+    }));
+
+    res.json(serializedTimeline);
   } catch (error: any) {
     console.error('Get timeline error:', error);
     res.status(500).json({ error: 'Failed to fetch timeline' });
