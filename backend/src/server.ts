@@ -319,9 +319,10 @@ app.use('*', (req, res) => {
     'POST /api/auth/signup',
     'GET /api/users',
     'GET /api/departments',
-    'GET /api/tasks',
-    'GET /api/dashboard',
-    'GET /api/personal-tasks',
+           'GET /api/tasks',
+           'PATCH /api/tasks/:id',
+           'GET /api/dashboard',
+           'GET /api/personal-tasks',
   ];
   console.log(`[404] Available routes: ${availableRoutes.join(', ')}`);
   res.status(404).json({ 
