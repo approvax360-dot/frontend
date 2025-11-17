@@ -64,10 +64,36 @@ const corsOptions = {
   maxAge: 86400, // 24 hours
 };
 
-app.use(cors(corsOptions));
+// Handle preflight OPTIONS requests FIRST - before any other middleware
+app.options('*', (req, res) => {
+  const origin = req.headers.origin;
+  console.log(`[CORS] Preflight OPTIONS request from: ${origin}`);
+  
+  // Check if origin is allowed
+  const isAllowed = 
+    !origin ||
+    allowedOrigins.includes(origin) ||
+    origin.includes('.vercel.app') ||
+    origin.includes('vercel.app') ||
+    origin.includes('taskflow-frontend') ||
+    origin.includes('localhost');
+  
+  if (isAllowed && origin) {
+    res.header('Access-Control-Allow-Origin', origin);
+    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
+    res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+    res.header('Access-Control-Allow-Credentials', 'true');
+    res.header('Access-Control-Max-Age', '86400');
+    res.status(200).end();
+  } else if (!origin) {
+    res.status(204).end();
+  } else {
+    res.status(204).end();
+  }
+});
 
-// Handle preflight requests explicitly
-app.options('*', cors(corsOptions));
+// Apply CORS middleware
+app.use(cors(corsOptions));
 
 // Security middleware - Configure helmet to work with CORS
 app.use(
@@ -78,12 +104,14 @@ app.use(
 );
 
 // Rate limiting - More generous limits for task management app
+// Skip rate limiting for OPTIONS requests
 const generalLimiter = rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000'), // 1 minute
   max: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '200'), // 200 requests per minute (increased)
   standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
   legacyHeaders: false,
   skipSuccessfulRequests: true, // Don't count successful requests
+  skip: (req) => req.method === 'OPTIONS', // Skip OPTIONS requests
   handler: (req, res) => {
     const retryAfter = Math.ceil(parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000') / 1000);
     res.set('Retry-After', String(retryAfter));
@@ -102,6 +130,7 @@ const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
+  skip: (req) => req.method === 'OPTIONS', // Skip OPTIONS requests
   handler: (req, res) => {
     const retryAfter = 5; // 5 seconds
     res.set('Retry-After', String(retryAfter));
@@ -113,7 +142,7 @@ const authLimiter = rateLimit({
   },
 });
 
-// Apply general limiter to all routes
+// Apply general limiter to all routes (OPTIONS already handled above)
 app.use(generalLimiter);
 
 // Body parsing middleware
