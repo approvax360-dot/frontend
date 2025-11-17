@@ -48,7 +48,7 @@ model Department {
   id        String       @id @default(uuid())
   name      String
   parentId  String?
-  parent    Department? @relation("DepartmentHierarchy", fields: [parentId], references: [id])
+  parent    Department? @relation("DepartmentHierarchy", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   children  Department[] @relation("DepartmentHierarchy")
   users     User[]
   tasks     Task[]
@@ -121,7 +121,7 @@ model Flag {
 model TaskNode {
   id          String   @id @default(uuid())
   taskId      String
-  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task        Task     @relation(fields: [taskId], references: [id])
   fromUserId  String
   fromUser    User     @relation("NodeFrom", fields: [fromUserId], references: [id])
   toUserId    String
@@ -134,7 +134,7 @@ model TaskNode {
 model TaskApprover {
   id            String   @id @default(uuid())
   taskId        String
-  task          Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task          Task     @relation(fields: [taskId], references: [id])
   levelOrder    Int      // 1, 2, 3... (order in approval queue)
   approverUserId String
   approver      User     @relation(fields: [approverUserId], references: [id])
@@ -162,7 +162,7 @@ model ApprovalTemplate {
 model ApprovalTemplateStage {
   id            String           @id @default(uuid())
   templateId    String
-  template      ApprovalTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  template      ApprovalTemplate @relation(fields: [templateId], references: [id])
   levelOrder    Int              // 1, 2, 3...
   approverType  String           // 'user' | 'role' | 'dynamic_role'
   approverValue String           // user id or role/dynamic keyword like 'HOD'
@@ -175,7 +175,7 @@ model ApprovalTemplateStage {
 model Comment {
   id        String   @id @default(uuid())
   taskId    String
-  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task      Task     @relation(fields: [taskId], references: [id])
   userId    String
   user      User     @relation(fields: [userId], references: [id])
   content   String
@@ -187,7 +187,7 @@ model Comment {
 model Attachment {
   id        String   @id @default(uuid())
   taskId    String
-  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task      Task     @relation(fields: [taskId], references: [id])
   userId    String
   user      User     @relation(fields: [userId], references: [id])
   filename  String
@@ -202,7 +202,7 @@ model Attachment {
 model ChecklistItem {
   id        String   @id @default(uuid())
   taskId    String
-  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task      Task     @relation(fields: [taskId], references: [id])
   userId    String
   user      User     @relation(fields: [userId], references: [id])
   title     String
@@ -244,7 +244,7 @@ model Cheque {
 model CustodyLog {
   id                  String    @id @default(uuid())
   chequeId            String
-  cheque              Cheque    @relation(fields: [chequeId], references: [id], onDelete: Cascade)
+  cheque              Cheque    @relation(fields: [chequeId], references: [id])
   fromRole            String
   toRole              String
   handedAt            DateTime  @default(now())
@@ -262,7 +262,7 @@ model CustodyLog {
 model Otp {
   id         String    @id @default(uuid())
   chequeId   String
-  cheque     Cheque    @relation(fields: [chequeId], references: [id], onDelete: Cascade)
+  cheque     Cheque    @relation(fields: [chequeId], references: [id])
   otpHash    String
   channel    String    // sms | whatsapp | email
   toContact  String
@@ -282,7 +282,7 @@ model Otp {
 model HandoverRecord {
   id                  String   @id @default(uuid())
   chequeId            String
-  cheque              Cheque   @relation(fields: [chequeId], references: [id], onDelete: Cascade)
+  cheque              Cheque   @relation(fields: [chequeId], references: [id])
   recipientName       String
   idType              String
   idNumber            String
@@ -302,7 +302,7 @@ model HandoverRecord {
 model AuditLog {
   id          String   @id @default(uuid())
   chequeId    String?
-  cheque      Cheque?  @relation(fields: [chequeId], references: [id], onDelete: SetNull)
+  cheque      Cheque?  @relation(fields: [chequeId], references: [id])
   action      String   // OTP_GENERATED | OTP_SENT | OTP_VERIFIED | OTP_FAILED | STATUS_CHANGED | etc.
   userId      String?
   performedBy User?    @relation("AuditPerformedBy", fields: [userId], references: [id])
@@ -342,7 +342,7 @@ model PersonalTask {
   completed   Boolean  @default(false)
   
   userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id])
 
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
