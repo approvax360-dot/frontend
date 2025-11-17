@@ -51,7 +51,7 @@ app.options('*', (req, res) => {
 
 // CORS configuration - Allow all origins
 const corsOptions = {
-  origin: (origin, callback) => {
+  origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
     // Allow all origins
     callback(null, true);
   },
