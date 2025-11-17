@@ -11,35 +11,35 @@ datasource db {
 }
 
 model User {
-  id           String       @id @default(uuid()) @map("_id")
+  id           String      @id @default(uuid()) @map("_id")
   name         String
-  email        String       @unique
-  password     String       // NOTE: In production, use bcrypt.hash() - currently plaintext for prototype
-  role         String       // 'admin' | 'creator' | 'hod' | 'cfo' | 'assignee' | 'reception' | 'accounts' | 'director'
+  email        String      @unique
+  password     String // NOTE: In production, use bcrypt.hash() - currently plaintext for prototype
+  role         String // 'admin' | 'creator' | 'hod' | 'cfo' | 'assignee' | 'reception' | 'accounts' | 'director'
   departmentId String?
-  department   Department?  @relation(fields: [departmentId], references: [id])
-  active       Boolean      @default(true)
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  department   Department? @relation(fields: [departmentId], references: [id])
+  active       Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
 
-  createdTasks    Task[]           @relation("TaskCreator")
-  assignedTasks   Task[]           @relation("TaskAssignee")
-  taskNodesFrom   TaskNode[]       @relation("NodeFrom")
-  taskNodesTo     TaskNode[]       @relation("NodeTo")
-  taskApprovers   TaskApprover[]
-  comments        Comment[]
-  attachments     Attachment[]
-  checklistItems  ChecklistItem[]
-  
+  createdTasks   Task[]          @relation("TaskCreator")
+  assignedTasks  Task[]          @relation("TaskAssignee")
+  taskNodesFrom  TaskNode[]      @relation("NodeFrom")
+  taskNodesTo    TaskNode[]      @relation("NodeTo")
+  taskApprovers  TaskApprover[]
+  comments       Comment[]
+  attachments    Attachment[]
+  checklistItems ChecklistItem[]
+
   // Cheque Management Relations
-  initiatedCheques       Cheque[]           @relation("ChequeInitiator")
-  custodyLogs            CustodyLog[]       @relation("CustodyLogCreator")
-  otpsUsed               Otp[]              @relation("OtpUsedBy")
-  handoverRecords        HandoverRecord[]   @relation("HandoverBy")
-  auditLogs              AuditLog[]         @relation("AuditPerformedBy")
-  requestedOverrides     HandoverOverride[] @relation("OverrideRequestedBy")
-  approvedOverrides      HandoverOverride[] @relation("OverrideApprovedBy")
-  personalTasks          PersonalTask[]
+  initiatedCheques   Cheque[]           @relation("ChequeInitiator")
+  custodyLogs        CustodyLog[]       @relation("CustodyLogCreator")
+  otpsUsed           Otp[]              @relation("OtpUsedBy")
+  handoverRecords    HandoverRecord[]   @relation("HandoverBy")
+  auditLogs          AuditLog[]         @relation("AuditPerformedBy")
+  requestedOverrides HandoverOverride[] @relation("OverrideRequestedBy")
+  approvedOverrides  HandoverOverride[] @relation("OverrideApprovedBy")
+  personalTasks      PersonalTask[]
 
   @@map("users")
 }
@@ -48,7 +48,7 @@ model Department {
   id        String       @id @default(uuid()) @map("_id")
   name      String
   parentId  String?
-  parent    Department? @relation("DepartmentHierarchy", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  parent    Department?  @relation("DepartmentHierarchy", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   children  Department[] @relation("DepartmentHierarchy")
   users     User[]
   tasks     Task[]
@@ -59,29 +59,31 @@ model Department {
 }
 
 model Task {
-  id                 String       @id @default(uuid()) @map("_id")
-  title              String
-  description        String?
-  creatorId          String
-  creator            User         @relation("TaskCreator", fields: [creatorId], references: [id])
-  assigneeId         String?
-  assignee           User?        @relation("TaskAssignee", fields: [assigneeId], references: [id])
-  assigneeType       String?      // 'user' | 'department'
-  departmentId       String?
-  department         Department?  @relation(fields: [departmentId], references: [id])
-  amount             Float?
-  approvalType       String       // '360' | 'specific' | 'predefined'
-  approvalTemplateId String?
-  approvalTemplate   ApprovalTemplate? @relation(fields: [approvalTemplateId], references: [id])
-  status             String       @default("open") // 'open' | 'in_progress' | 'pending_approval' | 'completed' | 'rejected'
-  statusId           String?
-  taskStatus         Status?      @relation(fields: [statusId], references: [id])
-  flagId             String?
-  flag               Flag?        @relation(fields: [flagId], references: [id])
-  requiresResubmission Boolean    @default(false)
-  rejectionReason    String?
-  createdAt          DateTime     @default(now())
-  updatedAt          DateTime     @updatedAt
+  id                   String            @id @default(uuid()) @map("_id")
+  title                String
+  description          String?
+  creatorId            String
+  creator              User              @relation("TaskCreator", fields: [creatorId], references: [id])
+  assigneeId           String?
+  assignee             User?             @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  assigneeType         String? // 'user' | 'department'
+  departmentId         String?
+  department           Department?       @relation(fields: [departmentId], references: [id])
+  amount               Float?
+  approvalType         String // '360' | 'specific' | 'predefined'
+  approvalTemplateId   String?
+  approvalTemplate     ApprovalTemplate? @relation(fields: [approvalTemplateId], references: [id])
+  status               String            @default("open") // 'open' | 'in_progress' | 'pending_approval' | 'completed' | 'rejected'
+  statusId             String?
+  taskStatus           Status?           @relation(fields: [statusId], references: [id])
+  flagId               String?
+  flag                 Flag?             @relation(fields: [flagId], references: [id])
+  requiresResubmission Boolean           @default(false)
+  rejectionReason      String?
+  startDate            DateTime?
+  dueDate              DateTime?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
 
   nodes          TaskNode[]
   approvers      TaskApprover[]
@@ -100,7 +102,7 @@ model Status {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  tasks     Task[]
+  tasks Task[]
 
   @@map("statuses")
 }
@@ -113,7 +115,7 @@ model Flag {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  tasks     Task[]
+  tasks Task[]
 
   @@map("flags")
 }
@@ -132,14 +134,14 @@ model TaskNode {
 }
 
 model TaskApprover {
-  id            String   @id @default(uuid()) @map("_id")
-  taskId        String
-  task          Task     @relation(fields: [taskId], references: [id])
-  levelOrder    Int      // 1, 2, 3... (order in approval queue)
+  id             String    @id @default(uuid()) @map("_id")
+  taskId         String
+  task           Task      @relation(fields: [taskId], references: [id])
+  levelOrder     Int // 1, 2, 3... (order in approval queue)
   approverUserId String
-  approver      User     @relation(fields: [approverUserId], references: [id])
-  status        String   @default("pending") // 'pending' | 'approved' | 'rejected'
-  actionAt      DateTime?
+  approver       User      @relation(fields: [approverUserId], references: [id])
+  status         String    @default("pending") // 'pending' | 'approved' | 'rejected'
+  actionAt       DateTime?
 
   // Note: Unique constraint removed due to existing duplicate data
   // Uniqueness should be enforced at application level
@@ -147,15 +149,15 @@ model TaskApprover {
 }
 
 model ApprovalTemplate {
-  id           String                @id @default(uuid()) @map("_id")
-  name         String
-  conditionJson String               @default("{}") // JSON: { department?: string, amount_min?: number }
-  isActive     Boolean               @default(true)
-  createdAt    DateTime              @default(now())
-  updatedAt    DateTime              @updatedAt
+  id            String   @id @default(uuid()) @map("_id")
+  name          String
+  conditionJson String   @default("{}") // JSON: { department?: string, amount_min?: number }
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  tasks   Task[]
-  stages  ApprovalTemplateStage[]
+  tasks  Task[]
+  stages ApprovalTemplateStage[]
 
   @@map("approval_templates")
 }
@@ -164,9 +166,9 @@ model ApprovalTemplateStage {
   id            String           @id @default(uuid()) @map("_id")
   templateId    String
   template      ApprovalTemplate @relation(fields: [templateId], references: [id])
-  levelOrder    Int              // 1, 2, 3...
-  approverType  String           // 'user' | 'role' | 'dynamic_role'
-  approverValue String           // user id or role/dynamic keyword like 'HOD'
+  levelOrder    Int // 1, 2, 3...
+  approverType  String // 'user' | 'role' | 'dynamic_role'
+  approverValue String // user id or role/dynamic keyword like 'HOD'
   conditionJson String           @default("{}") // Additional conditions per stage
 
   @@unique([templateId, levelOrder])
@@ -219,43 +221,43 @@ model ChecklistItem {
 // ============================================
 
 model Cheque {
-  id            String    @id @default(uuid()) @map("_id")
-  chequeNo      String    @unique
-  amount        Float
-  bank          String
-  branch        String
-  payerName     String
-  payeeName     String
-  dueDate       DateTime
-  status        String    @default("SIGNED") // SIGNED | READY_FOR_DISPATCH | WITH_RECEPTION | ISSUED | CANCELLED
-  initiatorId   String
-  initiator     User      @relation("ChequeInitiator", fields: [initiatorId], references: [id])
-  attachments   String?   // JSON array of file paths
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id          String   @id @default(uuid()) @map("_id")
+  chequeNo    String   @unique
+  amount      Float
+  bank        String
+  branch      String
+  payerName   String
+  payeeName   String
+  dueDate     DateTime
+  status      String   @default("SIGNED") // SIGNED | READY_FOR_DISPATCH | WITH_RECEPTION | ISSUED | CANCELLED
+  initiatorId String
+  initiator   User     @relation("ChequeInitiator", fields: [initiatorId], references: [id])
+  attachments String? // JSON array of file paths
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  custodyLogs      CustodyLog[]
-  otps             Otp[]
-  handoverRecords  HandoverRecord[]
-  auditLogs        AuditLog[]
+  custodyLogs     CustodyLog[]
+  otps            Otp[]
+  handoverRecords HandoverRecord[]
+  auditLogs       AuditLog[]
 
   @@map("cheques")
 }
 
 model CustodyLog {
-  id                  String    @id @default(uuid()) @map("_id")
-  chequeId            String
-  cheque              Cheque    @relation(fields: [chequeId], references: [id])
-  fromRole            String
-  toRole              String
-  handedAt            DateTime  @default(now())
-  expectedReturnDate  DateTime?
-  actualReturnDate    DateTime?
-  notes               String?
-  createdBy           String
-  createdByUser       User      @relation("CustodyLogCreator", fields: [createdBy], references: [id])
-  attachmentRefs      String?   // JSON array of attachment references
-  createdAt           DateTime  @default(now())
+  id                 String    @id @default(uuid()) @map("_id")
+  chequeId           String
+  cheque             Cheque    @relation(fields: [chequeId], references: [id])
+  fromRole           String
+  toRole             String
+  handedAt           DateTime  @default(now())
+  expectedReturnDate DateTime?
+  actualReturnDate   DateTime?
+  notes              String?
+  createdBy          String
+  createdByUser      User      @relation("CustodyLogCreator", fields: [createdBy], references: [id])
+  attachmentRefs     String? // JSON array of attachment references
+  createdAt          DateTime  @default(now())
 
   @@map("custody_logs")
 }
@@ -265,7 +267,7 @@ model Otp {
   chequeId   String
   cheque     Cheque    @relation(fields: [chequeId], references: [id])
   otpHash    String
-  channel    String    // sms | whatsapp | email
+  channel    String // sms | whatsapp | email
   toContact  String
   createdAt  DateTime  @default(now())
   expiresAt  DateTime
@@ -281,21 +283,21 @@ model Otp {
 }
 
 model HandoverRecord {
-  id                  String   @id @default(uuid()) @map("_id")
-  chequeId            String
-  cheque              Cheque   @relation(fields: [chequeId], references: [id])
-  recipientName       String
-  idType              String
-  idNumber            String
-  recipientPhotoPath  String
-  signaturePath       String
-  handedBy            String
-  handedByUser        User     @relation("HandoverBy", fields: [handedBy], references: [id])
-  handedAt            DateTime @default(now())
-  isOverride          Boolean  @default(false)
-  overrideApprovedBy  String?
-  overrideReason      String?
-  createdAt           DateTime @default(now())
+  id                 String   @id @default(uuid()) @map("_id")
+  chequeId           String
+  cheque             Cheque   @relation(fields: [chequeId], references: [id])
+  recipientName      String
+  idType             String
+  idNumber           String
+  recipientPhotoPath String
+  signaturePath      String
+  handedBy           String
+  handedByUser       User     @relation("HandoverBy", fields: [handedBy], references: [id])
+  handedAt           DateTime @default(now())
+  isOverride         Boolean  @default(false)
+  overrideApprovedBy String?
+  overrideReason     String?
+  createdAt          DateTime @default(now())
 
   @@map("handover_records")
 }
@@ -304,10 +306,10 @@ model AuditLog {
   id          String   @id @default(uuid()) @map("_id")
   chequeId    String?
   cheque      Cheque?  @relation(fields: [chequeId], references: [id])
-  action      String   // OTP_GENERATED | OTP_SENT | OTP_VERIFIED | OTP_FAILED | STATUS_CHANGED | etc.
+  action      String // OTP_GENERATED | OTP_SENT | OTP_VERIFIED | OTP_FAILED | STATUS_CHANGED | etc.
   userId      String?
   performedBy User?    @relation("AuditPerformedBy", fields: [userId], references: [id])
-  details     String?  // JSON details
+  details     String? // JSON details
   ipAddress   String?
   userAgent   String?
   createdAt   DateTime @default(now())
@@ -333,21 +335,20 @@ model HandoverOverride {
 }
 
 model PersonalTask {
-  id          String   @id @default(uuid()) @map("_id")
-  title       String
-  content     String?
-  dueDate     DateTime?
-  reminderAt  DateTime? // When to remind the user
-  category    String   @default("task") // 'task' | 'reminder' | 'meeting' | 'note'
-  priority    String   @default("medium") // 'low' | 'medium' | 'high'
-  completed   Boolean  @default(false)
-  
-  userId      String
-  user        User     @relation(fields: [userId], references: [id])
+  id         String    @id @default(uuid()) @map("_id")
+  title      String
+  content    String?
+  dueDate    DateTime?
+  reminderAt DateTime? // When to remind the user
+  category   String    @default("task") // 'task' | 'reminder' | 'meeting' | 'note'
+  priority   String    @default("medium") // 'low' | 'medium' | 'high'
+  completed  Boolean   @default(false)
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@map("personal_tasks")
 }
-

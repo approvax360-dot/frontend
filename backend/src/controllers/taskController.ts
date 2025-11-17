@@ -19,6 +19,8 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
       approvalType,
       approvalTemplateId,
       manualApprovers, // Array of { levelOrder: number, approverUserId: string }
+      startDate,
+      dueDate,
     } = req.body;
 
     if (!title || !approvalType) {
@@ -44,6 +46,8 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
         approvalType,
         approvalTemplateId: approvalType === 'predefined' ? approvalTemplateId : null,
         status: 'open',
+        startDate: startDate ? new Date(startDate) : null,
+        dueDate: dueDate ? new Date(dueDate) : null,
       },
       include: {
         creator: { select: { id: true, name: true, email: true } },
@@ -743,6 +747,68 @@ export const resubmitTask = async (req: AuthRequest, res: Response): Promise<voi
   } catch (error: any) {
     console.error('Resubmit task error:', error);
     res.status(500).json({ error: 'Failed to resubmit task' });
+  }
+};
+
+// General task update endpoint
+export const updateTask = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const {
+      title,
+      description,
+      assigneeId,
+      departmentId,
+      amount,
+      startDate,
+      dueDate,
+      flagId,
+    } = req.body;
+
+    const task = await prisma.task.findUnique({
+      where: { id },
+    });
+
+    if (!task) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    // Check permissions: only assignee or admin can update
+    const isAssignee = task.assigneeId === req.user!.userId;
+    const isAdmin = req.user!.role === 'admin';
+    const isCreator = task.creatorId === req.user!.userId;
+
+    if (!isAssignee && !isAdmin && !isCreator) {
+      res.status(403).json({ error: 'Only assignee, creator, or admin can update task' });
+      return;
+    }
+
+    // Build update data
+    const updateData: any = {};
+    if (title !== undefined) updateData.title = title;
+    if (description !== undefined) updateData.description = description;
+    if (assigneeId !== undefined) updateData.assigneeId = assigneeId || null;
+    if (departmentId !== undefined) updateData.departmentId = departmentId || null;
+    if (amount !== undefined) updateData.amount = amount ? parseFloat(amount) : null;
+    if (startDate !== undefined) updateData.startDate = startDate ? new Date(startDate) : null;
+    if (dueDate !== undefined) updateData.dueDate = dueDate ? new Date(dueDate) : null;
+    if (flagId !== undefined) updateData.flagId = flagId || null;
+
+    const updatedTask = await prisma.task.update({
+      where: { id },
+      data: updateData,
+      include: {
+        creator: { select: { id: true, name: true, email: true } },
+        assignee: { select: { id: true, name: true, email: true } },
+        department: true,
+      },
+    });
+
+    res.json(updatedTask);
+  } catch (error: any) {
+    console.error('Update task error:', error);
+    res.status(500).json({ error: 'Failed to update task', details: error.message });
   }
 };
 

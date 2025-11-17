@@ -8,6 +8,7 @@ import {
   completeTask,
   approveTask,
   rejectTask,
+  updateTask,
   updateTaskStatus,
   getApprovalBucket,
   addComment,
@@ -32,7 +33,8 @@ router.get('/:id/approvers', getTaskApprovers);
 router.get('/:id/attachments', getTaskAttachments);
 router.get('/:id', getTaskById);
 router.post('/', createTask);
-router.patch('/:id/status', updateTaskStatus);
+router.patch('/:id', updateTask); // General task update (dates, assignee, etc.)
+router.patch('/:id/status', updateTaskStatus); // Status-specific update
 router.post('/:id/forward', forwardTask);
 router.post('/:id/complete', completeTask);
 router.post('/:id/approve', approveTask);
