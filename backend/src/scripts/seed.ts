@@ -9,19 +9,20 @@ async function main() {
 
 // Clear existing data - HARD RESET
 console.log('🧹 Clearing all existing data (hard reset)...');
-await prisma.taskActivity.deleteMany();
-await prisma.taskApprover.deleteMany();
-await prisma.taskNode.deleteMany();
-await prisma.comment.deleteMany();
-await prisma.attachment.deleteMany();
-await prisma.checklistItem.deleteMany();
-await prisma.task.deleteMany();
-await prisma.approvalTemplateStage.deleteMany();
-await prisma.approvalTemplate.deleteMany();
-await prisma.personalTask.deleteMany();
-await prisma.user.deleteMany();
-await prisma.department.deleteMany();
-console.log('✅ All data cleared');
+  await prisma.taskActivity.deleteMany();
+  await prisma.taskApprover.deleteMany();
+  await prisma.taskNode.deleteMany();
+  await prisma.comment.deleteMany();
+  await prisma.attachment.deleteMany();
+  await prisma.checklistItem.deleteMany();
+  await prisma.task.deleteMany();
+  await prisma.approvalTemplateStage.deleteMany();
+  await prisma.approvalTemplate.deleteMany();
+  await prisma.personalTask.deleteMany();
+  await prisma.user.deleteMany();
+  await prisma.department.deleteMany();
+  await prisma.flag.deleteMany(); // Clear flags
+  console.log('✅ All data cleared');
 
   // Create Departments
   console.log('Creating departments...');
@@ -42,6 +43,19 @@ console.log('✅ All data cleared');
       name: 'Finance',
     },
   });
+
+  // Create Flags
+  console.log('Creating flags...');
+  await prisma.flag.createMany({
+    data: [
+      { name: 'HIGH', color: '#ef4444', order: 1 }, // Red
+      { name: 'BLOCKED', color: '#dc2626', order: 2 }, // Dark red
+      { name: 'CLIENT_WAIT', color: '#f59e0b', order: 3 }, // Amber
+      { name: 'INTERNAL_WAIT', color: '#3b82f6', order: 4 }, // Blue
+    ],
+    skipDuplicates: true,
+  });
+  console.log('✅ Flags created');
 
   // Create Users
   console.log('Creating users...');

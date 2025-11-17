@@ -119,6 +119,7 @@ export const getTasks = async (req: AuthRequest, res: Response): Promise<void> =
         creator: { select: { id: true, name: true, email: true } },
         assignee: { select: { id: true, name: true, email: true } },
         department: true,
+        flag: { select: { id: true, name: true, color: true } }, // Include flag relation
         approvers: {
           select: {
             id: true,
@@ -168,6 +169,8 @@ export const getTasks = async (req: AuthRequest, res: Response): Promise<void> =
         
         return {
           ...task,
+          // Include flag name for frontend (frontend expects flag as string name, not object)
+          flag: task.flag?.name || null, // Convert flag object to flag name string
           // Ensure dates are properly serialized as date-only strings (YYYY-MM-DD)
           createdAt: task.createdAt ? new Date(task.createdAt).toISOString() : null,
           updatedAt: task.updatedAt ? new Date(task.updatedAt).toISOString() : null,
