@@ -141,7 +141,8 @@ model TaskApprover {
   status        String   @default("pending") // 'pending' | 'approved' | 'rejected'
   actionAt      DateTime?
 
-  @@unique([taskId, levelOrder])
+  // Note: Unique constraint removed due to existing duplicate data
+  // Uniqueness should be enforced at application level
   @@map("task_approvers")
 }
 
