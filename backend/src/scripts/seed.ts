@@ -9,7 +9,9 @@ async function main() {
 
 // Clear existing data - HARD RESET
 console.log('🧹 Clearing all existing data (hard reset)...');
-  await prisma.taskActivity.deleteMany();
+  // Prisma client uses camelCase: TaskActivity -> taskActivity
+  // TypeScript may not recognize it immediately after generation, but it exists at runtime
+  await (prisma as any).taskActivity.deleteMany();
   await prisma.taskApprover.deleteMany();
   await prisma.taskNode.deleteMany();
   await prisma.comment.deleteMany();
@@ -46,15 +48,21 @@ console.log('🧹 Clearing all existing data (hard reset)...');
 
   // Create Flags
   console.log('Creating flags...');
-  await prisma.flag.createMany({
-    data: [
-      { name: 'HIGH', color: '#ef4444', order: 1 }, // Red
-      { name: 'BLOCKED', color: '#dc2626', order: 2 }, // Dark red
-      { name: 'CLIENT_WAIT', color: '#f59e0b', order: 3 }, // Amber
-      { name: 'INTERNAL_WAIT', color: '#3b82f6', order: 4 }, // Blue
-    ],
-    skipDuplicates: true,
-  });
+  // MongoDB doesn't support skipDuplicates in createMany, so we use upsert instead
+  const flagData = [
+    { name: 'HIGH', color: '#ef4444', order: 1 }, // Red
+    { name: 'BLOCKED', color: '#dc2626', order: 2 }, // Dark red
+    { name: 'CLIENT_WAIT', color: '#f59e0b', order: 3 }, // Amber
+    { name: 'INTERNAL_WAIT', color: '#3b82f6', order: 4 }, // Blue
+  ];
+  
+  for (const flag of flagData) {
+    await prisma.flag.upsert({
+      where: { name: flag.name },
+      update: flag,
+      create: flag,
+    });
+  }
   console.log('✅ Flags created');
 
   // Create Users

@@ -32,6 +32,16 @@ interface Task {
     id: string;
     name: string;
   };
+  latestComment?: {
+    id: string;
+    content: string;
+    createdAt: string;
+    user: {
+      id: string;
+      name: string;
+      email: string;
+    };
+  } | null;
 }
 
 interface User {
@@ -357,6 +367,23 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
                       {task.status.replace(/_/g, ' ')}
                     </span>
                   </div>
+                  {task.latestComment && (
+                    <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-700/50">
+                      <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                        {task.latestComment.content}
+                      </p>
+                      <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                        {task.latestComment.user.name} • {(() => {
+                          try {
+                            const date = new Date(task.latestComment!.createdAt);
+                            return isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
+                          } catch {
+                            return '—';
+                          }
+                        })()}
+                      </p>
+                    </div>
+                  )}
                   <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-300">
                     <div>
                       <span className="text-slate-400">Assignee</span>

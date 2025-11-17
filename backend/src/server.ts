@@ -105,10 +105,6 @@ const generalLimiter = rateLimit({
   legacyHeaders: false,
   skipSuccessfulRequests: true, // Don't count successful requests
   skip: (req) => req.method === 'OPTIONS', // Skip OPTIONS requests
-  // Validate trust proxy setting - this ensures we're not vulnerable to IP spoofing
-  validate: {
-    trustProxy: false, // We handle trust proxy ourselves with app.set('trust proxy', 1)
-  },
   handler: (req, res) => {
     const retryAfter = Math.ceil(parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000') / 1000);
     res.set('Retry-After', String(retryAfter));
@@ -128,10 +124,6 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
   skipSuccessfulRequests: true,
   skip: (req) => req.method === 'OPTIONS', // Skip OPTIONS requests
-  // Validate trust proxy setting - this ensures we're not vulnerable to IP spoofing
-  validate: {
-    trustProxy: false, // We handle trust proxy ourselves with app.set('trust proxy', 1)
-  },
   handler: (req, res) => {
     const retryAfter = 5; // 5 seconds
     res.set('Retry-After', String(retryAfter));

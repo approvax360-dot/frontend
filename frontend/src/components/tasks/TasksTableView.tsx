@@ -422,17 +422,32 @@ const TasksTableView = () => {
       try {
         setLoading(true);
         const [tasksRes, usersRes] = await Promise.all([api.get('/tasks'), api.get('/users')]);
-        const rows: TaskRow[] = tasksRes.data.map((task: TaskRow) => ({
+        
+        // Handle response - check if data is array or wrapped
+        const tasksData = Array.isArray(tasksRes.data) ? tasksRes.data : (tasksRes.data?.tasks || tasksRes.data || []);
+        const usersData = Array.isArray(usersRes.data) ? usersRes.data : (usersRes.data?.users || usersRes.data || []);
+        
+        console.log('[TasksTableView] Loaded tasks:', tasksData.length, 'tasks');
+        console.log('[TasksTableView] Tasks data:', tasksData);
+        
+        const rows: TaskRow[] = tasksData.map((task: TaskRow) => ({
           ...task,
           canEdit:
             user?.role === 'admin' ||
             (task.assignee && task.assignee.id === user?.id),
         }));
         setTasks(rows);
-        setUsers(usersRes.data);
-      } catch (error) {
+        setUsers(usersData);
+      } catch (error: any) {
         console.error('Failed to load tasks/users', error);
-        enqueueSnackbar('Unable to load tasks. Please try again.', { variant: 'error' });
+        console.error('Error details:', error.response?.data || error.message);
+        enqueueSnackbar(
+          error.response?.data?.error || 'Unable to load tasks. Please try again.', 
+          { variant: 'error' }
+        );
+        // Set empty arrays on error to prevent UI issues
+        setTasks([]);
+        setUsers([]);
       } finally {
         setLoading(false);
       }

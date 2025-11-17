@@ -21,6 +21,16 @@ interface Task {
     id: string;
     name: string;
   };
+  latestComment?: {
+    id: string;
+    content: string;
+    createdAt: string;
+    user: {
+      id: string;
+      name: string;
+      email: string;
+    };
+  } | null;
 }
 
 interface TaskRowProps {
@@ -196,6 +206,28 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
           </span>
         ) : (
           <span className="text-slate-400">—</span>
+        );
+
+      case 'latestComment':
+        const comment = task.latestComment;
+        if (!comment) {
+          return <span className="text-sm text-slate-400">—</span>;
+        }
+        return (
+          <div className="flex flex-col gap-1">
+            <span className="text-sm text-slate-300 line-clamp-2">{comment.content}</span>
+            <span className="text-xs text-slate-500">
+              {comment.user.name} • {(() => {
+                try {
+                  const date = new Date(comment.createdAt);
+                  if (isNaN(date.getTime())) return '—';
+                  return date.toLocaleDateString();
+                } catch {
+                  return '—';
+                }
+              })()}
+            </span>
+          </div>
         );
 
       case 'updatedAt':
