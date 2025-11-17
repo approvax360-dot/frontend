@@ -34,13 +34,8 @@ app.options('*', (req, res) => {
   const origin = req.headers.origin;
   console.log(`[CORS] 🔄 Preflight OPTIONS request from: ${origin}`);
   
-  // Always allow Vercel origins and localhost
-  if (origin && (
-    origin.includes('.vercel.app') ||
-    origin.includes('vercel.app') ||
-    origin.includes('taskflow-frontend') ||
-    origin.includes('localhost')
-  )) {
+  // Allow all origins (for development and production)
+  if (origin) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin');
@@ -50,19 +45,16 @@ app.options('*', (req, res) => {
     return res.status(200).end();
   }
   
-  // Default response - still allow it
-  if (origin) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin');
-    res.setHeader('Access-Control-Allow-Credentials', 'true');
-  }
+  // No origin header - still respond
   res.status(204).end();
 });
 
-// CORS configuration - Allow all origins (simplified for debugging)
+// CORS configuration - Allow all origins
 const corsOptions = {
-  origin: true, // Allow all origins
+  origin: (origin, callback) => {
+    // Allow all origins
+    callback(null, true);
+  },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin'],
@@ -83,6 +75,11 @@ app.use((req, res, next) => {
   if (origin) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin');
+  } else {
+    // If no origin, allow all (for same-origin requests)
+    res.setHeader('Access-Control-Allow-Origin', '*');
   }
   
   next();
