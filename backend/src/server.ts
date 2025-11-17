@@ -159,6 +159,34 @@ try {
   console.warn('Swagger documentation not found, skipping...');
 }
 
+// Root endpoint - show API information
+app.get('/', (req, res) => {
+  res.json({
+    message: 'TaskFlow Backend API',
+    version: '1.0.0',
+    status: 'running',
+    timestamp: new Date().toISOString(),
+    endpoints: {
+      health: 'GET /health',
+      routes: 'GET /api/routes',
+      testCors: 'GET /api/test-cors',
+      testSignup: 'POST /api/test-signup',
+      auth: {
+        login: 'POST /api/auth/login',
+        signup: 'POST /api/auth/signup',
+      },
+      api: {
+        users: 'GET /api/users',
+        departments: 'GET /api/departments',
+        tasks: 'GET /api/tasks',
+        dashboard: 'GET /api/dashboard',
+        personalTasks: 'GET /api/personal-tasks',
+      },
+    },
+    documentation: '/api/docs',
+  });
+});
+
 // Health check endpoint
 app.get('/health', (req, res) => {
   res.json({ status: 'OK', timestamp: new Date().toISOString() });
@@ -269,10 +297,16 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
   });
 });
 
-// 404 handler
+// 404 handler - ignore favicon requests
 app.use('*', (req, res) => {
+  // Ignore favicon requests
+  if (req.originalUrl === '/favicon.ico') {
+    return res.status(204).end();
+  }
+  
   console.log(`[404] Route not found: ${req.method} ${req.originalUrl}`);
   const availableRoutes = [
+    'GET /',
     'GET /health',
     'GET /api/routes',
     'GET /api/test-cors',
@@ -291,7 +325,8 @@ app.use('*', (req, res) => {
     method: req.method,
     path: req.originalUrl,
     availableRoutes,
-    message: `The route ${req.method} ${req.originalUrl} was not found on this server.`
+    message: `The route ${req.method} ${req.originalUrl} was not found on this server.`,
+    hint: 'Try GET / or GET /api/routes to see available endpoints'
   });
 });
 
