@@ -34,9 +34,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [token, setToken] = useState<string | null>(() => getStoredValue<string>('token'));
   const [loading, setLoading] = useState(true);
 
+  // Verify token on mount and restore session
   useEffect(() => {
-    // Ensure we mark initialization complete on mount (values already pulled synchronously)
-    setLoading(false);
+    const verifySession = async () => {
+      const storedToken = localStorage.getItem('token');
+      const storedUser = localStorage.getItem('user');
+
+      if (storedToken && storedUser) {
+        try {
+          // Verify token is still valid
+          const response = await api.get('/auth/verify');
+          if (response.data?.valid && response.data?.user) {
+            setUser(response.data.user);
+            setToken(storedToken);
+            console.log('Session verified and restored');
+          } else {
+            // Token invalid, clear storage
+            localStorage.removeItem('token');
+            localStorage.removeItem('user');
+            setUser(null);
+            setToken(null);
+          }
+        } catch (error) {
+          // Token verification failed, clear storage
+          console.log('Token verification failed, clearing session');
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          setUser(null);
+          setToken(null);
+        }
+      }
+      setLoading(false);
+    };
+
+    verifySession();
   }, []);
 
   const login = async (email: string, password: string) => {
@@ -71,6 +102,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('user');
   };
 
+  // Show loading screen while verifying session
+  if (loading) {
+    return (
+      <div style={{ 
+        display: 'flex', 
+        justifyContent: 'center', 
+        alignItems: 'center', 
+        height: '100vh',
+        background: '#f5f5f5'
+      }}>
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ 
+            fontSize: '24px', 
+            marginBottom: '16px',
+          }}>⚙️</div>
+          <p style={{ color: '#666' }}>Loading...</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <AuthContext.Provider
       value={{
@@ -78,7 +130,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token,
         login,
         logout,
-        isAuthenticated: Boolean(token || localStorage.getItem('token')),
+        isAuthenticated: !!user && !!token,
         loading,
       }}
     >

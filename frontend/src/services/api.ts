@@ -39,11 +39,23 @@ axiosInstance.interceptors.response.use(
   async (error: AxiosError) => {
     const config = error.config as InternalAxiosRequestConfig & { _retryCount?: number };
     
-    // Handle 401 Unauthorized
+    // Handle 401 Unauthorized - only redirect if not already on login page
     if (error.response?.status === 401) {
+      // Don't redirect if we're already on login or if it's a token verification request
+      const isLoginPage = window.location.pathname === '/login' || window.location.pathname === '/signup';
+      const isVerifyRequest = error.config?.url?.includes('/auth/verify');
+      
       localStorage.removeItem('token');
       localStorage.removeItem('user');
-      window.location.href = '/login';
+      
+      // Only redirect if not already on login page and not verifying token
+      if (!isLoginPage && !isVerifyRequest) {
+        // Small delay to prevent redirect loops
+        setTimeout(() => {
+          window.location.href = '/login';
+        }, 100);
+      }
+      
       return Promise.reject(error);
     }
     

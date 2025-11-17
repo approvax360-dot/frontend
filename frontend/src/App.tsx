@@ -12,6 +12,7 @@ import TaskDetailNew from './pages/TaskDetailNew';
 import TaskEdit from './pages/TaskEdit';
 import AdminTemplates from './pages/AdminTemplates';
 import AdminPanel from './pages/AdminPanel';
+import AdminSetup from './pages/AdminSetup';
 import TestLogin from './pages/TestLogin';
 import { isEagleEyeUIEnabled } from './lib/featureFlags';
 import EagleEyeApp from './eagleeye/EagleEyeApp';
@@ -64,6 +65,7 @@ function App() {
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
+            <Route path="/admin/setup" element={<AdminSetup />} />
             <Route path="/test-login" element={<TestLogin />} />
             <Route
               path="/dashboard"

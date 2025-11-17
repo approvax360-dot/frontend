@@ -108,5 +108,119 @@ export const login = async (req: Request, res: Response): Promise<void> => {
   }
 };
 
+// Verify token endpoint - check if token is still valid
+export const verifyToken = async (req: any, res: Response): Promise<void> => {
+  try {
+    // If we reach here, token is valid (authenticate middleware passed)
+    const user = await prisma.user.findUnique({
+      where: { id: req.user.userId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        departmentId: true,
+        active: true,
+      },
+    });
+
+    if (!user || !user.active) {
+      res.status(401).json({ error: 'User not found or inactive' });
+      return;
+    }
+
+    res.json({
+      valid: true,
+      user,
+    });
+  } catch (error: any) {
+    console.error('Token verification error:', error);
+    res.status(500).json({ error: 'Failed to verify token' });
+  }
+};
+
+// Reset password (admin only or by email)
+export const resetPassword = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { email, newPassword, adminPassword } = req.body;
+
+    if (!email || !newPassword) {
+      res.status(400).json({ error: 'Email and new password are required' });
+      return;
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    // If adminPassword is provided, verify it's an admin
+    if (adminPassword) {
+      const admin = await prisma.user.findFirst({
+        where: { role: 'admin', password: adminPassword, active: true },
+      });
+
+      if (!admin) {
+        res.status(403).json({ error: 'Invalid admin credentials' });
+        return;
+      }
+    }
+
+    // Update password
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { password: newPassword },
+    });
+
+    res.json({ message: 'Password reset successfully' });
+  } catch (error: any) {
+    console.error('Password reset error:', error);
+    res.status(500).json({ error: 'Failed to reset password' });
+  }
+};
+
+// Change password (for logged-in users)
+export const changePassword = async (req: any, res: Response): Promise<void> => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    const userId = req.user.userId;
+
+    if (!currentPassword || !newPassword) {
+      res.status(400).json({ error: 'Current password and new password are required' });
+      return;
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    // Verify current password
+    if (user.password !== currentPassword) {
+      res.status(401).json({ error: 'Current password is incorrect' });
+      return;
+    }
+
+    // Update password
+    await prisma.user.update({
+      where: { id: userId },
+      data: { password: newPassword },
+    });
+
+    res.json({ message: 'Password changed successfully' });
+  } catch (error: any) {
+    console.error('Change password error:', error);
+    res.status(500).json({ error: 'Failed to change password' });
+  }
+};
+
 // Export token utilities for middleware
 export { generateSimpleToken, verifySimpleToken };
