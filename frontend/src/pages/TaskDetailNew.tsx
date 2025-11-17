@@ -221,7 +221,7 @@ const resolveAttachmentUrl = (filepath: string) => {
   const apiBase = import.meta.env.VITE_API_URL || 
     (import.meta.env.MODE === 'development' 
       ? 'http://localhost:3001/api' 
-      : 'https://taskflow-backend-53y4.onrender.com/api');
+      : 'https://taskflow-backend-wffe.onrender.com/api');
   const base = apiBase.replace(/\/$/, '');
   const baseWithoutApi = base.replace(/\/api$/, '');
   const normalizedPath = filepath.startsWith('/') ? filepath : `/${filepath}`;

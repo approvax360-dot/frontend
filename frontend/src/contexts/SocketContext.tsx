@@ -30,7 +30,7 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
       const SOCKET_URL = import.meta.env.VITE_API_URL || 
         (import.meta.env.MODE === 'development' 
           ? 'http://localhost:3001' 
-          : 'https://taskflow-backend-53y4.onrender.com');
+          : 'https://taskflow-backend-wffe.onrender.com');
       
       const newSocket = io(SOCKET_URL, {
         auth: {

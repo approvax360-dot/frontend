@@ -5,7 +5,7 @@ import { requestQueue } from '../utils/requestQueue';
 const API_BASE_URL = import.meta.env.VITE_API_URL || 
   (import.meta.env.MODE === 'development' 
     ? 'http://localhost:3001/api' 
-    : 'https://taskflow-backend-53y4.onrender.com/api');
+    : 'https://taskflow-backend-wffe.onrender.com/api');
 
 console.log('[API Config] Mode:', import.meta.env.MODE);
 console.log('[API Config] Base URL:', API_BASE_URL);
