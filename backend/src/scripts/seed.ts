@@ -225,12 +225,12 @@ export { main };
 
 // Only run if called directly (not when imported)
 if (require.main === module) {
-  main()
-    .catch((e) => {
-      console.error('❌ Seed failed:', e);
-      process.exit(1);
-    })
-    .finally(async () => {
-      await prisma.$disconnect();
-    });
+main()
+  .catch((e) => {
+    console.error('❌ Seed failed:', e);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });
 }

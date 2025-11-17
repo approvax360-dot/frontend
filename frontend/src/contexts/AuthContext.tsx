@@ -37,16 +37,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Verify token on mount and restore session
   useEffect(() => {
     const verifySession = async () => {
-      const storedToken = localStorage.getItem('token');
-      const storedUser = localStorage.getItem('user');
+    const storedToken = localStorage.getItem('token');
+    const storedUser = localStorage.getItem('user');
 
-      if (storedToken && storedUser) {
+    if (storedToken && storedUser) {
         try {
           // Verify token is still valid
           const response = await api.get('/auth/verify');
           if (response.data?.valid && response.data?.user) {
             setUser(response.data.user);
-            setToken(storedToken);
+      setToken(storedToken);
             console.log('Session verified and restored');
           } else {
             // Token invalid, clear storage
@@ -62,7 +62,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           localStorage.removeItem('user');
           setUser(null);
           setToken(null);
-        }
+    }
       }
       setLoading(false);
     };
