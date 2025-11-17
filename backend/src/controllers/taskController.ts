@@ -281,6 +281,12 @@ export const getTaskTimeline = async (req: AuthRequest, res: Response): Promise<
           },
           orderBy: { createdAt: 'desc' },
         },
+        activities: {
+          include: {
+            user: { select: { id: true, name: true, email: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        },
       },
     });
 
@@ -405,7 +411,16 @@ export const getTaskTimeline = async (req: AuthRequest, res: Response): Promise<
     });
 
     // Task Activities (field changes)
-    task.activities.forEach((activity) => {
+    task.activities.forEach((activity: {
+      id: string;
+      action: string;
+      fieldName: string | null;
+      oldValue: string | null;
+      newValue: string | null;
+      description: string;
+      createdAt: Date;
+      user: { id: string; name: string; email: string };
+    }) => {
       timeline.push({
         id: `activity-${activity.id}`,
         action: activity.action,
