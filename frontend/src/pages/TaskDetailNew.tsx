@@ -181,9 +181,11 @@ const formatCurrency = (value?: number | null) => {
 const formatDate = (value?: string | null, withTime = false) => {
   if (!value) return '—';
   try {
-    return format(new Date(value), withTime ? 'MMM dd, yyyy • HH:mm' : 'MMM dd, yyyy');
+    const date = new Date(value);
+    if (isNaN(date.getTime())) return '—';
+    return format(date, withTime ? 'MMM dd, yyyy • HH:mm' : 'MMM dd, yyyy');
   } catch (error) {
-    return value;
+    return '—';
   }
 };
 

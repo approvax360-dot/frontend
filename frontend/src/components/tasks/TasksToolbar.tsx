@@ -345,13 +345,27 @@ const TasksToolbar = ({ users, showColumnsButton = false }: TasksToolbarProps) =
 
             <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/60 px-3 py-2 text-sm text-slate-300">
               <ModernCalendar
-                value={startDateFrom ? new Date(startDateFrom) : null}
+                value={startDateFrom ? (() => {
+                  try {
+                    const date = new Date(startDateFrom);
+                    return isNaN(date.getTime()) ? null : date;
+                  } catch {
+                    return null;
+                  }
+                })() : null}
                 onChange={(date) => setStartDateRange(date ? date.toISOString().split('T')[0] : null, startDateTo)}
                 placeholder="Start"
               />
               <span className="text-slate-500 flex-shrink-0">→</span>
               <ModernCalendar
-                value={dueDateTo ? new Date(dueDateTo) : null}
+                value={dueDateTo ? (() => {
+                  try {
+                    const date = new Date(dueDateTo);
+                    return isNaN(date.getTime()) ? null : date;
+                  } catch {
+                    return null;
+                  }
+                })() : null}
                 onChange={(date) => setDueDateRange(dueDateFrom, date ? date.toISOString().split('T')[0] : null)}
                 placeholder="Due"
               />

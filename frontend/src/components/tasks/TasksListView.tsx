@@ -364,7 +364,16 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
                     </div>
                     <div className="text-right">
                       <span className="text-slate-400">Due</span>
-                      <div className="font-medium">{task.dueDate ? new Date(task.dueDate).toLocaleDateString() : '—'}</div>
+                      <div className="font-medium">
+                        {task.dueDate ? (() => {
+                          try {
+                            const date = new Date(task.dueDate);
+                            return isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
+                          } catch {
+                            return '—';
+                          }
+                        })() : '—'}
+                      </div>
                     </div>
                   </div>
                 </button>

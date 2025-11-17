@@ -247,7 +247,14 @@ const Tasks: React.FC = () => {
 
                 <Box display="flex" justifyContent="space-between" alignItems="center">
                   <Typography variant="caption" color="text.secondary">
-                    Due: {task.dueDate ? new Date(task.dueDate).toLocaleDateString() : 'No due date'}
+                    Due: {task.dueDate ? (() => {
+                      try {
+                        const date = new Date(task.dueDate);
+                        return isNaN(date.getTime()) ? 'No due date' : date.toLocaleDateString();
+                      } catch {
+                        return 'No due date';
+                      }
+                    })() : 'No due date'}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
                     Assigned to: {task.assignedTo?.firstName || 'Unassigned'}
