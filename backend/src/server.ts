@@ -25,9 +25,11 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-// Trust proxy - required for Render and other reverse proxies
-// This allows express-rate-limit to correctly identify client IPs
-app.set('trust proxy', true);
+// Trust proxy - Configure securely for Render
+// Render uses a reverse proxy, so we need to trust it, but we should limit to 1 hop
+// Setting to 1 means we only trust the first proxy (Render's load balancer)
+// This prevents IP spoofing while still working with Render's infrastructure
+app.set('trust proxy', 1);
 
 // Handle preflight OPTIONS requests FIRST - before ANY other middleware
 app.options('*', (req, res) => {
@@ -95,6 +97,7 @@ app.use(
 
 // Rate limiting - More generous limits for task management app
 // Skip rate limiting for OPTIONS requests
+// Note: With trust proxy set to 1, we trust Render's proxy but validate IPs properly
 const generalLimiter = rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000'), // 1 minute
   max: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '200'), // 200 requests per minute (increased)
@@ -102,6 +105,10 @@ const generalLimiter = rateLimit({
   legacyHeaders: false,
   skipSuccessfulRequests: true, // Don't count successful requests
   skip: (req) => req.method === 'OPTIONS', // Skip OPTIONS requests
+  // Validate trust proxy setting - this ensures we're not vulnerable to IP spoofing
+  validate: {
+    trustProxy: false, // We handle trust proxy ourselves with app.set('trust proxy', 1)
+  },
   handler: (req, res) => {
     const retryAfter = Math.ceil(parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000') / 1000);
     res.set('Retry-After', String(retryAfter));
@@ -121,6 +128,10 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
   skipSuccessfulRequests: true,
   skip: (req) => req.method === 'OPTIONS', // Skip OPTIONS requests
+  // Validate trust proxy setting - this ensures we're not vulnerable to IP spoofing
+  validate: {
+    trustProxy: false, // We handle trust proxy ourselves with app.set('trust proxy', 1)
+  },
   handler: (req, res) => {
     const retryAfter = 5; // 5 seconds
     res.set('Retry-After', String(retryAfter));

@@ -33,6 +33,23 @@ interface TimelineProps {
 }
 
 const Timeline = ({ items }: TimelineProps) => {
+  // Separate approval-related activities from regular activities
+  const approvalActions = [
+    'submitted_for_approval',
+    'approval_workflow_created',
+    'approved',
+    'rejected',
+    'resubmitted',
+  ];
+
+  const approvalItems = items.filter(item => 
+    approvalActions.includes(item.action)
+  );
+  
+  const regularItems = items.filter(item => 
+    !approvalActions.includes(item.action)
+  );
+
   const getActionIcon = (action: string) => {
     const iconClass = "w-8 h-8 rounded-full flex items-center justify-center";
     
@@ -217,25 +234,123 @@ const Timeline = ({ items }: TimelineProps) => {
     }
   };
 
+  // Render approval section
+  const renderApprovalSection = () => {
+    if (approvalItems.length === 0) return null;
+
+    return (
+      <div className="mb-6 rounded-lg border border-indigo-200 bg-indigo-50/50 dark:border-indigo-800 dark:bg-indigo-900/20">
+        <div className="px-4 py-3 border-b border-indigo-200 dark:border-indigo-800">
+          <div className="flex items-center gap-2">
+            <svg className="w-5 h-5 text-indigo-600 dark:text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <h4 className="text-sm font-semibold text-indigo-900 dark:text-indigo-200">Approval Workflow</h4>
+            <span className="ml-auto text-xs text-indigo-600 dark:text-indigo-400">
+              {approvalItems.length} {approvalItems.length === 1 ? 'action' : 'actions'}
+            </span>
+          </div>
+        </div>
+        <div className="p-4">
+          <ul className="-mb-4">
+            {approvalItems.map((item, itemIdx) => (
+              <li key={item.id}>
+                <div className="relative pb-6">
+                  {itemIdx !== approvalItems.length - 1 ? (
+                    <span
+                      className="absolute top-8 left-4 -ml-px h-full w-0.5 bg-indigo-200 dark:bg-indigo-800"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  <div className="relative flex space-x-3">
+                    <div>
+                      {getActionIcon(item.action)}
+                    </div>
+                    <div className="flex min-w-0 flex-1 justify-between space-x-4 pt-1">
+                      <div className="flex-1">
+                        <p className={`text-sm font-medium ${getActionColor(item.action)}`}>
+                          {item.action.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                        </p>
+                        <p className="mt-1 text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-words">
+                          {item.description}
+                        </p>
+                        {/* Show Approval Preview for approval-related actions */}
+                        {item.approvalData && (
+                          <div className="mt-2">
+                            <ApprovalPreview
+                              approvers={item.approvalData.approvers}
+                              approvalType={item.approvalData.approvalType}
+                            />
+                          </div>
+                        )}
+                        <div className="mt-2 flex items-center space-x-2">
+                          {item.user && (
+                            <div className="flex items-center space-x-2">
+                              <div className="w-6 h-6 rounded-full bg-indigo-600 flex items-center justify-center text-white text-xs font-semibold">
+                                {getUserInitials(item.user.name)}
+                              </div>
+                              <span className="text-xs text-gray-600 dark:text-gray-400 font-medium">{item.user.name}</span>
+                            </div>
+                          )}
+                          {!item.user && (
+                            <span className="text-xs text-gray-600 dark:text-gray-400 font-medium">System</span>
+                          )}
+                          <span className="text-xs text-gray-400">•</span>
+                          <span className="text-xs text-gray-500 dark:text-gray-400">
+                            {(() => {
+                              try {
+                                const dateValue = item.timestamp || item.createdAt;
+                                if (!dateValue) return '—';
+                                const date = new Date(dateValue);
+                                return isNaN(date.getTime()) ? '—' : format(date, 'MMM dd, yyyy HH:mm');
+                              } catch {
+                                return '—';
+                              }
+                            })()}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    );
+  };
+
   if (items.length === 0) {
     return (
       <div className="text-center py-8">
         <svg className="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
         </svg>
-        <h3 className="mt-2 text-sm font-medium text-gray-900">No activity yet</h3>
-        <p className="mt-1 text-sm text-gray-500">Get started by working on this task.</p>
+        <h3 className="mt-2 text-sm font-medium text-gray-900 dark:text-gray-100">No activity yet</h3>
+        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Get started by working on this task.</p>
       </div>
     );
   }
 
   return (
     <div className="flow-root">
-      <ul className="-mb-8">
-        {items.map((item, itemIdx) => (
+      {/* Approval Section */}
+      {renderApprovalSection()}
+      
+      {/* Regular Activity Timeline */}
+      {regularItems.length > 0 && (
+        <>
+          {approvalItems.length > 0 && (
+            <div className="mb-4">
+              <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Activity Log</h4>
+            </div>
+          )}
+          <ul className="-mb-8">
+            {regularItems.map((item, itemIdx) => (
           <li key={item.id}>
             <div className="relative pb-8">
-              {itemIdx !== items.length - 1 ? (
+              {itemIdx !== regularItems.length - 1 ? (
                 <span
                   className="absolute top-8 left-4 -ml-px h-full w-0.5 bg-gray-200"
                   aria-hidden="true"
@@ -275,13 +390,7 @@ const Timeline = ({ items }: TimelineProps) => {
                         </div>
                       </div>
                     )}
-                    {/* Show Approval Preview for approval-related actions */}
-                    {item.approvalData && (item.action === 'submitted_for_approval' || item.action === 'approval_workflow_created' || item.action === 'approved' || item.action === 'rejected') && (
-                      <ApprovalPreview
-                        approvers={item.approvalData.approvers}
-                        approvalType={item.approvalData.approvalType}
-                      />
-                    )}
+                    {/* Approval preview removed from main timeline - shown in approval section only */}
                     <div className="mt-2 flex items-center space-x-2">
                       {item.user && (
                         <div className="flex items-center space-x-2">
