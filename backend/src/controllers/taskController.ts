@@ -83,8 +83,22 @@ export const getTasks = async (req: AuthRequest, res: Response): Promise<void> =
     if (assigneeId) where.assigneeId = assigneeId;
     if (creatorId) where.creatorId = creatorId;
 
+    // Get all user IDs that exist to filter out orphaned tasks
+    const existingUserIds = await prisma.user.findMany({
+      select: { id: true },
+    });
+    const userIdSet = new Set(existingUserIds.map(u => u.id));
+
+    // Build where clause that ensures creator exists
+    const whereWithValidCreator = {
+      ...where,
+      creatorId: {
+        in: Array.from(userIdSet),
+      },
+    };
+
     const tasks = await prisma.task.findMany({
-      where,
+      where: whereWithValidCreator,
       include: {
         creator: { select: { id: true, name: true, email: true } },
         assignee: { select: { id: true, name: true, email: true } },
