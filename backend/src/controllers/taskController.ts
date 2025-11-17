@@ -999,22 +999,51 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
     }
 
     // Track assignee changes
-    if (assigneeId !== undefined && assigneeId !== oldTask.assigneeId) {
-      updateData.assigneeId = assigneeId || null;
-      const oldAssigneeName = oldTask.assignee?.name || 'Unassigned';
-      const newAssignee = assigneeId ? await prisma.user.findUnique({
-        where: { id: assigneeId },
-        select: { name: true },
-      }) : null;
-      const newAssigneeName = newAssignee?.name || 'Unassigned';
+    if (assigneeId !== undefined) {
+      // Normalize assigneeId: convert empty string to null
+      const normalizedAssigneeId = assigneeId && assigneeId.trim() !== '' ? assigneeId : null;
+      const normalizedOldAssigneeId = oldTask.assigneeId || null;
       
-      activities.push({
-        action: 'assignee_changed',
-        fieldName: 'assignee',
-        oldValue: oldAssigneeName,
-        newValue: newAssigneeName,
-        description: `Assignee changed from ${oldAssigneeName} to ${newAssigneeName}`,
-      });
+      // Only track if actually changed
+      if (normalizedAssigneeId !== normalizedOldAssigneeId) {
+        updateData.assigneeId = normalizedAssigneeId;
+        
+        // Get old assignee name
+        let oldAssigneeName = 'Unassigned';
+        if (oldTask.assigneeId && oldTask.assignee) {
+          oldAssigneeName = oldTask.assignee.name;
+        } else if (oldTask.assigneeId) {
+          // Fetch if not included
+          const oldAssignee = await prisma.user.findUnique({
+            where: { id: oldTask.assigneeId },
+            select: { name: true },
+          });
+          oldAssigneeName = oldAssignee?.name || 'Unknown User';
+        }
+        
+        // Get new assignee name
+        let newAssigneeName = 'Unassigned';
+        if (normalizedAssigneeId) {
+          const newAssignee = await prisma.user.findUnique({
+            where: { id: normalizedAssigneeId },
+            select: { name: true },
+          });
+          if (!newAssignee) {
+            console.error(`User not found for assigneeId: ${normalizedAssigneeId}`);
+            newAssigneeName = 'Unknown User';
+          } else {
+            newAssigneeName = newAssignee.name;
+          }
+        }
+        
+        activities.push({
+          action: 'assignee_changed',
+          fieldName: 'assignee',
+          oldValue: oldAssigneeName,
+          newValue: newAssigneeName,
+          description: `Assignee changed from ${oldAssigneeName} to ${newAssigneeName}`,
+        });
+      }
     }
 
     // Track due date changes
