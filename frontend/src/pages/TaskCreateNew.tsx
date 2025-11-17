@@ -34,7 +34,7 @@ const TaskCreateNew = () => {
       navigate(`/tasks/${taskId}`);
     } catch (error: any) {
       console.error('Failed to create task', error);
-      alert(error.response?.data?.error || 'Failed to create task. Please try again.');
+        alert(error.response?.data?.error || 'Failed to create task. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
