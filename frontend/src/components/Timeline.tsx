@@ -9,7 +9,8 @@ interface TimelineItem {
   user?: { id: string; name: string; email: string };
   oldValue?: string | null;
   newValue?: string | null;
-  createdAt: string;
+  createdAt?: string | null; // Optional - backend uses 'timestamp'
+  timestamp?: string | null; // Backend timeline uses 'timestamp'
   approvalData?: {
     approvers: Array<{
       id: string;
@@ -250,7 +251,19 @@ const Timeline = ({ items }: TimelineProps) => {
                         <span className="text-xs text-gray-500 font-medium">System</span>
                       )}
                       <span className="text-xs text-gray-400">•</span>
-                      <span className="text-xs text-gray-500">{format(new Date(item.createdAt), 'MMM dd, yyyy HH:mm')}</span>
+                      <span className="text-xs text-gray-500">
+                        {(() => {
+                          try {
+                            // Backend uses 'timestamp', frontend might use 'createdAt'
+                            const dateValue = item.timestamp || item.createdAt;
+                            if (!dateValue) return '—';
+                            const date = new Date(dateValue);
+                            return isNaN(date.getTime()) ? '—' : format(date, 'MMM dd, yyyy HH:mm');
+                          } catch {
+                            return '—';
+                          }
+                        })()}
+                      </span>
                     </div>
                   </div>
                 </div>
