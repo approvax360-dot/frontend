@@ -206,11 +206,17 @@ console.log('✅ All data cleared');
   console.log('\n✨ All users have password: "password"');
 }
 
-main()
-  .catch((e) => {
-    console.error('❌ Seed failed:', e);
-    process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+// Export main function so it can be called from API endpoint
+export { main };
+
+// Only run if called directly (not when imported)
+if (require.main === module) {
+  main()
+    .catch((e) => {
+      console.error('❌ Seed failed:', e);
+      process.exit(1);
+    })
+    .finally(async () => {
+      await prisma.$disconnect();
+    });
+}
