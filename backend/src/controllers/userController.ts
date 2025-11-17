@@ -195,7 +195,7 @@ export const deleteUser = async (req: AuthRequest, res: Response): Promise<void>
       prisma.task.count({ where: { creatorId: id } }),
       prisma.task.count({ where: { assigneeId: id } }),
       prisma.comment.count({ where: { userId: id } }),
-      prisma.taskActivity.count({ where: { userId: id } }),
+      (prisma as any).taskActivity.count({ where: { userId: id } }),
       prisma.attachment.count({ where: { userId: id } }),
     ]);
 
