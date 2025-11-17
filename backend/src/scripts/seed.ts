@@ -7,18 +7,21 @@ const prisma = new PrismaClient();
 async function main() {
   console.log('🌱 Starting database seed...');
 
-  // Clear existing data (optional - comment out if you want to preserve data)
-  console.log('Clearing existing data...');
-  await prisma.taskApprover.deleteMany();
-  await prisma.taskNode.deleteMany();
-  await prisma.comment.deleteMany();
-  await prisma.attachment.deleteMany();
-  await prisma.checklistItem.deleteMany();
-  await prisma.task.deleteMany();
-  await prisma.approvalTemplateStage.deleteMany();
-  await prisma.approvalTemplate.deleteMany();
-  await prisma.user.deleteMany();
-  await prisma.department.deleteMany();
+// Clear existing data - HARD RESET
+console.log('🧹 Clearing all existing data (hard reset)...');
+await prisma.taskActivity.deleteMany();
+await prisma.taskApprover.deleteMany();
+await prisma.taskNode.deleteMany();
+await prisma.comment.deleteMany();
+await prisma.attachment.deleteMany();
+await prisma.checklistItem.deleteMany();
+await prisma.task.deleteMany();
+await prisma.approvalTemplateStage.deleteMany();
+await prisma.approvalTemplate.deleteMany();
+await prisma.personalTask.deleteMany();
+await prisma.user.deleteMany();
+await prisma.department.deleteMany();
+console.log('✅ All data cleared');
 
   // Create Departments
   console.log('Creating departments...');
@@ -96,6 +99,41 @@ async function main() {
     },
   });
 
+  // Additional test users
+  const assignee2 = await prisma.user.create({
+    data: {
+      name: 'John Doe',
+      email: 'john@example.com',
+      password: 'password',
+      role: 'assignee',
+      departmentId: accountsDept.id,
+      active: true,
+    },
+  });
+
+  const assignee3 = await prisma.user.create({
+    data: {
+      name: 'Jane Smith',
+      email: 'jane@example.com',
+      password: 'password',
+      role: 'assignee',
+      departmentId: financeDept.id,
+      active: true,
+    },
+  });
+
+  const director = await prisma.user.create({
+    data: {
+      name: 'Director',
+      email: 'director@example.com',
+      password: 'password',
+      role: 'director',
+      active: true,
+    },
+  });
+
+  console.log('✅ Created all test users');
+
   // Create Approval Templates
   console.log('Creating approval templates...');
 
@@ -149,15 +187,23 @@ async function main() {
   });
 
   console.log('✅ Seed completed successfully!');
-  console.log('\n📋 Seeded Users:');
-  console.log('  - admin@example.com (password: password)');
-  console.log('  - creator@example.com (password: password)');
-  console.log('  - hod@example.com (password: password)');
-  console.log('  - cfo@example.com (password: password)');
-  console.log('  - assignee@example.com (password: password)');
+  console.log('\n📋 Test Users Created (all passwords: "password"):');
+  console.log('  👤 Admin:');
+  console.log('     - admin@example.com (Admin User)');
+  console.log('  👤 Creators:');
+  console.log('     - creator@example.com (Task Creator)');
+  console.log('  👤 Approvers:');
+  console.log('     - hod@example.com (Head of Department)');
+  console.log('     - cfo@example.com (Chief Financial Officer)');
+  console.log('     - director@example.com (Director)');
+  console.log('  👤 Assignees:');
+  console.log('     - assignee@example.com (Task Assignee)');
+  console.log('     - john@example.com (John Doe)');
+  console.log('     - jane@example.com (Jane Smith)');
   console.log('\n📋 Seeded Templates:');
   console.log(`  - ${vendorBillTemplate.name} (Accounts, amount >= 100000)`);
   console.log(`  - ${expenseTemplate.name} (amount >= 50000)`);
+  console.log('\n✨ All users have password: "password"');
 }
 
 main()
