@@ -34,14 +34,23 @@ const allowedOrigins = [
 const corsOptions = {
   origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
     // Allow requests with no origin (like mobile apps or curl)
-    if (!origin) return callback(null, true);
+    if (!origin) {
+      console.log('[CORS] Allowing request with no origin');
+      return callback(null, true);
+    }
+    
+    console.log(`[CORS] Checking origin: ${origin}`);
     
     // Check if origin is in allowed list or is a Vercel deployment
-    if (
+    const isAllowed = 
       allowedOrigins.includes(origin) ||
       origin.includes('.vercel.app') ||
-      origin.includes('taskflow-frontend')
-    ) {
+      origin.includes('vercel.app') ||
+      origin.includes('taskflow-frontend') ||
+      origin.includes('localhost');
+    
+    if (isAllowed) {
+      console.log(`[CORS] Allowing origin: ${origin}`);
       callback(null, true);
     } else {
       console.warn(`[CORS] Blocked origin: ${origin}`);
