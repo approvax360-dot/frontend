@@ -162,6 +162,55 @@ export const deleteUser = async (req: AuthRequest, res: Response): Promise<void>
       return;
     }
 
+    // Check if user exists
+    const user = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true, name: true, email: true },
+    });
+
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    // Check for related records that would prevent deletion
+    const [
+      createdTasksCount,
+      assignedTasksCount,
+      commentsCount,
+      activitiesCount,
+      attachmentsCount,
+    ] = await Promise.all([
+      prisma.task.count({ where: { creatorId: id } }),
+      prisma.task.count({ where: { assigneeId: id } }),
+      prisma.comment.count({ where: { userId: id } }),
+      prisma.taskActivity.count({ where: { userId: id } }),
+      prisma.attachment.count({ where: { userId: id } }),
+    ]);
+
+    // If user has related records, deactivate instead of delete
+    if (createdTasksCount > 0 || assignedTasksCount > 0 || commentsCount > 0 || activitiesCount > 0 || attachmentsCount > 0) {
+      // Deactivate the user instead of deleting
+      await prisma.user.update({
+        where: { id },
+        data: { active: false },
+      });
+
+      res.json({ 
+        message: 'User deactivated successfully (cannot delete user with related records)',
+        deactivated: true,
+        relatedRecords: {
+          createdTasks: createdTasksCount,
+          assignedTasks: assignedTasksCount,
+          comments: commentsCount,
+          activities: activitiesCount,
+          attachments: attachmentsCount,
+        }
+      });
+      return;
+    }
+
+    // Safe to delete - no related records
     await prisma.user.delete({
       where: { id },
     });
@@ -169,6 +218,20 @@ export const deleteUser = async (req: AuthRequest, res: Response): Promise<void>
     res.json({ message: 'User deleted successfully' });
   } catch (error: any) {
     console.error('Delete user error:', error);
-    res.status(500).json({ error: 'Failed to delete user' });
+    console.error('Error details:', error.message, error.code, error.meta);
+    
+    // Handle specific MongoDB errors
+    if (error.code === 'P2003') {
+      res.status(400).json({ 
+        error: 'Cannot delete user: User has related records. User has been deactivated instead.',
+        details: 'This user has tasks, comments, or other records associated with them.'
+      });
+      return;
+    }
+
+    res.status(500).json({ 
+      error: 'Failed to delete user',
+      details: process.env.NODE_ENV === 'development' ? error.message : undefined
+    });
   }
 };
