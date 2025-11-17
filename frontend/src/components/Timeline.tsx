@@ -62,10 +62,38 @@ const Timeline = ({ items }: TimelineProps) => {
           </div>
         );
       case 'forwarded':
+      case 'assignee_changed':
         return (
           <div className={`${iconClass} bg-purple-100`}>
             <svg className="w-5 h-5 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
+            </svg>
+          </div>
+        );
+      case 'title_changed':
+        return (
+          <div className={`${iconClass} bg-orange-100`}>
+            <svg className="w-5 h-5 text-orange-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+            </svg>
+          </div>
+        );
+      case 'due_date_changed':
+      case 'start_date_changed':
+        return (
+          <div className={`${iconClass} bg-blue-100`}>
+            <svg className="w-5 h-5 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+          </div>
+        );
+      case 'description_changed':
+      case 'amount_changed':
+      case 'department_changed':
+        return (
+          <div className={`${iconClass} bg-amber-100`}>
+            <svg className="w-5 h-5 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
             </svg>
           </div>
         );
@@ -168,6 +196,7 @@ const Timeline = ({ items }: TimelineProps) => {
       case 'assigned': return 'text-blue-600';
       case 'status_changed': return 'text-yellow-600';
       case 'forwarded': return 'text-purple-600';
+      case 'assignee_changed': return 'text-purple-600';
       case 'submitted_for_approval': return 'text-indigo-600';
       case 'approval_workflow_created': return 'text-indigo-600';
       case 'approved': return 'text-green-600';
@@ -175,6 +204,12 @@ const Timeline = ({ items }: TimelineProps) => {
       case 'completed': return 'text-green-600';
       case 'edited': return 'text-orange-600';
       case 'field_changed': return 'text-orange-600';
+      case 'title_changed': return 'text-orange-600';
+      case 'due_date_changed': return 'text-blue-600';
+      case 'start_date_changed': return 'text-blue-600';
+      case 'description_changed': return 'text-amber-600';
+      case 'amount_changed': return 'text-amber-600';
+      case 'department_changed': return 'text-amber-600';
       case 'commented': return 'text-gray-600';
       case 'attachment_added': return 'text-sky-600';
       case 'attachment_removed': return 'text-rose-600';
@@ -218,16 +253,25 @@ const Timeline = ({ items }: TimelineProps) => {
                     <p className="mt-1 text-sm text-gray-700 whitespace-pre-wrap break-words">
                       {item.description}
                     </p>
-                    {/* Show old and new values if available */}
-                    {item.oldValue && item.newValue && item.action === 'field_changed' && (
-                      <div className="mt-2 text-xs bg-gray-50 border border-gray-200 rounded-md p-2">
+                    {/* Show old and new values if available for field changes */}
+                    {item.oldValue && item.newValue && (
+                      item.action === 'field_changed' || 
+                      item.action === 'title_changed' || 
+                      item.action === 'assignee_changed' || 
+                      item.action === 'due_date_changed' || 
+                      item.action === 'start_date_changed' || 
+                      item.action === 'description_changed' || 
+                      item.action === 'amount_changed' || 
+                      item.action === 'department_changed'
+                    ) && (
+                      <div className="mt-2 text-xs bg-gray-50 border border-gray-200 rounded-md p-2 dark:bg-gray-800 dark:border-gray-700">
                         <div className="flex items-center space-x-2">
-                          <span className="text-gray-500">From:</span>
-                          <span className="font-medium text-red-600 line-through">{item.oldValue}</span>
+                          <span className="text-gray-500 dark:text-gray-400">From:</span>
+                          <span className="font-medium text-red-600 dark:text-red-400 line-through">{item.oldValue}</span>
                         </div>
                         <div className="flex items-center space-x-2 mt-1">
-                          <span className="text-gray-500">To:</span>
-                          <span className="font-medium text-green-600">{item.newValue}</span>
+                          <span className="text-gray-500 dark:text-gray-400">To:</span>
+                          <span className="font-medium text-green-600 dark:text-green-400">{item.newValue}</span>
                         </div>
                       </div>
                     )}

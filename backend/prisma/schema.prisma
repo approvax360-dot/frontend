@@ -40,6 +40,7 @@ model User {
   requestedOverrides HandoverOverride[] @relation("OverrideRequestedBy")
   approvedOverrides  HandoverOverride[] @relation("OverrideApprovedBy")
   personalTasks      PersonalTask[]
+  taskActivities     TaskActivity[]
 
   @@map("users")
 }
@@ -90,6 +91,7 @@ model Task {
   comments       Comment[]
   attachments    Attachment[]
   checklistItems ChecklistItem[]
+  activities     TaskActivity[]
 
   @@map("tasks")
 }
@@ -185,6 +187,22 @@ model Comment {
   createdAt DateTime @default(now())
 
   @@map("comments")
+}
+
+model TaskActivity {
+  id          String   @id @default(uuid()) @map("_id")
+  taskId      String
+  task        Task     @relation(fields: [taskId], references: [id])
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  action      String // 'field_changed' | 'assigned' | 'status_changed' | 'due_date_changed' | 'title_changed' | etc.
+  fieldName   String? // 'assignee' | 'dueDate' | 'title' | 'status' | etc.
+  oldValue    String? // Previous value (JSON string for complex types)
+  newValue    String? // New value (JSON string for complex types)
+  description String // Human-readable description
+  createdAt   DateTime @default(now())
+
+  @@map("task_activities")
 }
 
 model Attachment {
