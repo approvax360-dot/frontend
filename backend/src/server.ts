@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 import swaggerUi from 'swagger-ui-express';
 import YAML from 'yamljs';
 import path from 'path';
+import fs from 'fs';
 
 import authRoutes from './routes/auth';
 import userRoutes from './routes/users';
@@ -137,8 +138,18 @@ app.use(generalLimiter);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Serve static files (for test page)
-app.use(express.static(path.join(__dirname, '../public')));
+// Serve static files (for test page) - handle both dev and production paths
+const publicPath = path.join(__dirname, '../public');
+const publicPathAlt = path.join(__dirname, '../../public');
+if (fs.existsSync(publicPath)) {
+  app.use(express.static(publicPath));
+  console.log(`[Server] Serving static files from: ${publicPath}`);
+} else if (fs.existsSync(publicPathAlt)) {
+  app.use(express.static(publicPathAlt));
+  console.log(`[Server] Serving static files from: ${publicPathAlt}`);
+} else {
+  console.warn('[Server] Public directory not found, static files not served');
+}
 
 // API Documentation
 try {
@@ -261,11 +272,25 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 // 404 handler
 app.use('*', (req, res) => {
   console.log(`[404] Route not found: ${req.method} ${req.originalUrl}`);
-  console.log(`[404] Available routes include: /api/personal-tasks`);
+  const availableRoutes = [
+    'GET /health',
+    'GET /api/routes',
+    'GET /api/test-cors',
+    'POST /api/test-signup',
+    'POST /api/auth/login',
+    'POST /api/auth/signup',
+    'GET /api/users',
+    'GET /api/departments',
+    'GET /api/tasks',
+    'GET /api/dashboard',
+    'GET /api/personal-tasks',
+  ];
+  console.log(`[404] Available routes: ${availableRoutes.join(', ')}`);
   res.status(404).json({ 
     error: 'Route not found',
     method: req.method,
     path: req.originalUrl,
+    availableRoutes,
     message: `The route ${req.method} ${req.originalUrl} was not found on this server.`
   });
 });
