@@ -33,8 +33,9 @@ router.get('/:id/approvers', getTaskApprovers);
 router.get('/:id/attachments', getTaskAttachments);
 router.get('/:id', getTaskById);
 router.post('/', createTask);
-router.patch('/:id', updateTask); // General task update (dates, assignee, etc.)
+// PATCH routes - specific routes must come before general /:id route
 router.patch('/:id/status', updateTaskStatus); // Status-specific update
+router.patch('/:id', updateTask); // General task update (dates, assignee, etc.) - must be last
 router.post('/:id/forward', forwardTask);
 router.post('/:id/complete', completeTask);
 router.post('/:id/approve', approveTask);

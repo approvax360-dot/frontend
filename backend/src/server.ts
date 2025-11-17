@@ -25,6 +25,10 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 3001;
 
+// Trust proxy - required for Render and other reverse proxies
+// This allows express-rate-limit to correctly identify client IPs
+app.set('trust proxy', true);
+
 // Handle preflight OPTIONS requests FIRST - before ANY other middleware
 app.options('*', (req, res) => {
   const origin = req.headers.origin;

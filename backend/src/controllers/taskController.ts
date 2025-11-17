@@ -784,6 +784,14 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
       return;
     }
 
+    // Get old task data to detect changes
+    const oldTask = await prisma.task.findUnique({
+      where: { id },
+      include: {
+        assignee: { select: { id: true, name: true, email: true } },
+      },
+    });
+
     // Build update data
     const updateData: any = {};
     if (title !== undefined) updateData.title = title;
@@ -804,6 +812,20 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
         department: true,
       },
     });
+
+    // Create activity log entry if assignee changed
+    if (assigneeId !== undefined && oldTask && oldTask.assigneeId !== updatedTask.assigneeId) {
+      const oldAssigneeName = oldTask.assignee?.name || 'Unassigned';
+      const newAssigneeName = updatedTask.assignee?.name || 'Unassigned';
+      
+      await prisma.comment.create({
+        data: {
+          taskId: id,
+          userId: req.user!.userId,
+          content: `Assignee changed from ${oldAssigneeName} to ${newAssigneeName}`,
+        },
+      });
+    }
 
     res.json(updatedTask);
   } catch (error: any) {
