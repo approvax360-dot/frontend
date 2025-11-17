@@ -13,13 +13,13 @@ const router = Router();
 // All routes require authentication
 router.use(authenticate);
 
-// All routes require admin role
-router.use(requireRole(['admin']));
-
-router.get('/', getUsers);
+// GET routes (read-only) - available to all authenticated users
+router.get('/', getUsers);  // Anyone can view users for task assignment
 router.get('/:id', getUserById);
-router.post('/', createUser);
-router.put('/:id', updateUser);
-router.delete('/:id', deleteUser);
+
+// Write routes - admin only
+router.post('/', requireRole(['admin']), createUser);
+router.put('/:id', requireRole(['admin']), updateUser);
+router.delete('/:id', requireRole(['admin']), deleteUser);
 
 export default router;
