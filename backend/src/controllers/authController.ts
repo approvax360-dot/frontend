@@ -1,10 +1,18 @@
 import { Request, Response } from 'express';
-import bcrypt from 'bcryptjs';
-import { generateToken } from '../utils/jwt';
 import prisma from '../database';
 
-// NOTE: In production, replace plaintext passwords with bcrypt.hash()
-// For prototype, we're using plaintext 'password' for seeded users
+// Simple token generation - just base64 encode user ID
+const generateSimpleToken = (userId: string): string => {
+  return Buffer.from(userId).toString('base64');
+};
+
+const verifySimpleToken = (token: string): string | null => {
+  try {
+    return Buffer.from(token, 'base64').toString('utf-8');
+  } catch {
+    return null;
+  }
+};
 
 export const signup = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -25,14 +33,12 @@ export const signup = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // Hash password (in production, always use bcrypt)
-    const hashedPassword = await bcrypt.hash(password, 10);
-
+    // Save password as plaintext (simple authentication)
     const user = await prisma.user.create({
       data: {
         name,
         email,
-        password: hashedPassword,
+        password: password, // Store as plaintext
         role: role || 'assignee',
         departmentId,
         active: true,
@@ -47,11 +53,7 @@ export const signup = async (req: Request, res: Response): Promise<void> => {
       },
     });
 
-    const token = generateToken({
-      userId: user.id,
-      email: user.email,
-      role: user.role,
-    });
+    const token = generateSimpleToken(user.id);
 
     res.status(201).json({
       user,
@@ -81,26 +83,13 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // For seeded users with plaintext 'password', check both
-    let isValidPassword = false;
-    if (user.password === 'password') {
-      // Seeded user with plaintext password
-      isValidPassword = password === 'password';
-    } else {
-      // Hashed password
-      isValidPassword = await bcrypt.compare(password, user.password);
-    }
-
-    if (!isValidPassword) {
+    // Simple password comparison (direct comparison)
+    if (user.password !== password) {
       res.status(401).json({ error: 'Invalid credentials' });
       return;
     }
 
-    const token = generateToken({
-      userId: user.id,
-      email: user.email,
-      role: user.role,
-    });
+    const token = generateSimpleToken(user.id);
 
     res.json({
       user: {
@@ -118,3 +107,6 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     res.status(500).json({ error: 'Failed to login' });
   }
 };
+
+// Export token utilities for middleware
+export { generateSimpleToken, verifySimpleToken };

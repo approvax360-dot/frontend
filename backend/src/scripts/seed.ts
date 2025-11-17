@@ -2,8 +2,7 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
-// NOTE: In production, replace plaintext 'password' with bcrypt.hash('password', 10)
-// For prototype, we're using plaintext 'password' for all seeded users
+// Simple authentication - passwords stored as plaintext
 
 async function main() {
   console.log('🌱 Starting database seed...');
@@ -47,7 +46,7 @@ async function main() {
     data: {
       name: 'Admin User',
       email: 'admin@example.com',
-      password: 'password', // Plaintext for prototype - use bcrypt in production
+      password: 'password', // Plaintext password
       role: 'admin',
       active: true,
     },

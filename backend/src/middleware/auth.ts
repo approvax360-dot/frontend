@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { verifyToken } from '../utils/jwt';
+import { verifySimpleToken } from '../controllers/authController';
 import prisma from '../database';
 
 export interface AuthRequest extends Request {
@@ -24,11 +24,16 @@ export const authenticate = async (
     }
 
     const token = authHeader.substring(7);
-    const decoded = verifyToken(token);
+    const userId = verifySimpleToken(token);
+
+    if (!userId) {
+      res.status(401).json({ error: 'Invalid token' });
+      return;
+    }
 
     // Verify user still exists and is active
     const user = await prisma.user.findUnique({
-      where: { id: decoded.userId },
+      where: { id: userId },
     });
 
     if (!user || !user.active) {
@@ -37,10 +42,10 @@ export const authenticate = async (
     }
 
     req.user = {
-      userId: decoded.userId,
-      id: decoded.userId, // alias for userId
-      email: decoded.email,
-      role: decoded.role,
+      userId: user.id,
+      id: user.id, // alias for userId
+      email: user.email,
+      role: user.role,
     };
 
     next();
