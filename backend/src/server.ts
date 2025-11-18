@@ -433,7 +433,6 @@ cron.schedule('0 2 * * *', async () => {
     console.error('[Cron] Error processing recurring tasks:', error);
   }
 }, {
-  scheduled: true,
   timezone: 'UTC'
 });
 
