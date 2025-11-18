@@ -8,6 +8,7 @@ import Badge from '../components/Badge';
 import ActionButtons from '../components/ActionButtons';
 import CommentsPanel from '../components/CommentsPanel';
 import TimelinePanel from '../components/TimelinePanel';
+import ApprovalBox from '../components/ApprovalBox';
 
 interface TaskUser {
   id: string;
@@ -238,6 +239,7 @@ const TaskDetailNew = () => {
   const [task, setTask] = useState<Task | null>(null);
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [approvers, setApprovers] = useState<any[]>([]);
   const [users, setUsers] = useState<UserOption[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [comment, setComment] = useState('');
@@ -261,7 +263,7 @@ const TaskDetailNew = () => {
     const loadInitial = async () => {
       try {
         setIsLoading(true);
-        await Promise.all([fetchTask(), fetchTimeline(), fetchAttachments(), fetchUsers()]);
+        await Promise.all([fetchTask(), fetchTimeline(), fetchAttachments(), fetchUsers(), fetchApprovers()]);
       } finally {
         setIsLoading(false);
       }
@@ -277,35 +279,19 @@ const TaskDetailNew = () => {
 
   const fetchTimeline = async () => {
     if (!id) return;
-    const [timelineRes, approversRes] = await Promise.all([
-      api.get(`/tasks/${id}/timeline`),
-      api.get(`/tasks/${id}/approvers`).catch(() => ({ data: [] })), // Gracefully handle if endpoint doesn't exist
-    ]);
+    const response = await api.get(`/tasks/${id}/timeline`);
+    setTimeline(response.data);
+  };
 
-    const timelineData = timelineRes.data;
-    const approversData = approversRes.data;
-
-    // Enrich timeline items with approval data for approval-related actions
-    const enrichedTimeline = timelineData.map((item: any) => {
-      if (
-        approversData.length > 0 &&
-        (item.action === 'submitted_for_approval' ||
-          item.action === 'approval_workflow_created' ||
-          item.action === 'completed' ||
-          item.action === 'rejected')
-      ) {
-        return {
-          ...item,
-          approvalData: {
-            approvers: approversData,
-            approvalType: task?.approvalType || '360',
-          },
-        };
-      }
-      return item;
-    });
-
-    setTimeline(enrichedTimeline);
+  const fetchApprovers = async () => {
+    if (!id) return;
+    try {
+      const response = await api.get(`/tasks/${id}/approvers`);
+      setApprovers(response.data || []);
+    } catch (error) {
+      // Gracefully handle if endpoint doesn't exist
+      setApprovers([]);
+    }
   };
 
   const fetchAttachments = async () => {
@@ -521,7 +507,7 @@ const TaskDetailNew = () => {
     setRejectBusy(true);
     try {
       const response = await api.post(`/tasks/${id}/reject`, { reason: reason || undefined });
-      await Promise.all([fetchTask(), fetchTimeline()]);
+      await Promise.all([fetchTask(), fetchTimeline(), fetchApprovers()]);
       if (response.data?.message) {
         console.log('Rejected:', response.data.message);
       }
@@ -533,6 +519,17 @@ const TaskDetailNew = () => {
       setRejectBusy(false);
     }
   };
+
+  // Check if current user can approve (they are in pending approvers)
+  const canApprove = useMemo(() => {
+    if (!user || !approvers || approvers.length === 0) return false;
+    const pendingApprover = approvers.find(
+      (a: any) => a.status === 'pending' && a.approverUserId === user.id
+    );
+    return !!pendingApprover;
+  }, [user, approvers]);
+
+  const isPendingApproval = task?.status === 'pending_approval';
 
   if (isLoading || !task) {
     return (
@@ -893,6 +890,19 @@ const TaskDetailNew = () => {
                     onSubmit={handleAddComment}
                     isSubmitting={commentBusy}
                     headerExtras={<Badge variant={task.approvalStatus ?? 'none'} />}
+                  />
+                </section>
+              )}
+              {(!isMobile || mobileTab === 'comments') && approvers.length > 0 && (
+                <section>
+                  <ApprovalBox
+                    approvers={approvers}
+                    approvalType={task.approvalType || '360'}
+                    taskId={task.id}
+                    onApprove={handleApprove}
+                    onReject={handleReject}
+                    canApprove={canApprove}
+                    isPending={isPendingApproval}
                   />
                 </section>
               )}
