@@ -83,6 +83,12 @@ model Task {
   rejectionReason      String?
   startDate            DateTime?
   dueDate              DateTime?
+  recurrenceType       String?           // 'none' | 'daily' | 'weekly' | 'monthly'
+  recurrenceRule       String?           // JSON string with recurrence configuration
+  nextRecurrenceDate   DateTime?         // When to create the next instance
+  parentTaskId         String?           // Reference to parent recurring task
+  parentTask           Task?             @relation("RecurringTasks", fields: [parentTaskId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  childTasks           Task[]            @relation("RecurringTasks")
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
 

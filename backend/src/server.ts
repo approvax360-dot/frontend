@@ -18,6 +18,8 @@ import documentRoutes from './routes/documents';
 import settingsRoutes from './routes/settings';
 import personalTaskRoutes from './routes/personalTasks';
 import prisma from './database';
+import cron from 'node-cron';
+import { processRecurringTasks } from './services/recurringTaskService';
 
 // Load environment variables
 dotenv.config();
@@ -153,6 +155,22 @@ if (fs.existsSync(publicPath)) {
   console.log(`[Server] Serving static files from: ${publicPathAlt}`);
 } else {
   console.warn('[Server] Public directory not found, static files not served');
+}
+
+// Serve uploads directory for attachments
+const uploadsPath = path.join(__dirname, '../uploads');
+const uploadsPathAlt = path.join(__dirname, '../../uploads');
+if (fs.existsSync(uploadsPath)) {
+  app.use('/uploads', express.static(uploadsPath));
+  console.log(`[Server] Serving uploads from: ${uploadsPath}`);
+} else if (fs.existsSync(uploadsPathAlt)) {
+  app.use('/uploads', express.static(uploadsPathAlt));
+  console.log(`[Server] Serving uploads from: ${uploadsPathAlt}`);
+} else {
+  // Create uploads directory if it doesn't exist
+  fs.mkdirSync(uploadsPathAlt, { recursive: true });
+  app.use('/uploads', express.static(uploadsPathAlt));
+  console.log(`[Server] Created and serving uploads from: ${uploadsPathAlt}`);
 }
 
 // API Documentation
@@ -404,6 +422,31 @@ app.use('*', (req, res) => {
   });
 });
 
+// Set up recurring tasks cron job
+// Runs daily at 2:00 AM UTC (adjust timezone as needed)
+cron.schedule('0 2 * * *', async () => {
+  console.log('[Cron] Starting recurring tasks processing...');
+  try {
+    const createdCount = await processRecurringTasks();
+    console.log(`[Cron] Recurring tasks processed. Created ${createdCount} new instances.`);
+  } catch (error) {
+    console.error('[Cron] Error processing recurring tasks:', error);
+  }
+}, {
+  scheduled: true,
+  timezone: 'UTC'
+});
+
+// Also run on server start (for testing and immediate processing)
+if (process.env.NODE_ENV === 'development') {
+  console.log('[Dev] Running initial recurring tasks check...');
+  processRecurringTasks().then(count => {
+    console.log(`[Dev] Initial check complete. Created ${count} instances.`);
+  }).catch(err => {
+    console.error('[Dev] Error in initial recurring tasks check:', err);
+  });
+}
+
 // Start server
 const startServer = async () => {
   try {
@@ -418,6 +461,7 @@ const startServer = async () => {
     console.log('  - /api/documents');
     console.log('  - /api/settings');
     console.log('  - /api/personal-tasks ✅');
+    console.log('  - Recurring tasks cron job: Daily at 2:00 AM UTC 🔄');
     console.log('');
     
     app.listen(PORT, () => {

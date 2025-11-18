@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
 import { authenticate } from '../middleware/auth';
 import {
   createTask,
@@ -17,6 +20,8 @@ import {
   getTaskTimeline,
   getTaskApprovers,
   getTaskAttachments,
+  uploadAttachment,
+  deleteAttachment,
   getWaitingOnTasks,
 } from '../controllers/taskController';
 
@@ -24,6 +29,36 @@ const router = Router();
 
 // All routes require authentication
 router.use(authenticate);
+
+// Configure multer for file uploads with 2MB limit
+const uploadsRoot = path.join(__dirname, '../../uploads');
+
+// Ensure uploads directory exists
+if (!fs.existsSync(uploadsRoot)) {
+  fs.mkdirSync(uploadsRoot, { recursive: true });
+}
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const taskId = req.params.taskId || req.params.id || 'general';
+    const taskDir = path.join(uploadsRoot, taskId);
+    fs.mkdirSync(taskDir, { recursive: true });
+    cb(null, taskDir);
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname);
+    const baseName = path.basename(file.originalname, ext);
+    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
+    cb(null, `${baseName}-${uniqueSuffix}${ext}`);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: {
+    fileSize: 2 * 1024 * 1024, // 2MB limit
+  },
+});
 
 router.get('/approval/bucket', getApprovalBucket);
 router.get('/resubmission', getResubmissionTasks);
@@ -44,5 +79,9 @@ router.post('/:id/approve', approveTask);
 router.post('/:id/reject', rejectTask);
 router.post('/:id/resubmit', resubmitTask);
 router.post('/:id/comments', addComment);
+router.post('/:id/attachments', upload.single('file'), uploadAttachment);
+router.post('/:taskId/attachments', upload.single('file'), uploadAttachment); // Alternative route format
+router.delete('/:id/attachments/:attachmentId', deleteAttachment);
+router.delete('/:taskId/attachments/:attachmentId', deleteAttachment); // Alternative route format
 
 export default router;

@@ -50,6 +50,12 @@ export const buildBackwardQueue = async (
   taskId: string,
   excludeUserId: string
 ): Promise<string[]> => {
+  // Get task to include creator
+  const task = await prisma.task.findUnique({
+    where: { id: taskId },
+    select: { creatorId: true },
+  });
+
   const nodes = await prisma.taskNode.findMany({
     where: { taskId },
     orderBy: { forwardedAt: 'asc' },
@@ -70,8 +76,22 @@ export const buildBackwardQueue = async (
     }
   }
 
-  // Reverse the order (last forward becomes first approver)
+  // IMPORTANT: Always include the creator at the end of the approval chain
+  // This ensures tasks return to the creator for final approval
+  if (task && task.creatorId !== excludeUserId) {
+    userIds.add(task.creatorId);
+  }
+
+  // Reverse the order (last forward becomes first approver, creator becomes last)
   const uniqueUsers = Array.from(userIds);
+  // Ensure creator is always last in the queue
+  const creatorIndex = uniqueUsers.indexOf(task?.creatorId || '');
+  if (creatorIndex !== -1 && creatorIndex !== uniqueUsers.length - 1) {
+    // Move creator to end
+    uniqueUsers.splice(creatorIndex, 1);
+    uniqueUsers.push(task!.creatorId);
+  }
+  
   return uniqueUsers.reverse();
 };
 

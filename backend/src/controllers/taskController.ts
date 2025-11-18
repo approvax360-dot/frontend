@@ -6,6 +6,12 @@ import {
   processApproval,
   processRejection,
 } from '../services/approvalEngine';
+import {
+  calculateNextRecurrenceDate,
+  parseRecurrenceRule,
+} from '../services/recurringTaskService';
+import path from 'path';
+import fs from 'fs/promises';
 
 export const createTask = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -21,6 +27,8 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
       manualApprovers, // Array of { levelOrder: number, approverUserId: string }
       startDate,
       dueDate,
+      recurrenceType,
+      recurrenceRule,
     } = req.body;
 
     if (!title || !approvalType) {
@@ -48,24 +56,104 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
         status: 'open',
         startDate: startDate ? (() => {
           // Handle date-only strings (YYYY-MM-DD) by creating at UTC midnight to avoid timezone issues
-          if (typeof startDate === 'string' && !startDate.includes('T')) {
-            const [year, month, day] = startDate.split('-').map(Number);
-            if (year && month && day) {
-              return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+          if (typeof startDate === 'string') {
+            if (!startDate.includes('T')) {
+              // Date-only string (YYYY-MM-DD)
+              const [year, month, day] = startDate.split('-').map(Number);
+              if (year && month && day) {
+                return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+              }
+            } else {
+              // ISO string with time - extract date part to avoid timezone conversion
+              const datePart = startDate.split('T')[0];
+              const [year, month, day] = datePart.split('-').map(Number);
+              if (year && month && day) {
+                return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+              }
             }
           }
-          return new Date(startDate);
+          // For Date objects, extract date components in UTC
+          try {
+            const d = new Date(startDate);
+            if (isNaN(d.getTime())) return null;
+            const year = d.getUTCFullYear();
+            const month = d.getUTCMonth();
+            const day = d.getUTCDate();
+            return new Date(Date.UTC(year, month, day, 0, 0, 0, 0));
+          } catch {
+            return null;
+          }
         })() : null,
         dueDate: dueDate ? (() => {
           // Handle date-only strings (YYYY-MM-DD) by creating at UTC midnight to avoid timezone issues
-          if (typeof dueDate === 'string' && !dueDate.includes('T')) {
-            const [year, month, day] = dueDate.split('-').map(Number);
-            if (year && month && day) {
-              return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+          if (typeof dueDate === 'string') {
+            if (!dueDate.includes('T')) {
+              // Date-only string (YYYY-MM-DD)
+              const [year, month, day] = dueDate.split('-').map(Number);
+              if (year && month && day) {
+                return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+              }
+            } else {
+              // ISO string with time - extract date part to avoid timezone conversion
+              const datePart = dueDate.split('T')[0];
+              const [year, month, day] = datePart.split('-').map(Number);
+              if (year && month && day) {
+                return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+              }
             }
           }
-          return new Date(dueDate);
+          // For Date objects, extract date components in UTC
+          try {
+            const d = new Date(dueDate);
+            if (isNaN(d.getTime())) return null;
+            const year = d.getUTCFullYear();
+            const month = d.getUTCMonth();
+            const day = d.getUTCDate();
+            return new Date(Date.UTC(year, month, day, 0, 0, 0, 0));
+          } catch {
+            return null;
+          }
         })() : null,
+        // Handle recurrence fields
+        recurrenceType: recurrenceType && recurrenceType !== 'none' ? recurrenceType : null,
+        recurrenceRule: recurrenceRule ? (typeof recurrenceRule === 'string' ? recurrenceRule : JSON.stringify(recurrenceRule)) : null,
+        nextRecurrenceDate: (() => {
+          if (!recurrenceType || recurrenceType === 'none' || !recurrenceRule) {
+            return null;
+          }
+          const rule = parseRecurrenceRule(typeof recurrenceRule === 'string' ? recurrenceRule : JSON.stringify(recurrenceRule));
+          if (!rule) return null;
+          
+          const baseDate = startDate ? (() => {
+            if (typeof startDate === 'string') {
+              if (!startDate.includes('T')) {
+                const [year, month, day] = startDate.split('-').map(Number);
+                if (year && month && day) {
+                  return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+                }
+              } else {
+                const datePart = startDate.split('T')[0];
+                const [year, month, day] = datePart.split('-').map(Number);
+                if (year && month && day) {
+                  return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+                }
+              }
+            }
+            try {
+              const d = new Date(startDate);
+              if (isNaN(d.getTime())) return null;
+              const year = d.getUTCFullYear();
+              const month = d.getUTCMonth();
+              const day = d.getUTCDate();
+              return new Date(Date.UTC(year, month, day, 0, 0, 0, 0));
+            } catch {
+              return null;
+            }
+          })() : new Date();
+          
+          if (!baseDate) return null;
+          return calculateNextRecurrenceDate(baseDate, recurrenceType, rule);
+        })(),
       },
       include: {
         creator: { select: { id: true, name: true, email: true } },
@@ -543,6 +631,146 @@ export const getTaskAttachments = async (req: AuthRequest, res: Response): Promi
   } catch (error: any) {
     console.error('Get attachments error:', error);
     res.status(500).json({ error: 'Failed to fetch attachments' });
+  }
+};
+
+// Upload attachment
+export const uploadAttachment = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id, taskId } = req.params;
+    const actualTaskId = taskId || id;
+    const file = (req as any).file;
+
+    if (!file) {
+      res.status(400).json({ error: 'No file uploaded' });
+      return;
+    }
+
+    // Validate file size (2MB limit)
+    const MAX_FILE_SIZE = 2 * 1024 * 1024; // 2MB
+    if (file.size > MAX_FILE_SIZE) {
+      // Clean up uploaded file
+      await fs.unlink(file.path).catch(() => {});
+      res.status(400).json({ error: `File size exceeds 2MB limit. File size: ${(file.size / 1024 / 1024).toFixed(2)}MB` });
+      return;
+    }
+
+    const task = await prisma.task.findUnique({
+      where: { id: actualTaskId },
+      include: {
+        creator: { select: { id: true, name: true } },
+      },
+    });
+
+    if (!task) {
+      await fs.unlink(file.path).catch(() => {});
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: req.user!.userId },
+      select: { id: true, name: true, email: true },
+    });
+
+    const relativePath = path
+      .relative(path.join(__dirname, '../..'), file.path)
+      .replace(/\\/g, '/');
+
+    const attachment = await prisma.attachment.create({
+      data: {
+        taskId: actualTaskId,
+        userId: req.user!.userId,
+        filename: file.originalname,
+        filepath: `/${relativePath}`,
+        fileSize: file.size,
+        mimeType: file.mimetype,
+      },
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+      },
+    });
+
+    // Create activity log
+    await prisma.taskActivity.create({
+      data: {
+        taskId: actualTaskId,
+        userId: req.user!.userId,
+        action: 'attachment_added',
+        fieldName: null,
+        oldValue: null,
+        newValue: file.originalname,
+        description: `${user?.name || 'Someone'} uploaded ${file.originalname}`,
+      },
+    });
+
+    res.status(201).json(attachment);
+  } catch (error: any) {
+    console.error('Upload attachment error:', error);
+    res.status(500).json({ error: 'Failed to upload attachment', details: error.message });
+  }
+};
+
+// Delete attachment
+export const deleteAttachment = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id, taskId, attachmentId } = req.params;
+    const actualTaskId = taskId || id;
+
+    const attachment = await prisma.attachment.findUnique({
+      where: { id: attachmentId },
+    });
+
+    if (!attachment || attachment.taskId !== actualTaskId) {
+      res.status(404).json({ error: 'Attachment not found' });
+      return;
+    }
+
+    // Check permissions - only creator, assignee, or admin can delete
+    const task = await prisma.task.findUnique({
+      where: { id: actualTaskId },
+      select: { creatorId: true, assigneeId: true },
+    });
+
+    const isCreator = task?.creatorId === req.user!.userId;
+    const isAssignee = task?.assigneeId === req.user!.userId;
+    const isAdmin = req.user!.role === 'admin';
+    const isAttachmentOwner = attachment.userId === req.user!.userId;
+
+    if (!isCreator && !isAssignee && !isAdmin && !isAttachmentOwner) {
+      res.status(403).json({ error: 'You do not have permission to delete this attachment' });
+      return;
+    }
+
+    await prisma.attachment.delete({
+      where: { id: attachmentId },
+    });
+
+    // Delete file from filesystem
+    if (attachment.filepath) {
+      const absolutePath = path.join(__dirname, '../..', attachment.filepath);
+      await fs.unlink(absolutePath).catch(() => {
+        console.warn(`Failed to delete file: ${absolutePath}`);
+      });
+    }
+
+    // Create activity log
+    await prisma.taskActivity.create({
+      data: {
+        taskId: actualTaskId,
+        userId: req.user!.userId,
+        action: 'attachment_removed',
+        fieldName: null,
+        oldValue: attachment.filename,
+        newValue: null,
+        description: `Attachment ${attachment.filename} was removed`,
+      },
+    });
+
+    res.json({ success: true, message: 'Attachment deleted successfully' });
+  } catch (error: any) {
+    console.error('Delete attachment error:', error);
+    res.status(500).json({ error: 'Failed to delete attachment', details: error.message });
   }
 };
 
@@ -1190,18 +1418,38 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
     // Track due date changes
     if (dueDate !== undefined) {
       const oldDueDate = oldTask.dueDate;
-      // Handle date string (YYYY-MM-DD) or Date object
+      // Handle date string (YYYY-MM-DD) or ISO string or Date object
       let newDueDate: Date | null = null;
       if (dueDate) {
         if (typeof dueDate === 'string') {
-          // If it's a date string (YYYY-MM-DD), parse it and create at UTC midnight to avoid timezone issues
-          // This ensures the date stays the same regardless of server timezone
-          const [year, month, day] = dueDate.split('-').map(Number);
-          if (year && month && day) {
-            newDueDate = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+          // Check if it's an ISO string with time or date-only string
+          if (dueDate.includes('T')) {
+            // ISO string - extract date part only to avoid timezone conversion
+            const datePart = dueDate.split('T')[0];
+            const [year, month, day] = datePart.split('-').map(Number);
+            if (year && month && day) {
+              newDueDate = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+            }
+          } else {
+            // Date-only string (YYYY-MM-DD), parse it and create at UTC midnight to avoid timezone issues
+            const [year, month, day] = dueDate.split('-').map(Number);
+            if (year && month && day) {
+              newDueDate = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+            }
           }
         } else {
-          newDueDate = new Date(dueDate);
+          // For Date objects, extract date components in UTC
+          try {
+            const d = new Date(dueDate);
+            if (!isNaN(d.getTime())) {
+              const year = d.getUTCFullYear();
+              const month = d.getUTCMonth();
+              const day = d.getUTCDate();
+              newDueDate = new Date(Date.UTC(year, month, day, 0, 0, 0, 0));
+            }
+          } catch {
+            newDueDate = null;
+          }
         }
         if (newDueDate && isNaN(newDueDate.getTime())) {
           newDueDate = null;
@@ -1225,18 +1473,38 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
     // Track start date changes
     if (startDate !== undefined) {
       const oldStartDate = oldTask.startDate;
-      // Handle date string (YYYY-MM-DD) or Date object
+      // Handle date string (YYYY-MM-DD) or ISO string or Date object
       let newStartDate: Date | null = null;
       if (startDate) {
         if (typeof startDate === 'string') {
-          // If it's a date string (YYYY-MM-DD), parse it and create at UTC midnight to avoid timezone issues
-          // This ensures the date stays the same regardless of server timezone
-          const [year, month, day] = startDate.split('-').map(Number);
-          if (year && month && day) {
-            newStartDate = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+          // Check if it's an ISO string with time or date-only string
+          if (startDate.includes('T')) {
+            // ISO string - extract date part only to avoid timezone conversion
+            const datePart = startDate.split('T')[0];
+            const [year, month, day] = datePart.split('-').map(Number);
+            if (year && month && day) {
+              newStartDate = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+            }
+          } else {
+            // Date-only string (YYYY-MM-DD), parse it and create at UTC midnight to avoid timezone issues
+            const [year, month, day] = startDate.split('-').map(Number);
+            if (year && month && day) {
+              newStartDate = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+            }
           }
         } else {
-          newStartDate = new Date(startDate);
+          // For Date objects, extract date components in UTC
+          try {
+            const d = new Date(startDate);
+            if (!isNaN(d.getTime())) {
+              const year = d.getUTCFullYear();
+              const month = d.getUTCMonth();
+              const day = d.getUTCDate();
+              newStartDate = new Date(Date.UTC(year, month, day, 0, 0, 0, 0));
+            }
+          } catch {
+            newStartDate = null;
+          }
         }
         if (newStartDate && isNaN(newStartDate.getTime())) {
           newStartDate = null;
