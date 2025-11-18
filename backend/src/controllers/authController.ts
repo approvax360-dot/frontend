@@ -85,20 +85,36 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const user = await prisma.user.findUnique({
-      where: { email },
+    // Case-insensitive email lookup
+    const user = await prisma.user.findFirst({
+      where: {
+        email: {
+          equals: email,
+          mode: 'insensitive', // Case-insensitive for MongoDB
+        },
+      },
     });
 
-    if (!user || !user.active) {
+    if (!user) {
+      console.log(`Login attempt failed: User not found for email: ${email}`);
+      res.status(401).json({ error: 'Invalid credentials' });
+      return;
+    }
+
+    if (!user.active) {
+      console.log(`Login attempt failed: User ${email} is inactive`);
       res.status(401).json({ error: 'Invalid credentials' });
       return;
     }
 
     // Simple password comparison (direct comparison)
     if (user.password !== password) {
+      console.log(`Login attempt failed: Password mismatch for ${email}`);
       res.status(401).json({ error: 'Invalid credentials' });
       return;
     }
+
+    console.log(`Login successful for user: ${user.email}`);
 
     const token = generateSimpleToken(user.id);
 

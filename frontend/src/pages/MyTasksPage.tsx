@@ -94,13 +94,23 @@ const MyTasksPage: React.FC = () => {
         dueDate: newTaskDueDate,
         reminderAt: newTaskReminderAt,
       });
+      // Convert dates to date-only strings (YYYY-MM-DD) to avoid timezone issues
+      // For dueDate, we only care about the date, not the time
+      const formatDateOnly = (date: Date | null): string | null => {
+        if (!date) return null;
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+      };
+
       const response = await api.post('/personal-tasks', {
         title: newTaskTitle.trim(),
         content: newTaskContent.trim() || null,
         category: newTaskCategory,
         priority: newTaskPriority,
-        dueDate: newTaskDueDate ? newTaskDueDate.toISOString() : null,
-        reminderAt: newTaskReminderAt ? newTaskReminderAt.toISOString() : null,
+        dueDate: formatDateOnly(newTaskDueDate), // Send date-only string
+        reminderAt: newTaskReminderAt ? newTaskReminderAt.toISOString() : null, // Keep ISO for reminder (needs time)
       });
       console.log('Task created successfully:', response.data);
       setTasks(prev => [response.data, ...prev]);
@@ -175,8 +185,14 @@ const MyTasksPage: React.FC = () => {
         content: editContent.trim() || null,
         category: editCategory,
         priority: editPriority,
-        dueDate: editDueDate ? editDueDate.toISOString() : null,
-        reminderAt: editReminderAt ? editReminderAt.toISOString() : null,
+        // Convert dates to date-only strings (YYYY-MM-DD) to avoid timezone issues
+        dueDate: editDueDate ? (() => {
+          const year = editDueDate.getFullYear();
+          const month = String(editDueDate.getMonth() + 1).padStart(2, '0');
+          const day = String(editDueDate.getDate()).padStart(2, '0');
+          return `${year}-${month}-${day}`;
+        })() : null,
+        reminderAt: editReminderAt ? editReminderAt.toISOString() : null, // Keep ISO for reminder (needs time)
       });
       setTasks(prev => prev.map(t => t.id === id ? response.data : t));
       cancelEdit();

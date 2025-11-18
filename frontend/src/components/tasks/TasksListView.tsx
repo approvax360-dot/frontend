@@ -77,8 +77,13 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
         api.get('/tasks'),
         api.get('/users'),
       ]);
-      setTasks(tasksRes.data);
-      setUsers(usersRes.data);
+      
+      // Handle response - check if data is array or wrapped (same as TasksTableView)
+      const tasksData = Array.isArray(tasksRes.data) ? tasksRes.data : (tasksRes.data?.tasks || tasksRes.data || []);
+      const usersData = Array.isArray(usersRes.data) ? usersRes.data : (usersRes.data?.users || usersRes.data || []);
+      
+      setTasks(tasksData);
+      setUsers(usersData);
     } catch (error) {
       console.error('Failed to fetch data:', error);
     } finally {
@@ -181,7 +186,14 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   }, [tasks, filters, meMode, user]);
 
 
-  const visibleColumns = columns.filter((c) => c.visible).sort((a, b) => a.order - b.order);
+  // Defensive check: ensure columns is an array before filtering
+  const visibleColumns = useMemo(() => {
+    if (!Array.isArray(columns)) {
+      console.warn('[TasksListView] columns is not an array:', columns);
+      return [];
+    }
+    return columns.filter((c) => c && c.visible !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
+  }, [columns]);
 
   if (loading) {
     return (
@@ -279,7 +291,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
         <div className="flex-1 overflow-auto">
           {/* Table header - scrolls with body */}
           <div className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-800/95">
-            <div className="flex items-center px-4 py-3" style={{ minWidth: '1400px' }}>
+            <div className="flex items-center px-4 py-3" style={{ minWidth: '1400px', width: 'max-content' }}>
               {visibleColumns.map((column) => (
                 <div
                   key={column.key}
@@ -293,7 +305,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
           </div>
 
           {/* Table body - scrolls with header */}
-          <div style={{ minWidth: '1400px' }}>
+          <div style={{ minWidth: '1400px', width: 'max-content' }}>
             {filteredTasks.length === 0 ? (
               <div className="flex h-full items-center justify-center" style={{ minHeight: '400px' }}>
                 <div className="text-center">
@@ -402,6 +414,12 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
                         })() : '—'}
                       </div>
                     </div>
+                    {task.flag && task.flag !== 'NONE' && (
+                      <div>
+                        <span className="text-slate-400">Flag</span>
+                        <div className="font-medium">{task.flag.replace(/_/g, ' ')}</div>
+                      </div>
+                    )}
                   </div>
                 </button>
               ))}

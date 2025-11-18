@@ -1,556 +1,785 @@
-import { Request, Response } from 'express';
-import { ChequeService } from '../services/chequeService';
-import { OtpService } from '../services/otpService';
-import { HandoverOverrideService } from '../services/handoverOverrideService';
+import { Response } from 'express';
+import { AuthRequest } from '../middleware/auth';
+import prisma from '../database';
+import { createTaskFromActionItem } from '../services/documentService';
 
-/**
- * Document Controller - Cheque Management
- */
-export class DocumentController {
-  /**
-   * POST /api/documents/cheques
-   * Create a new cheque
-   */
-  static async createCheque(req: Request, res: Response) {
-    try {
-      const {
-        chequeNo,
-        amount,
-        bank,
-        branch,
-        payerName,
-        payeeName,
-        dueDate,
-        attachments,
-      } = req.body;
+// Get all documents by project and document type
+export const getDocumentsByProjectAndType = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { projectId, documentTypeId } = req.params;
+    const { departmentId } = req.query; // Optional department filter
 
-      // Validation
-      if (!chequeNo || !amount || !bank || !branch || !payerName || !payeeName || !dueDate) {
-        return res.status(400).json({
-          success: false,
-          error: 'Missing required fields',
+    const where: any = {
+      projectId,
+      documentTypeId,
+    };
+
+    if (departmentId) {
+      where.departmentId = departmentId;
+    }
+
+    const documents = await prisma.document.findMany({
+      where,
+      include: {
+        documentType: {
+          select: {
+            id: true,
+            name: true,
+            displayName: true,
+            icon: true,
+            color: true,
+          },
+        },
+        department: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        createdBy: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+        _count: {
+          select: {
+            agendaItems: true,
+            participants: true,
+            attachments: true,
+          },
+        },
+      },
+      orderBy: {
+        sequenceNumber: 'desc',
+      },
+    });
+
+    res.json(documents);
+  } catch (error: any) {
+    console.error('Get documents error:', error);
+    res.status(500).json({ error: 'Failed to fetch documents' });
+  }
+};
+
+// Legacy: Get all documents in a folder (for backward compatibility)
+export const getDocumentsByFolder = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { folderId } = req.params;
+
+    const documents = await prisma.document.findMany({
+      where: {
+        folderId,
+      },
+      include: {
+        documentType: {
+          select: {
+            id: true,
+            name: true,
+            displayName: true,
+            icon: true,
+            color: true,
+          },
+        },
+        department: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        createdBy: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+        _count: {
+          select: {
+            agendaItems: true,
+            participants: true,
+            attachments: true,
+          },
+        },
+      },
+      orderBy: {
+        sequenceNumber: 'desc',
+      },
+    });
+
+    res.json(documents);
+  } catch (error: any) {
+    console.error('Get documents error:', error);
+    res.status(500).json({ error: 'Failed to fetch documents' });
+  }
+};
+
+// Get document by ID
+export const getDocumentById = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+
+    const document = await prisma.document.findUnique({
+      where: { id },
+      include: {
+        folder: {
+          include: {
+            department: {
+              select: {
+                id: true,
+                name: true,
+              },
+            },
+          },
+        },
+        department: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        documentType: {
+          select: {
+            id: true,
+            name: true,
+            displayName: true,
+            icon: true,
+            color: true,
+          },
+        },
+        template: {
+          select: {
+            id: true,
+            name: true,
+            templateJson: true,
+          },
+        },
+        createdBy: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+        updatedBy: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+        agendaItems: {
+          include: {
+            assignedTo: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+            decisionMaker: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+            task: {
+              select: {
+                id: true,
+                title: true,
+                status: true,
+              },
+            },
+          },
+          orderBy: {
+            itemNumber: 'asc',
+          },
+        },
+        participants: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+          },
+          orderBy: {
+            role: 'asc',
+          },
+        },
+        approvers: {
+          include: {
+            approver: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+          },
+          orderBy: {
+            levelOrder: 'asc',
+          },
+        },
+        attachments: {
+          orderBy: {
+            createdAt: 'desc',
+          },
+        },
+        comments: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+          },
+          orderBy: {
+            createdAt: 'desc',
+          },
+        },
+      },
+    });
+
+    if (!document) {
+      res.status(404).json({ error: 'Document not found' });
+      return;
+    }
+
+    res.json(document);
+  } catch (error: any) {
+    console.error('Get document error:', error);
+    res.status(500).json({ error: 'Failed to fetch document' });
+  }
+};
+
+// Create document
+export const createDocument = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const {
+      projectId,
+      folderId, // Optional: for backward compatibility
+      documentTypeId,
+      departmentId, // Optional: department tag
+      templateId,
+      title,
+      meetingDate,
+      meetingTime,
+      meetingLocation,
+      meetingDuration,
+      summary,
+      notes,
+      conclusion,
+      participants,
+      agendaItems,
+    } = req.body;
+
+    if (!projectId || !documentTypeId || !title) {
+      res.status(400).json({ error: 'Project ID, document type ID, and title are required' });
+      return;
+    }
+
+    // Verify document type exists
+    const documentType = await prisma.documentType.findUnique({
+      where: { id: documentTypeId },
+    });
+
+    if (!documentType) {
+      res.status(404).json({ error: 'Document type not found' });
+      return;
+    }
+
+    // Get next sequence number for this project + document type combination
+    const lastDocument = await prisma.document.findFirst({
+      where: {
+        projectId,
+        documentTypeId,
+      },
+      orderBy: { sequenceNumber: 'desc' },
+    });
+
+    const sequenceNumber = lastDocument ? lastDocument.sequenceNumber + 1 : 1;
+
+    // Parse meeting date if provided
+    let parsedMeetingDate: Date | null = null;
+    if (meetingDate) {
+      if (typeof meetingDate === 'string') {
+        if (!meetingDate.includes('T')) {
+          const [year, month, day] = meetingDate.split('-').map(Number);
+          if (year && month && day) {
+            parsedMeetingDate = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+          }
+        } else {
+          parsedMeetingDate = new Date(meetingDate);
+        }
+      } else {
+        parsedMeetingDate = new Date(meetingDate);
+      }
+    }
+
+    // Create document with relations
+    const document = await prisma.document.create({
+      data: {
+        projectId,
+        documentTypeId,
+        departmentId: departmentId || null,
+        folderId: folderId || null, // Optional: for backward compatibility
+        templateId: templateId || null,
+        title,
+        sequenceNumber,
+        meetingDate: parsedMeetingDate,
+        meetingTime: meetingTime || null,
+        meetingLocation: meetingLocation || null,
+        meetingDuration: meetingDuration || null,
+        summary: summary || null,
+        notes: notes || null,
+        conclusion: conclusion || null,
+        status: 'draft',
+        createdById: req.user!.userId,
+        participants: {
+          create: (participants || []).map((p: any) => ({
+            userId: p.userId || null,
+            role: p.role || 'attendee',
+            name: p.name || null,
+            email: p.email || null,
+          })),
+        },
+        agendaItems: {
+          create: (agendaItems || []).map((item: any, index: number) => ({
+            itemNumber: index + 1,
+            title: item.title,
+            description: item.description || null,
+            category: item.category || 'discussion',
+            actionRequired: item.actionRequired || false,
+            assignedToId: item.assignedToId || null,
+            dueDate: item.dueDate ? new Date(item.dueDate) : null,
+            status: item.status || 'open',
+            priority: item.priority || null,
+            autoCreateTask: item.autoCreateTask !== undefined ? item.autoCreateTask : true,
+            decision: item.decision || null,
+            decisionMakerId: item.decisionMakerId || null,
+            decisionDate: item.decisionDate ? new Date(item.decisionDate) : null,
+            followUpRequired: item.followUpRequired || false,
+            followUpDate: item.followUpDate ? new Date(item.followUpDate) : null,
+          })),
+        },
+      },
+      include: {
+        documentType: {
+          select: {
+            id: true,
+            name: true,
+            displayName: true,
+          },
+        },
+        agendaItems: true,
+        participants: true,
+      },
+    });
+
+    // Create tasks from action items if document is submitted
+    // (We'll handle this in submitDocument function)
+
+    res.status(201).json(document);
+  } catch (error: any) {
+    console.error('Create document error:', error);
+    res.status(500).json({ error: 'Failed to create document' });
+  }
+};
+
+// Update document
+export const updateDocument = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const {
+      title,
+      meetingDate,
+      meetingTime,
+      meetingLocation,
+      meetingDuration,
+      summary,
+      notes,
+      conclusion,
+      participants,
+      agendaItems,
+    } = req.body;
+
+    const document = await prisma.document.findUnique({
+      where: { id },
+    });
+
+    if (!document) {
+      res.status(404).json({ error: 'Document not found' });
+      return;
+    }
+
+    // Parse meeting date if provided
+    let parsedMeetingDate: Date | null | undefined = undefined;
+    if (meetingDate !== undefined) {
+      if (meetingDate === null) {
+        parsedMeetingDate = null;
+      } else if (typeof meetingDate === 'string') {
+        if (!meetingDate.includes('T')) {
+          const [year, month, day] = meetingDate.split('-').map(Number);
+          if (year && month && day) {
+            parsedMeetingDate = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+          }
+        } else {
+          parsedMeetingDate = new Date(meetingDate);
+        }
+      } else {
+        parsedMeetingDate = new Date(meetingDate);
+      }
+    }
+
+    // Update document
+    const updated = await prisma.document.update({
+      where: { id },
+      data: {
+        title: title || undefined,
+        meetingDate: parsedMeetingDate,
+        meetingTime: meetingTime !== undefined ? meetingTime : undefined,
+        meetingLocation: meetingLocation !== undefined ? meetingLocation : undefined,
+        meetingDuration: meetingDuration !== undefined ? meetingDuration : undefined,
+        summary: summary !== undefined ? summary : undefined,
+        notes: notes !== undefined ? notes : undefined,
+        conclusion: conclusion !== undefined ? conclusion : undefined,
+        updatedById: req.user!.userId,
+      },
+    });
+
+    // Update participants if provided
+    if (participants !== undefined) {
+      // Delete existing participants
+      await prisma.documentParticipant.deleteMany({
+        where: { documentId: id },
+      });
+
+      // Create new participants
+      if (participants.length > 0) {
+        await prisma.documentParticipant.createMany({
+          data: participants.map((p: any) => ({
+            documentId: id,
+            userId: p.userId || null,
+            role: p.role || 'attendee',
+            name: p.name || null,
+            email: p.email || null,
+          })),
         });
       }
-
-      const user = (req as any).user;
-      if (!user) {
-        return res.status(401).json({ success: false, error: 'Unauthorized' });
-      }
-
-      const cheque = await ChequeService.createCheque({
-        chequeNo,
-        amount: parseFloat(amount),
-        bank,
-        branch,
-        payerName,
-        payeeName,
-        dueDate: new Date(dueDate),
-        initiatorId: user.id,
-        attachments,
-      });
-
-      res.status(201).json({
-        success: true,
-        data: cheque,
-      });
-    } catch (error: any) {
-      console.error('Error creating cheque:', error);
-      res.status(500).json({
-        success: false,
-        error: error.message || 'Failed to create cheque',
-      });
     }
-  }
 
-  /**
-   * POST /api/documents/cheques/:id/mark-ready
-   * Mark cheque as ready for dispatch
-   */
-  static async markReady(req: Request, res: Response) {
-    try {
-      const { id } = req.params;
-      const user = (req as any).user;
-
-      if (!user) {
-        return res.status(401).json({ success: false, error: 'Unauthorized' });
-      }
-
-      const cheque = await ChequeService.markReadyForDispatch(id, user.id);
-
-      res.json({
-        success: true,
-        data: cheque,
+    // Update agenda items if provided
+    if (agendaItems !== undefined) {
+      // Delete existing agenda items
+      await prisma.agendaItem.deleteMany({
+        where: { documentId: id },
       });
-    } catch (error: any) {
-      console.error('Error marking cheque ready:', error);
-      res.status(500).json({
-        success: false,
-        error: error.message || 'Failed to mark cheque ready',
-      });
-    }
-  }
 
-  /**
-   * POST /api/documents/cheques/:id/forward-to-reception
-   * Forward cheque to reception
-   */
-  static async forwardToReception(req: Request, res: Response) {
-    try {
-      const { id } = req.params;
-      const { notes } = req.body;
-      const user = (req as any).user;
-
-      if (!user) {
-        return res.status(401).json({ success: false, error: 'Unauthorized' });
-      }
-
-      const cheque = await ChequeService.forwardToReception(id, user.id, notes);
-
-      res.json({
-        success: true,
-        data: cheque,
-      });
-    } catch (error: any) {
-      console.error('Error forwarding cheque:', error);
-      res.status(500).json({
-        success: false,
-        error: error.message || 'Failed to forward cheque',
-      });
-    }
-  }
-
-  /**
-   * POST /api/documents/cheques/:id/generate-otp
-   * Generate OTP for cheque handover
-   */
-  static async generateOtp(req: Request, res: Response) {
-    try {
-      const { id } = req.params;
-      const { channel, toContact } = req.body;
-
-      if (!channel || !toContact) {
-        return res.status(400).json({
-          success: false,
-          error: 'Channel and contact are required',
+      // Create new agenda items
+      if (agendaItems.length > 0) {
+        await prisma.agendaItem.createMany({
+          data: agendaItems.map((item: any, index: number) => ({
+            documentId: id,
+            itemNumber: index + 1,
+            title: item.title,
+            description: item.description || null,
+            category: item.category || 'discussion',
+            actionRequired: item.actionRequired || false,
+            assignedToId: item.assignedToId || null,
+            dueDate: item.dueDate ? new Date(item.dueDate) : null,
+            status: item.status || 'open',
+            priority: item.priority || null,
+            autoCreateTask: item.autoCreateTask !== undefined ? item.autoCreateTask : true,
+            decision: item.decision || null,
+            decisionMakerId: item.decisionMakerId || null,
+            decisionDate: item.decisionDate ? new Date(item.decisionDate) : null,
+            followUpRequired: item.followUpRequired || false,
+            followUpDate: item.followUpDate ? new Date(item.followUpDate) : null,
+          })),
         });
       }
+    }
 
-      if (!['sms', 'whatsapp', 'email'].includes(channel)) {
-        return res.status(400).json({
-          success: false,
-          error: 'Invalid channel. Must be: sms, whatsapp, or email',
-        });
+    // Fetch updated document with relations
+    const documentWithRelations = await prisma.document.findUnique({
+      where: { id },
+      include: {
+        documentType: {
+          select: {
+            id: true,
+            name: true,
+            displayName: true,
+          },
+        },
+        agendaItems: {
+          include: {
+            assignedTo: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+            task: {
+              select: {
+                id: true,
+                title: true,
+                status: true,
+              },
+            },
+          },
+        },
+        participants: true,
+      },
+    });
+
+    res.json(documentWithRelations);
+  } catch (error: any) {
+    console.error('Update document error:', error);
+    res.status(500).json({ error: 'Failed to update document' });
+  }
+};
+
+// Submit document for approval
+export const submitDocument = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+
+    const document = await prisma.document.findUnique({
+      where: { id },
+      include: {
+        participants: {
+          where: {
+            role: 'attendee',
+          },
+          include: {
+            user: true,
+          },
+        },
+        agendaItems: {
+          // Get all agenda items, not just action items, for task creation
+          // We'll filter in the loop below
+        },
+      },
+    });
+
+    if (!document) {
+      res.status(404).json({ error: 'Document not found' });
+      return;
+    }
+
+    if (document.status !== 'draft') {
+      res.status(400).json({ error: 'Document is already submitted' });
+      return;
+    }
+
+    // Create approvers from attendees (only internal users with userId)
+    const approvers = document.participants
+      .filter((p) => p.userId)
+      .map((p, index) => ({
+        // documentId is automatically set by Prisma in nested create
+        levelOrder: index + 1,
+        approverUserId: p.userId!,
+        status: 'pending' as const,
+      }));
+
+    // Check if there are any approvers
+    if (approvers.length === 0) {
+      res.status(400).json({ error: 'No internal participants found. Please add at least one internal user as an attendee to submit for approval.' });
+      return;
+    }
+
+    // Update document status and create approvers
+    const updated = await prisma.document.update({
+      where: { id },
+      data: {
+        status: 'submitted',
+        submittedAt: new Date(),
+        approvers: approvers.length > 0 ? {
+          create: approvers,
+        } : undefined,
+      },
+    });
+
+    // Create tasks from action items
+    for (const agendaItem of document.agendaItems) {
+      if (agendaItem.assignedToId && agendaItem.autoCreateTask) {
+        await createTaskFromActionItem(agendaItem, document, req.user!.userId);
       }
+    }
 
-      // Get cheque details
-      const cheque = await ChequeService.getChequeById(id);
+    // Return updated document with relations
+    const updatedWithRelations = await prisma.document.findUnique({
+      where: { id },
+      include: {
+        approvers: {
+          include: {
+            approver: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+          },
+        },
+      },
+    });
 
-      const ipAddress = req.ip || req.socket.remoteAddress;
-      const userAgent = req.get('user-agent');
+    res.json(updatedWithRelations);
+  } catch (error: any) {
+    console.error('Submit document error:', error);
+    console.error('Error details:', error.message, error.stack);
+    res.status(500).json({ 
+      error: 'Failed to submit document',
+      details: error.message 
+    });
+  }
+};
 
-      const result = await OtpService.generateOtp({
-        chequeId: id,
-        channel,
-        toContact,
-        ipAddress,
-        userAgent,
+// Approve/Reject document
+export const approveDocument = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { action, comments } = req.body; // action: 'approve' | 'reject'
+
+    if (!['approve', 'reject'].includes(action)) {
+      res.status(400).json({ error: 'Action must be approve or reject' });
+      return;
+    }
+
+    const document = await prisma.document.findUnique({
+      where: { id },
+      include: {
+        approvers: {
+          where: {
+            approverUserId: req.user!.userId,
+            status: 'pending',
+          },
+        },
+      },
+    });
+
+    if (!document) {
+      res.status(404).json({ error: 'Document not found' });
+      return;
+    }
+
+    const approver = document.approvers[0];
+    if (!approver) {
+      res.status(403).json({ error: 'You are not authorized to approve this document' });
+      return;
+    }
+
+    // Update approver status
+    await prisma.documentApprover.update({
+      where: { id: approver.id },
+      data: {
+        status: action === 'approve' ? 'approved' : 'rejected',
+        actionAt: new Date(),
+        comments: comments || null,
+      },
+    });
+
+    // Check if all approvers have approved
+    const allApprovers = await prisma.documentApprover.findMany({
+      where: { documentId: id },
+    });
+
+    const allApproved = allApprovers.every((a) => a.status === 'approved');
+    const anyRejected = allApprovers.some((a) => a.status === 'rejected');
+
+    // Update document status
+    if (anyRejected) {
+      await prisma.document.update({
+        where: { id },
+        data: {
+          status: 'rejected',
+          rejectedAt: new Date(),
+          rejectionReason: comments || null,
+        },
       });
-
-      if (!result.success) {
-        return res.status(400).json(result);
-      }
-
-      // Send OTP via selected channel
-      if (result.otpCode) {
-        await OtpService.sendOtp(channel, toContact, result.otpCode, cheque.chequeNo);
-      }
-
-      // Don't return OTP in production
-      const response: any = {
-        success: true,
-        message: 'OTP generated and sent successfully',
-        otpId: result.otpId,
-        expiresAt: result.expiresAt,
-      };
-
-      // Only include OTP in development mode
-      if (process.env.NODE_ENV === 'development' && result.otpCode) {
-        response.otpCode = result.otpCode;
-      }
-
-      res.json(response);
-    } catch (error: any) {
-      console.error('Error generating OTP:', error);
-      res.status(500).json({
-        success: false,
-        error: error.message || 'Failed to generate OTP',
+    } else if (allApproved) {
+      await prisma.document.update({
+        where: { id },
+        data: {
+          status: 'approved',
+          approvedAt: new Date(),
+        },
       });
     }
+
+    const updated = await prisma.document.findUnique({
+      where: { id },
+      include: {
+        approvers: {
+          include: {
+            approver: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    res.json(updated);
+  } catch (error: any) {
+    console.error('Approve document error:', error);
+    res.status(500).json({ error: 'Failed to process approval' });
   }
+};
 
-  /**
-   * POST /api/documents/cheques/:id/verify-otp
-   * Verify OTP and complete handover
-   */
-  static async verifyOtp(req: Request, res: Response) {
-    try {
-      const { id } = req.params;
-      const {
-        otp,
-        recipientName,
-        idType,
-        idNumber,
-        recipientPhotoPath,
-        signaturePath,
-      } = req.body;
+// Add comment to document
+export const addDocumentComment = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { content } = req.body;
 
-      // Validation
-      if (!otp || !recipientName || !idType || !idNumber || !recipientPhotoPath || !signaturePath) {
-        return res.status(400).json({
-          success: false,
-          error: 'Missing required fields',
-        });
-      }
-
-      const user = (req as any).user;
-      if (!user) {
-        return res.status(401).json({ success: false, error: 'Unauthorized' });
-      }
-
-      const ipAddress = req.ip || req.socket.remoteAddress;
-      const userAgent = req.get('user-agent');
-
-      // Verify OTP
-      const otpResult = await OtpService.verifyOtp({
-        chequeId: id,
-        otp,
-        userId: user.id,
-        ipAddress,
-        userAgent,
-      });
-
-      if (!otpResult.success) {
-        return res.status(400).json(otpResult);
-      }
-
-      // Complete handover
-      const result = await ChequeService.completeHandover({
-        chequeId: id,
-        recipientName,
-        idType,
-        idNumber,
-        recipientPhotoPath,
-        signaturePath,
-        handedBy: user.id,
-      });
-
-      res.json({
-        success: true,
-        message: 'Cheque handed over successfully',
-        data: result,
-      });
-    } catch (error: any) {
-      console.error('Error verifying OTP:', error);
-      res.status(500).json({
-        success: false,
-        error: error.message || 'Failed to verify OTP',
-      });
+    if (!content || !content.trim()) {
+      res.status(400).json({ error: 'Comment content is required' });
+      return;
     }
-  }
 
-  /**
-   * POST /api/documents/cheques/:id/handover-override
-   * Request manual handover override
-   */
-  static async handoverOverride(req: Request, res: Response) {
-    try {
-      const { id } = req.params;
-      const { reason } = req.body;
+    const document = await prisma.document.findUnique({
+      where: { id },
+    });
 
-      if (!reason) {
-        return res.status(400).json({
-          success: false,
-          error: 'Reason is required for override request',
-        });
-      }
-
-      const user = (req as any).user;
-      if (!user) {
-        return res.status(401).json({ success: false, error: 'Unauthorized' });
-      }
-
-      const override = await HandoverOverrideService.createOverrideRequest({
-        chequeId: id,
-        requestedBy: user.id,
-        reason,
-      });
-
-      res.status(201).json({
-        success: true,
-        message: 'Override request created successfully',
-        data: override,
-      });
-    } catch (error: any) {
-      console.error('Error creating override:', error);
-      res.status(500).json({
-        success: false,
-        error: error.message || 'Failed to create override request',
-      });
+    if (!document) {
+      res.status(404).json({ error: 'Document not found' });
+      return;
     }
+
+    const comment = await prisma.documentComment.create({
+      data: {
+        documentId: id,
+        userId: req.user!.userId,
+        content: content.trim(),
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+      },
+    });
+
+    res.status(201).json(comment);
+  } catch (error: any) {
+    console.error('Add document comment error:', error);
+    res.status(500).json({ error: 'Failed to add comment' });
   }
-
-  /**
-   * POST /api/documents/handover-override/:overrideId/approve
-   * Approve handover override (HOD only)
-   */
-  static async approveOverride(req: Request, res: Response) {
-    try {
-      const { overrideId } = req.params;
-      const user = (req as any).user;
-
-      if (!user) {
-        return res.status(401).json({ success: false, error: 'Unauthorized' });
-      }
-
-      const ipAddress = req.ip || req.socket.remoteAddress;
-      const userAgent = req.get('user-agent');
-
-      const override = await HandoverOverrideService.approveOverride({
-        overrideId,
-        approvedBy: user.id,
-        ipAddress,
-        userAgent,
-      });
-
-      res.json({
-        success: true,
-        message: 'Override approved successfully',
-        data: override,
-      });
-    } catch (error: any) {
-      console.error('Error approving override:', error);
-      res.status(500).json({
-        success: false,
-        error: error.message || 'Failed to approve override',
-      });
-    }
-  }
-
-  /**
-   * POST /api/documents/handover-override/:overrideId/reject
-   * Reject handover override (HOD only)
-   */
-  static async rejectOverride(req: Request, res: Response) {
-    try {
-      const { overrideId } = req.params;
-      const { rejectedReason } = req.body;
-      const user = (req as any).user;
-
-      if (!user) {
-        return res.status(401).json({ success: false, error: 'Unauthorized' });
-      }
-
-      if (!rejectedReason) {
-        return res.status(400).json({
-          success: false,
-          error: 'Rejection reason is required',
-        });
-      }
-
-      const override = await HandoverOverrideService.rejectOverride({
-        overrideId,
-        rejectedBy: user.id,
-        rejectedReason,
-      });
-
-      res.json({
-        success: true,
-        message: 'Override rejected',
-        data: override,
-      });
-    } catch (error: any) {
-      console.error('Error rejecting override:', error);
-      res.status(500).json({
-        success: false,
-        error: error.message || 'Failed to reject override',
-      });
-    }
-  }
-
-  /**
-   * GET /api/documents/cheques
-   * List cheques with filters
-   */
-  static async listCheques(req: Request, res: Response) {
-    try {
-      const {
-        status,
-        dueDateFrom,
-        dueDateTo,
-        search,
-        limit,
-        offset,
-      } = req.query;
-
-      const user = (req as any).user;
-      if (!user) {
-        return res.status(401).json({ success: false, error: 'Unauthorized' });
-      }
-
-      const result = await ChequeService.listCheques({
-        status: status as string,
-        dueDateFrom: dueDateFrom ? new Date(dueDateFrom as string) : undefined,
-        dueDateTo: dueDateTo ? new Date(dueDateTo as string) : undefined,
-        search: search as string,
-        role: user.role,
-        userId: user.id,
-        limit: limit ? parseInt(limit as string) : undefined,
-        offset: offset ? parseInt(offset as string) : undefined,
-      });
-
-      res.json({
-        success: true,
-        data: result,
-      });
-    } catch (error: any) {
-      console.error('Error listing cheques:', error);
-      res.status(500).json({
-        success: false,
-        error: error.message || 'Failed to list cheques',
-      });
-    }
-  }
-
-  /**
-   * GET /api/documents/cheques/:id
-   * Get cheque details
-   */
-  static async getCheque(req: Request, res: Response) {
-    try {
-      const { id } = req.params;
-
-      const cheque = await ChequeService.getChequeById(id);
-
-      res.json({
-        success: true,
-        data: cheque,
-      });
-    } catch (error: any) {
-      console.error('Error getting cheque:', error);
-      res.status(500).json({
-        success: false,
-        error: error.message || 'Failed to get cheque',
-      });
-    }
-  }
-
-  /**
-   * GET /api/documents/cheques/:id/audit
-   * Get audit trail for cheque
-   */
-  static async getAuditTrail(req: Request, res: Response) {
-    try {
-      const { id } = req.params;
-
-      const auditLogs = await ChequeService.getAuditTrail(id);
-
-      res.json({
-        success: true,
-        data: auditLogs,
-      });
-    } catch (error: any) {
-      console.error('Error getting audit trail:', error);
-      res.status(500).json({
-        success: false,
-        error: error.message || 'Failed to get audit trail',
-      });
-    }
-  }
-
-  /**
-   * POST /api/documents/cheques/:id/cancel
-   * Cancel a cheque
-   */
-  static async cancelCheque(req: Request, res: Response) {
-    try {
-      const { id } = req.params;
-      const { reason } = req.body;
-      const user = (req as any).user;
-
-      if (!user) {
-        return res.status(401).json({ success: false, error: 'Unauthorized' });
-      }
-
-      if (!reason) {
-        return res.status(400).json({
-          success: false,
-          error: 'Cancellation reason is required',
-        });
-      }
-
-      const cheque = await ChequeService.cancelCheque(id, user.id, reason);
-
-      res.json({
-        success: true,
-        message: 'Cheque cancelled successfully',
-        data: cheque,
-      });
-    } catch (error: any) {
-      console.error('Error cancelling cheque:', error);
-      res.status(500).json({
-        success: false,
-        error: error.message || 'Failed to cancel cheque',
-      });
-    }
-  }
-
-  /**
-   * GET /api/documents/handover-override/pending
-   * Get pending override requests (for HOD)
-   */
-  static async getPendingOverrides(req: Request, res: Response) {
-    try {
-      const { limit, offset } = req.query;
-
-      const result = await HandoverOverrideService.getPendingOverrides({
-        limit: limit ? parseInt(limit as string) : undefined,
-        offset: offset ? parseInt(offset as string) : undefined,
-      });
-
-      res.json({
-        success: true,
-        data: result,
-      });
-    } catch (error: any) {
-      console.error('Error getting pending overrides:', error);
-      res.status(500).json({
-        success: false,
-        error: error.message || 'Failed to get pending overrides',
-      });
-    }
-  }
-
-  /**
-   * GET /api/documents/cheques/:id/overrides
-   * Get override history for a cheque
-   */
-  static async getChequeOverrides(req: Request, res: Response) {
-    try {
-      const { id } = req.params;
-
-      const overrides = await HandoverOverrideService.getOverridesByCheque(id);
-
-      res.json({
-        success: true,
-        data: overrides,
-      });
-    } catch (error: any) {
-      console.error('Error getting cheque overrides:', error);
-      res.status(500).json({
-        success: false,
-        error: error.message || 'Failed to get override history',
-      });
-    }
-  }
-}
-
+};

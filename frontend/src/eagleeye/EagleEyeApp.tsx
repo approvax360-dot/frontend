@@ -16,6 +16,9 @@ import TestLogin from '../pages/TestLogin';
 import ReceptionDashboard from '../pages/Reception/ReceptionDashboard';
 import ChequeCreate from '../pages/Cheques/ChequeCreate';
 import MyTasksPage from '../pages/MyTasksPage';
+import DocumentsPage from '../pages/DocumentsPage';
+import CreateMOMPage from '../pages/CreateMOMPage';
+import DocumentDetailPage from '../pages/DocumentDetailPage';
 
 const PrivateRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated } = useAuth();
@@ -99,6 +102,12 @@ const EagleEyeApp = () => {
               </RoleRoute>
             }
           />
+          <Route path="/documents" element={<DocumentsPage />} />
+          <Route path="/documents/folder/:folderId" element={<DocumentsPage />} />
+          <Route path="/documents/:id" element={<DocumentDetailPage />} />
+          <Route path="/documents/:id/edit" element={<CreateMOMPage />} />
+          <Route path="/documents/create-mom" element={<CreateMOMPage />} />
+          <Route path="/documents/folder/:folderId/create-mom" element={<CreateMOMPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/workspace" replace />} />
       </Routes>

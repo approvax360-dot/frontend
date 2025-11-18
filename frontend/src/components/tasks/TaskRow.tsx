@@ -242,21 +242,33 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
     }
   };
 
+  // Defensive check: ensure columns is an array
+  if (!Array.isArray(columns)) {
+    console.warn('[TaskRow] columns is not an array:', columns);
+    return null;
+  }
+
   return (
     <div
       onClick={handleClick}
       className="flex items-center border-b border-slate-200 bg-white px-4 py-3 transition-colors hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700/50"
-      style={{ minWidth: '1400px' }}
+      style={{ minWidth: '1400px', width: 'max-content' }}
     >
-      {columns.map((column) => (
-        <div
-          key={column.key}
-          style={{ width: column.width, minWidth: column.width, maxWidth: column.width }}
-          className="px-3 overflow-hidden flex-shrink-0"
-        >
-          {renderCell(column.key)}
-        </div>
-      ))}
+      {columns.map((column) => {
+        if (!column || !column.key) {
+          console.warn('[TaskRow] Invalid column:', column);
+          return null;
+        }
+        return (
+          <div
+            key={column.key}
+            style={{ width: column.width, minWidth: column.width, maxWidth: column.width }}
+            className="px-3 overflow-hidden flex-shrink-0"
+          >
+            {renderCell(column.key)}
+          </div>
+        );
+      })}
     </div>
   );
 };

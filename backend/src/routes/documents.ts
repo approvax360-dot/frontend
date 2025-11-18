@@ -1,157 +1,51 @@
-import express from 'express';
-import { DocumentController } from '../controllers/documentController';
-import { authenticateToken, requireRole } from '../middleware/auth';
+import { Router } from 'express';
+import { authenticate } from '../middleware/auth';
+import {
+  getFoldersByProject,
+  getFolderById,
+  createFolder,
+  updateFolder,
+  deleteFolder,
+} from '../controllers/documentFolderController';
+import {
+  getDocumentsByProjectAndType,
+  getDocumentsByFolder,
+  getDocumentById,
+  createDocument,
+  updateDocument,
+  submitDocument,
+  approveDocument,
+  addDocumentComment,
+} from '../controllers/documentController';
+import {
+  getDocumentTypes,
+  getDocumentTypeById,
+} from '../controllers/documentTypeController';
 
-const router = express.Router();
+const router = Router();
 
 // All routes require authentication
-router.use(authenticateToken);
+router.use(authenticate);
 
-// ============================================
-// Cheque Management Routes
-// ============================================
+// Document Type routes
+router.get('/types', getDocumentTypes);
+router.get('/types/:id', getDocumentTypeById);
 
-/**
- * POST /api/documents/cheques
- * Create a new cheque
- * Roles: director, accounts
- */
-router.post(
-  '/cheques',
-  requireRole(['director', 'accounts', 'admin']),
-  DocumentController.createCheque
-);
+// Folder routes
+router.get('/folders/project/:projectId', getFoldersByProject);
+router.get('/folders/:id', getFolderById);
+router.post('/folders', createFolder);
+router.put('/folders/:id', updateFolder);
+router.delete('/folders/:id', deleteFolder);
 
-/**
- * GET /api/documents/cheques
- * List cheques with filters
- * Roles: all authenticated users
- */
-router.get('/cheques', DocumentController.listCheques);
-
-/**
- * GET /api/documents/cheques/:id
- * Get cheque details
- * Roles: all authenticated users
- */
-router.get('/cheques/:id', DocumentController.getCheque);
-
-/**
- * POST /api/documents/cheques/:id/mark-ready
- * Mark cheque as ready for dispatch
- * Roles: accounts
- */
-router.post(
-  '/cheques/:id/mark-ready',
-  requireRole(['accounts', 'admin']),
-  DocumentController.markReady
-);
-
-/**
- * POST /api/documents/cheques/:id/forward-to-reception
- * Forward cheque to reception
- * Roles: accounts
- */
-router.post(
-  '/cheques/:id/forward-to-reception',
-  requireRole(['accounts', 'admin']),
-  DocumentController.forwardToReception
-);
-
-/**
- * POST /api/documents/cheques/:id/generate-otp
- * Generate OTP for handover
- * Roles: reception
- */
-router.post(
-  '/cheques/:id/generate-otp',
-  requireRole(['reception', 'admin']),
-  DocumentController.generateOtp
-);
-
-/**
- * POST /api/documents/cheques/:id/verify-otp
- * Verify OTP and complete handover
- * Roles: reception
- */
-router.post(
-  '/cheques/:id/verify-otp',
-  requireRole(['reception', 'admin']),
-  DocumentController.verifyOtp
-);
-
-/**
- * POST /api/documents/cheques/:id/handover-override
- * Request manual handover override
- * Roles: reception
- */
-router.post(
-  '/cheques/:id/handover-override',
-  requireRole(['reception', 'admin']),
-  DocumentController.handoverOverride
-);
-
-/**
- * POST /api/documents/cheques/:id/cancel
- * Cancel a cheque
- * Roles: director, accounts, admin
- */
-router.post(
-  '/cheques/:id/cancel',
-  requireRole(['director', 'accounts', 'admin']),
-  DocumentController.cancelCheque
-);
-
-/**
- * GET /api/documents/cheques/:id/audit
- * Get audit trail for cheque
- * Roles: all authenticated users
- */
-router.get('/cheques/:id/audit', DocumentController.getAuditTrail);
-
-/**
- * GET /api/documents/cheques/:id/overrides
- * Get override history for a cheque
- * Roles: all authenticated users
- */
-router.get('/cheques/:id/overrides', DocumentController.getChequeOverrides);
-
-// ============================================
-// Handover Override Routes
-// ============================================
-
-/**
- * GET /api/documents/handover-override/pending
- * Get pending override requests
- * Roles: hod, admin
- */
-router.get(
-  '/handover-override/pending',
-  requireRole(['hod', 'admin']),
-  DocumentController.getPendingOverrides
-);
-
-/**
- * POST /api/documents/handover-override/:overrideId/approve
- * Approve override request
- * Roles: hod, admin
- */
-router.post(
-  '/handover-override/:overrideId/approve',
-  requireRole(['hod', 'admin']),
-  DocumentController.approveOverride
-);
-
-/**
- * POST /api/documents/handover-override/:overrideId/reject
- * Reject override request
- * Roles: hod, admin
- */
-router.post(
-  '/handover-override/:overrideId/reject',
-  requireRole(['hod', 'admin']),
-  DocumentController.rejectOverride
-);
+// Document routes
+router.get('/project/:projectId/type/:documentTypeId', getDocumentsByProjectAndType);
+router.get('/folders/:folderId/documents', getDocumentsByFolder); // Legacy route
+router.get('/:id', getDocumentById);
+router.post('/', createDocument);
+router.put('/:id', updateDocument);
+router.post('/:id/submit', submitDocument);
+router.post('/:id/approve', approveDocument);
+router.post('/:id/comments', addDocumentComment);
 
 export default router;
-

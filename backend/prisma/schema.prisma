@@ -42,6 +42,17 @@ model User {
   personalTasks      PersonalTask[]
   taskActivities     TaskActivity[]
 
+  // Document Relations
+  createdDocuments   Document[]         @relation("DocumentCreator")
+  updatedDocuments    Document[]         @relation("DocumentUpdater")
+  documentTemplates   DocumentTemplate[] @relation("TemplateCreator")
+  createdFolders     DocumentFolder[]   @relation("FolderCreator")
+  actionItems         AgendaItem[]       @relation("ActionItemAssignee")
+  decisionsMade       AgendaItem[]       @relation("DecisionMaker")
+  documentParticipants DocumentParticipant[]
+  documentApprovers   DocumentApprover[]
+  documentComments    DocumentComment[]
+
   @@map("users")
 }
 
@@ -53,6 +64,8 @@ model Department {
   children  Department[] @relation("DepartmentHierarchy")
   users     User[]
   tasks     Task[]
+  documentFolders DocumentFolder[]
+  documents Document[]  // Documents tagged with this department
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
 
@@ -89,6 +102,13 @@ model Task {
   parentTaskId         String?           // Reference to parent recurring task
   parentTask           Task?             @relation("RecurringTasks", fields: [parentTaskId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   childTasks           Task[]            @relation("RecurringTasks")
+  
+  // Document Integration
+  sourceDocumentId     String?
+  sourceDocument       Document?         @relation("MOMActionItem", fields: [sourceDocumentId], references: [id])
+  sourceAgendaItemId   String?
+  sourceAgendaItem     AgendaItem?      @relation("MOMActionItem")
+  
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
 
@@ -375,4 +395,245 @@ model PersonalTask {
   updatedAt DateTime @updatedAt
 
   @@map("personal_tasks")
+}
+
+// ============================================
+// Document Management Models
+// ============================================
+
+model DocumentType {
+  id          String     @id @default(uuid()) @map("_id")
+  name        String     @unique  // 'MOM', 'Contract', 'Proposal', 'Report', etc.
+  displayName String     // 'Minutes of Meeting', 'Contract Document', etc.
+  description String?
+  icon        String?    // Icon name or emoji
+  color       String?    // Theme color
+  isActive    Boolean    @default(true)
+  templateId  String?    @unique // Default template for this type
+  template    DocumentTemplate? @relation("TypeTemplate", fields: [templateId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  documents   Document[]
+  templates   DocumentTemplate[] @relation("TypeTemplates")
+
+  @@map("document_types")
+}
+
+model DocumentTemplate {
+  id            String        @id @default(uuid()) @map("_id")
+  documentTypeId String
+  documentType  DocumentType  @relation("TypeTemplates", fields: [documentTypeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  name          String        // 'Standard MOM', 'Executive MOM', etc.
+  description   String?
+  templateJson  String        // JSON structure defining the template
+  isDefault     Boolean       @default(false)
+  isActive      Boolean       @default(true)
+  createdById   String
+  createdBy     User          @relation("TemplateCreator", fields: [createdById], references: [id])
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  documents     Document[]    @relation("DocumentTemplate")
+  documentTypeDefault DocumentType? @relation("TypeTemplate")
+
+  @@map("document_templates")
+}
+
+model DocumentFolder {
+  id          String     @id @default(uuid()) @map("_id")
+  projectId  String     // Frontend project ID (string identifier)
+  departmentId String?
+  department Department? @relation(fields: [departmentId], references: [id])
+  name        String
+  description String?
+  color       String?
+  createdById String
+  createdBy   User       @relation("FolderCreator", fields: [createdById], references: [id])
+  isArchived  Boolean    @default(false)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  documents   Document[]  // Legacy: Optional folder association
+
+  @@unique([projectId, name])
+  @@index([projectId])
+  @@map("document_folders")
+}
+
+model Document {
+  id              String            @id @default(uuid()) @map("_id")
+  
+  // Project & Organization
+  projectId       String            // Direct link to project
+  documentTypeId  String            // MOM, Plans, Drawings, Revisions, etc.
+  documentType    DocumentType      @relation(fields: [documentTypeId], references: [id])
+  departmentId    String?           // Optional: Department tag for filtering
+  department      Department?       @relation(fields: [departmentId], references: [id])
+  
+  // Legacy folder support (optional for backward compatibility)
+  folderId        String?
+  folder          DocumentFolder?   @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  
+  // Template
+  templateId      String?
+  template        DocumentTemplate? @relation("DocumentTemplate", fields: [templateId], references: [id])
+  
+  // Basic Info
+  title           String
+  sequenceNumber  Int               // Auto-increment per (project + documentType)
+  version         Int               @default(1)
+  
+  // MOM Specific Fields
+  meetingDate     DateTime?
+  meetingTime     String?           // "14:00" format
+  meetingLocation String?
+  meetingDuration String?           // "2 hours"
+  
+  // Content Sections
+  summary         String?           // Executive summary
+  notes           String?           // General notes/observations
+  conclusion      String?           // Meeting conclusion
+  
+  // Status & Workflow
+  status          String            @default("draft") // 'draft' | 'submitted' | 'approved' | 'rejected'
+  submittedAt     DateTime?
+  approvedAt      DateTime?
+  rejectedAt      DateTime?
+  rejectionReason String?
+  
+  // Metadata
+  createdById     String
+  createdBy       User              @relation("DocumentCreator", fields: [createdById], references: [id])
+  updatedById     String?
+  updatedBy       User?             @relation("DocumentUpdater", fields: [updatedById], references: [id])
+  
+  // Relations
+  agendaItems     AgendaItem[]
+  participants   DocumentParticipant[]
+  approvers       DocumentApprover[]
+  attachments    DocumentAttachment[]
+  versions        DocumentVersion[]
+  comments        DocumentComment[]
+  sourceTasks     Task[]            @relation("MOMActionItem")
+  
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@unique([projectId, documentTypeId, sequenceNumber])
+  @@index([projectId, documentTypeId])
+  @@index([projectId, departmentId])
+  @@index([status])
+  @@map("documents")
+}
+
+model AgendaItem {
+  id                String    @id @default(uuid()) @map("_id")
+  documentId        String
+  document          Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  
+  itemNumber        Int
+  title             String
+  description       String?
+  category          String    @default("discussion") // 'discussion' | 'decision' | 'action_item' | 'information'
+  
+  // Action Item Fields
+  actionRequired    Boolean   @default(false)
+  assignedToId      String?
+  assignedTo        User?     @relation("ActionItemAssignee", fields: [assignedToId], references: [id])
+  dueDate           DateTime?
+  status            String    @default("open") // 'open' | 'in_progress' | 'completed' | 'cancelled'
+  priority          String?   // 'low' | 'medium' | 'high' | 'urgent'
+  
+  // Task Integration
+  autoCreateTask    Boolean   @default(true)
+  taskId            String?    @unique
+  task              Task?     @relation("MOMActionItem", fields: [taskId], references: [id])
+  
+  // Decision Fields
+  decision          String?
+  decisionMakerId   String?
+  decisionMaker     User?     @relation("DecisionMaker", fields: [decisionMakerId], references: [id])
+  decisionDate      DateTime?
+  
+  // Follow-up
+  followUpRequired  Boolean   @default(false)
+  followUpDate      DateTime?
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([documentId, itemNumber])
+  @@index([assignedToId, status])
+  @@map("agenda_items")
+}
+
+model DocumentParticipant {
+  id          String   @id @default(uuid()) @map("_id")
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  role       String   // 'attendee' | 'guest' | 'cc'
+  name       String?  // For external participants
+  email      String?  // For external participants
+  createdAt  DateTime @default(now())
+
+  @@index([documentId])
+  @@map("document_participants")
+}
+
+model DocumentApprover {
+  id             String    @id @default(uuid()) @map("_id")
+  documentId     String
+  document       Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  levelOrder     Int       // 1, 2, 3... (order in approval queue)
+  approverUserId String
+  approver       User      @relation(fields: [approverUserId], references: [id])
+  status         String    @default("pending") // 'pending' | 'approved' | 'rejected'
+  actionAt       DateTime?
+  comments       String?
+
+  @@index([documentId])
+  @@map("document_approvers")
+}
+
+model DocumentAttachment {
+  id        String   @id @default(uuid()) @map("_id")
+  documentId String
+  document  Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  filename  String
+  filepath  String
+  fileSize  Int?
+  mimeType  String?
+  createdAt DateTime @default(now())
+
+  @@index([documentId])
+  @@map("document_attachments")
+}
+
+model DocumentVersion {
+  id          String   @id @default(uuid()) @map("_id")
+  documentId  String
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  version     Int
+  contentJson String   // JSON snapshot of document content
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([documentId, version])
+  @@map("document_versions")
+}
+
+model DocumentComment {
+  id        String   @id @default(uuid()) @map("_id")
+  documentId String
+  document  Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  content   String
+  createdAt DateTime @default(now())
+
+  @@index([documentId])
+  @@map("document_comments")
 }
