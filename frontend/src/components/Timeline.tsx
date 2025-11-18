@@ -326,7 +326,6 @@ const Timeline = ({ items }: TimelineProps) => {
               </li>
             ))}
           </ul>
-        </>
       )}
     </div>
   );
