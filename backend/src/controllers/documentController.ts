@@ -185,13 +185,7 @@ export const getDocumentById = async (req: AuthRequest, res: Response): Promise<
                 email: true,
               },
             },
-            task: {
-              select: {
-                id: true,
-                title: true,
-                status: true,
-              },
-            },
+            // Note: task relation removed - use taskId field to fetch task separately if needed
           },
           orderBy: {
             itemNumber: 'asc',
@@ -527,13 +521,7 @@ export const updateDocument = async (req: AuthRequest, res: Response): Promise<v
                 email: true,
               },
             },
-            task: {
-              select: {
-                id: true,
-                title: true,
-                status: true,
-              },
-            },
+            // Note: task relation removed - use taskId field to fetch task separately if needed
           },
         },
         participants: true,
