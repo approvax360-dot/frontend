@@ -83,7 +83,7 @@ const SectionCard = ({
   children: React.ReactNode;
 }) => (
   <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-    <header className="flex items-center justify-between border-b border-slate-100 px-4 py-3 sm:px-6 sm:py-4 dark:border-slate-700">
+    <header className="flex items-center justify-between border-b border-slate-100 px-3 py-2 sm:px-6 sm:py-4 dark:border-slate-700">
       <div>
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
         {subtitle && (
@@ -92,7 +92,7 @@ const SectionCard = ({
       </div>
       {right ? <div className="ml-4 flex items-center gap-2">{right}</div> : null}
     </header>
-    <div className="px-4 py-4 sm:px-6 sm:py-6">{children}</div>
+    <div className="px-3 py-3 sm:px-6 sm:py-6">{children}</div>
   </section>
 );
 
@@ -545,7 +545,7 @@ const TaskDetailNew = () => {
   return (
     <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 py-2 sm:px-6 sm:py-3">
           <div>
             <button
               onClick={() => navigate(-1)}
@@ -589,9 +589,9 @@ const TaskDetailNew = () => {
         </div>
       )}
 
-      <main className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-12 gap-6 overflow-y-auto px-4 py-6 sm:px-6 ${isMobile ? 'pb-24' : ''}`}>
+      <main className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-12 gap-3 sm:gap-6 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6 ${isMobile ? 'pb-24' : ''}`}>
         {( !isMobile || mobileTab === 'comments') && (
-        <div className="col-span-12 md:col-span-8 flex min-w-0 flex-col gap-6 pb-24 lg:pb-0">
+        <div className="col-span-12 md:col-span-8 flex min-w-0 flex-col gap-3 sm:gap-6 pb-24 lg:pb-0">
           <SectionCard
             title="Overview"
             right={
@@ -699,7 +699,7 @@ const TaskDetailNew = () => {
               </div>
             }
           >
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2">
               <div>
                 <p className="text-xs uppercase tracking-wide text-slate-400">Owner</p>
                 <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
@@ -738,7 +738,7 @@ const TaskDetailNew = () => {
               </div>
             </div>
             {task.description && (
-              <div className="mt-6">
+              <div className="mt-4 sm:mt-6">
                 <p className="text-xs uppercase tracking-wide text-slate-400">Description</p>
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-600 dark:text-slate-300">
                   {task.description}
@@ -746,7 +746,7 @@ const TaskDetailNew = () => {
               </div>
             )}
             {task.requiresResubmission && task.rejectionReason && (
-              <div className="mt-6 rounded-lg border border-rose-200 bg-rose-50 p-4 dark:border-rose-800 dark:bg-rose-900/20">
+              <div className="mt-4 sm:mt-6 rounded-lg border border-rose-200 bg-rose-50 p-3 sm:p-4 dark:border-rose-800 dark:bg-rose-900/20">
                 <div className="flex items-start gap-3">
                   <svg
                     className="h-5 w-5 flex-shrink-0 text-rose-600 dark:text-rose-400"
@@ -793,7 +793,7 @@ const TaskDetailNew = () => {
           {/* Priority & Recurrence remains under overview */}
 
           <SectionCard title="Priority & Recurrence">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2">
               <div>
                 <p className="text-xs uppercase tracking-wide text-slate-400">Priority</p>
                 <p className="mt-1 text-sm font-medium capitalize text-slate-700 dark:text-slate-200">
@@ -808,15 +808,15 @@ const TaskDetailNew = () => {
               </div>
             </div>
             {task.priorityNotes && (
-              <div className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+              <div className="mt-3 sm:mt-4 rounded-lg bg-amber-50 p-2 sm:p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
                 {task.priorityNotes}
               </div>
             )}
           </SectionCard>
 
           <SectionCard title="Attachments" subtitle="Share invoices, briefs, or other context.">
-            <div className="space-y-4">
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-white px-4 py-10 text-center text-sm text-slate-500 transition hover:border-indigo-400 hover:text-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-indigo-400/70">
+            <div className="space-y-3 sm:space-y-4">
+              <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-white px-3 py-6 sm:px-4 sm:py-10 text-center text-sm text-slate-500 transition hover:border-indigo-400 hover:text-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-indigo-400/70">
                 <span className="font-medium text-indigo-600 dark:text-indigo-300">
                   {uploadBusy ? 'Uploading…' : 'Drag & drop or click to upload'}
                 </span>
@@ -879,7 +879,7 @@ const TaskDetailNew = () => {
 
         <aside className="col-span-12 md:col-span-4">
           <div className="relative">
-            <div className={`${isMobile ? '' : 'sticky top-20'} z-10 space-y-4`}>
+            <div className={`${isMobile ? '' : 'sticky top-20'} z-10 space-y-3 sm:space-y-4`}>
               {(!isMobile || mobileTab === 'comments') && (
                 <section>
                   <CommentsPanel

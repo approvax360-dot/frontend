@@ -28,12 +28,12 @@ export default function CommentsPanel({
     []
   );
   return (
-    <section className="rounded-2xl border border-slate-700 bg-slate-800/60 p-4 sm:p-6 backdrop-blur-sm shadow-lg dark:shadow-cyan-900/20 transition-all duration-200">
-      <header className="flex items-center justify-between gap-3">
+    <section className="rounded-2xl border border-slate-700 bg-slate-800/60 p-3 sm:p-6 backdrop-blur-sm shadow-lg dark:shadow-cyan-900/20 transition-all duration-200">
+      <header className="flex items-center justify-between gap-2 sm:gap-3">
         <h3 className="text-sm font-semibold text-slate-200 leading-none">Comments</h3>
         <div className="ml-auto flex items-center gap-2">{headerExtras}</div>
       </header>
-      <div className="mt-3 sm:mt-4 space-y-4">
+      <div className="mt-2 sm:mt-4 space-y-3 sm:space-y-4">
         <div className="rounded-lg border border-slate-600 bg-slate-900 p-3">
           <textarea
             aria-label="Add a comment"

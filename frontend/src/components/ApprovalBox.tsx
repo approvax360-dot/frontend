@@ -42,7 +42,7 @@ export default function ApprovalBox({
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-      <header className="border-b border-slate-100 px-4 py-3 dark:border-slate-700">
+      <header className="border-b border-slate-100 px-3 py-2 sm:px-4 sm:py-3 dark:border-slate-700">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <svg
@@ -83,12 +83,12 @@ export default function ApprovalBox({
         </div>
       </header>
 
-      <div className="px-4 py-4">
+      <div className="px-3 py-3 sm:px-4 sm:py-4">
         <ApprovalPreview approvers={approvers} approvalType={approvalType} />
 
         {/* Action Buttons for Current User if they can approve */}
         {canApprove && isPending && pendingApprovers.length > 0 && (
-          <div className="mt-4 flex gap-2 border-t border-slate-200 pt-4 dark:border-slate-700">
+          <div className="mt-3 sm:mt-4 flex gap-2 border-t border-slate-200 pt-3 sm:pt-4 dark:border-slate-700">
             <button
               onClick={onApprove}
               className="flex-1 rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2"
