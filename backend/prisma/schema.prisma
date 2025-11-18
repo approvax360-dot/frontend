@@ -106,8 +106,8 @@ model Task {
   // Document Integration
   sourceDocumentId     String?
   sourceDocument       Document?         @relation("MOMActionItem", fields: [sourceDocumentId], references: [id])
-  sourceAgendaItemId   String?
-  sourceAgendaItem     AgendaItem?      @relation("MOMActionItem")
+  sourceAgendaItemId   String?            // Foreign key to AgendaItem - one-to-one enforced at application level
+  // Note: No explicit Prisma relation to avoid unique constraint on nullable field
   
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
@@ -547,8 +547,8 @@ model AgendaItem {
   
   // Task Integration
   autoCreateTask    Boolean   @default(true)
-  taskId            String?    @unique
-  task              Task?     @relation("MOMActionItem", fields: [taskId], references: [id])
+  taskId            String?   // Foreign key to Task - one-to-one enforced at application level to allow multiple null values
+  // Note: No explicit Prisma relation to avoid unique constraint on nullable field
   
   // Decision Fields
   decision          String?

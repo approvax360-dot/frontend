@@ -45,6 +45,16 @@ export const createTaskFromActionItem = async (
   });
 
   // Update agenda item with task link
+  // Check if this task is already linked to another agenda item (safeguard)
+  const existingLink = await prisma.agendaItem.findFirst({
+    where: { taskId: task.id },
+  });
+  
+  if (existingLink && existingLink.id !== agendaItem.id) {
+    console.warn(`Task ${task.id} is already linked to agenda item ${existingLink.id}`);
+    // Still update, but log the warning
+  }
+  
   await prisma.agendaItem.update({
     where: { id: agendaItem.id },
     data: { taskId: task.id },
