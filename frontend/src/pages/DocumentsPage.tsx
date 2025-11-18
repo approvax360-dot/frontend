@@ -54,13 +54,29 @@ const DocumentsPage = () => {
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [loadingTypes, setLoadingTypes] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [errorTypes, setErrorTypes] = useState<string | null>(null);
   const [showDocumentTypeDropdown, setShowDocumentTypeDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  // Get valid project ID (exclude 'all' which is not a real project)
+  const validProjectId = selectedProjectId && selectedProjectId !== 'all' ? selectedProjectId : null;
 
   useEffect(() => {
     fetchDocumentTypes();
     fetchDepartments();
   }, []);
+
+  // Auto-select a valid project if current selection is invalid
+  useEffect(() => {
+    if (!validProjectId && projects.length > 0) {
+      // Find first valid project (not 'all')
+      const validProject = projects.find(p => p.id !== 'all');
+      if (validProject) {
+        selectProject(validProject.id);
+      }
+    }
+  }, [projects, validProjectId, selectProject]);
 
   // Handle URL params for project and type selection
   useEffect(() => {
@@ -77,12 +93,12 @@ const DocumentsPage = () => {
   }, [searchParams, selectedProjectId, selectedType, selectProject]);
 
   useEffect(() => {
-    if (selectedProjectId && selectedType) {
+    if (validProjectId && selectedType) {
       fetchDocuments();
     } else {
       setDocuments([]);
     }
-  }, [selectedProjectId, selectedType, selectedDepartment, statusFilter]);
+  }, [validProjectId, selectedType, selectedDepartment, statusFilter]);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -118,6 +134,7 @@ const DocumentsPage = () => {
   const fetchDocumentTypes = async () => {
     try {
       setLoadingTypes(true);
+      setErrorTypes(null);
       const response = await api.get('/documents/types');
       const types = Array.isArray(response.data) ? response.data : [];
       setDocumentTypes(types);
@@ -131,14 +148,13 @@ const DocumentsPage = () => {
       }
       
       if (types.length === 0) {
+        setErrorTypes('No document types found. Please run seed script to create document types.');
         console.warn('No document types found. Please run seed script to create document types.');
       }
     } catch (error: any) {
       console.error('Failed to fetch document types:', error);
-      // Show user-friendly error
-      if (error.response?.status === 404 || error.response?.status === 500) {
-        console.error('Document types endpoint may not be available or database not seeded');
-      }
+      const errorMessage = error.response?.data?.error || error.message || 'Failed to load document types';
+      setErrorTypes(errorMessage);
       setDocumentTypes([]);
     } finally {
       setLoadingTypes(false);
@@ -155,21 +171,29 @@ const DocumentsPage = () => {
   };
 
   const fetchDocuments = async () => {
-    if (!selectedProjectId || !selectedType) return;
+    if (!validProjectId || !selectedType) {
+      setDocuments([]);
+      return;
+    }
 
     try {
       setLoading(true);
+      setError(null);
       const params: any = {};
       if (selectedDepartment) {
         params.departmentId = selectedDepartment;
       }
       const response = await api.get(
-        `/documents/project/${selectedProjectId}/type/${selectedType}`,
+        `/documents/project/${validProjectId}/type/${selectedType}`,
         { params }
       );
-      setDocuments(response.data);
-    } catch (error) {
+      const docs = Array.isArray(response.data) ? response.data : [];
+      setDocuments(docs);
+    } catch (error: any) {
       console.error('Failed to fetch documents:', error);
+      const errorMessage = error.response?.data?.error || error.message || 'Failed to load documents';
+      setError(errorMessage);
+      setDocuments([]);
     } finally {
       setLoading(false);
     }
@@ -319,15 +343,51 @@ const DocumentsPage = () => {
         </div>
       </div>
 
-      {!selectedProjectId ? (
+      {!validProjectId ? (
         <div className="flex flex-col items-center justify-center py-12">
           <div className="mb-4 text-6xl">📄</div>
           <p className="text-lg font-medium text-slate-900 dark:text-slate-100">
             Select a project to view documents
           </p>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+            Choose a project from the sidebar to get started
+          </p>
+          {projects.filter(p => p.id !== 'all').length > 0 && (
+            <div className="mt-4">
+              <p className="mb-2 text-sm text-slate-600 dark:text-slate-400">Or select a project:</p>
+              <div className="flex flex-wrap gap-2">
+                {projects
+                  .filter(p => p.id !== 'all')
+                  .map((project) => (
+                    <button
+                      key={project.id}
+                      onClick={() => selectProject(project.id)}
+                      className="rounded-lg border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 dark:hover:bg-indigo-900/40"
+                    >
+                      {project.name}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <>
+          {/* Error Message for Document Types */}
+          {errorTypes && (
+            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-900/20">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-red-800 dark:text-red-300">{errorTypes}</p>
+                <button
+                  onClick={fetchDocumentTypes}
+                  className="rounded-md bg-red-600 px-3 py-1 text-xs font-medium text-white hover:bg-red-700"
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Document Type Tabs */}
           {documentTypes.length > 0 && (
             <div className="mb-4 border-b border-slate-200 dark:border-slate-700">
@@ -350,6 +410,16 @@ const DocumentsPage = () => {
                   </button>
                 ))}
               </nav>
+            </div>
+          )}
+
+          {/* Loading Document Types */}
+          {loadingTypes && documentTypes.length === 0 && (
+            <div className="mb-4 flex items-center justify-center py-8">
+              <div className="flex flex-col items-center gap-2">
+                <div className="h-6 w-6 animate-spin rounded-full border-2 border-indigo-400 border-t-transparent" />
+                <p className="text-sm text-slate-600 dark:text-slate-400">Loading document types...</p>
+              </div>
             </div>
           )}
 
@@ -385,10 +455,28 @@ const DocumentsPage = () => {
             </div>
           )}
 
+          {/* Error Message for Documents */}
+          {error && (
+            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-900/20">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-red-800 dark:text-red-300">{error}</p>
+                <button
+                  onClick={fetchDocuments}
+                  className="rounded-md bg-red-600 px-3 py-1 text-xs font-medium text-white hover:bg-red-700"
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Documents List */}
           {loading ? (
             <div className="flex items-center justify-center py-12">
-              <div className="text-slate-600 dark:text-slate-400">Loading documents...</div>
+              <div className="flex flex-col items-center gap-2">
+                <div className="h-6 w-6 animate-spin rounded-full border-2 border-indigo-400 border-t-transparent" />
+                <p className="text-sm text-slate-600 dark:text-slate-400">Loading documents...</p>
+              </div>
             </div>
           ) : !selectedType ? (
             <div className="flex flex-col items-center justify-center py-12">

@@ -11,6 +11,7 @@ const ApprovalBucket = () => {
   const [allApprovals, setAllApprovals] = useState<TaskApprover[]>([]);
   const [filteredApprovals, setFilteredApprovals] = useState<TaskApprover[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<FilterStatus>('pending');
 
   useEffect(() => {
@@ -23,10 +24,16 @@ const ApprovalBucket = () => {
 
   const fetchApprovals = async () => {
     try {
+      setLoading(true);
+      setError(null);
       const response = await api.get('/tasks/approval/bucket?all=true');
-      setAllApprovals(response.data);
-    } catch (error) {
+      // Ensure response.data is an array
+      const approvals = Array.isArray(response.data) ? response.data : [];
+      setAllApprovals(approvals);
+    } catch (error: any) {
       console.error('Failed to fetch approvals:', error);
+      setError(error.response?.data?.error || 'Failed to load approvals');
+      setAllApprovals([]);
     } finally {
       setLoading(false);
     }
@@ -96,6 +103,22 @@ const ApprovalBucket = () => {
         <div className="flex flex-col items-center gap-3">
           <div className="h-10 w-10 animate-spin rounded-full border-2 border-indigo-400 border-t-transparent" />
           <p className="text-sm text-slate-500 dark:text-slate-300">Loading approvals…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex h-full items-center justify-center bg-slate-50 dark:bg-slate-900">
+        <div className="flex flex-col items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-6 dark:border-red-800 dark:bg-red-900/20">
+          <p className="text-sm font-medium text-red-800 dark:text-red-300">{error}</p>
+          <button
+            onClick={fetchApprovals}
+            className="mt-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+          >
+            Retry
+          </button>
         </div>
       </div>
     );
