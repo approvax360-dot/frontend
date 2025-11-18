@@ -33,39 +33,6 @@ const DEFAULT_COLUMNS: ColumnConfig[] = [
 export const useColumnStore = create<ColumnStore>()(
   persist(
     (set, get) => {
-      // Merge default columns with persisted columns to ensure new columns are added
-      const initializeColumns = () => {
-        const state = get();
-        const existingKeys = new Set(state.columns.map(col => col.key));
-        const defaultKeys = new Set(DEFAULT_COLUMNS.map(col => col.key));
-        
-        // Add any new default columns that don't exist in persisted state
-        const newColumns = DEFAULT_COLUMNS.filter(col => !existingKeys.has(col.key));
-        
-        // Update existing columns with new defaults (for width, order, etc.) while preserving visibility
-        const updatedColumns = state.columns.map(existingCol => {
-          const defaultCol = DEFAULT_COLUMNS.find(dc => dc.key === existingCol.key);
-          if (defaultCol) {
-            return {
-              ...existingCol,
-              label: defaultCol.label, // Update label if changed
-              width: defaultCol.width, // Update width if changed
-              order: defaultCol.order, // Update order if changed
-              // Keep existing visibility preference
-            };
-          }
-          return existingCol;
-        });
-        
-        // Combine updated columns with new columns
-        const allColumns = [...updatedColumns, ...newColumns];
-        
-        // Sort by order
-        allColumns.sort((a, b) => a.order - b.order);
-        
-        return { columns: allColumns };
-      };
-      
       return {
         columns: DEFAULT_COLUMNS, // Initial state
 
@@ -98,36 +65,65 @@ export const useColumnStore = create<ColumnStore>()(
     },
     {
       name: 'nagrik-columns-store',
-      // Merge function to add new columns to existing persisted state
-      merge: (persistedState: any, currentState: any) => {
-        const persisted = persistedState as ColumnStore;
-        const existingKeys = new Set(persisted.columns?.map((col: ColumnConfig) => col.key) || []);
-        const defaultKeys = new Set(DEFAULT_COLUMNS.map(col => col.key));
-        
-        // Add new columns from defaults
-        const newColumns = DEFAULT_COLUMNS.filter(col => !existingKeys.has(col.key));
-        
-        // Update existing columns with new defaults while preserving user preferences
-        const updatedColumns = (persisted.columns || []).map((existingCol: ColumnConfig) => {
-          const defaultCol = DEFAULT_COLUMNS.find(dc => dc.key === existingCol.key);
-          if (defaultCol) {
-            return {
-              ...existingCol,
-              label: defaultCol.label,
-              width: defaultCol.width,
-              order: defaultCol.order,
-              // Keep existing visibility
-            };
-          }
-          return existingCol;
+      // Custom merge to:
+      // - Keep existing user preferences (visibility, widths)
+      // - Automatically add any new default columns
+      // - Preserve store actions from the current state
+      merge: (persistedState: any, currentState: ColumnStore): ColumnStore => {
+        // Zustand's persist typically stores { state: { ... }, version: number }
+        // but we also support older shape where columns might be at root.
+        const persisted =
+          (persistedState && persistedState.state) || persistedState || {};
+
+        const persistedColumns: ColumnConfig[] = Array.isArray(
+          (persisted as any).columns
+        )
+          ? (persisted as any).columns
+          : currentState.columns;
+
+        const existingKeys = new Set(
+          persistedColumns.map((col: ColumnConfig) => col.key)
+        );
+
+        // Add new columns from defaults that don't exist yet
+        const newColumns = DEFAULT_COLUMNS.filter(
+          (col) => !existingKeys.has(col.key)
+        );
+
+        // Update existing columns with any new default metadata (label, width, order)
+        // while preserving user visibility/width customizations when appropriate.
+        const updatedColumns = persistedColumns.map((existingCol) => {
+          const defaultCol = DEFAULT_COLUMNS.find(
+            (dc) => dc.key === existingCol.key
+          );
+          if (!defaultCol) return existingCol;
+
+          return {
+            ...existingCol,
+            label: defaultCol.label,
+            // Only override width/order if they are not set in user state
+            width:
+              typeof existingCol.width === 'number'
+                ? existingCol.width
+                : defaultCol.width,
+            order:
+              typeof existingCol.order === 'number'
+                ? existingCol.order
+                : defaultCol.order,
+          };
         });
-        
+
         // Combine and sort
-        const allColumns = [...updatedColumns, ...newColumns].sort((a, b) => a.order - b.order);
-        
+        const allColumns = [...updatedColumns, ...newColumns].sort(
+          (a, b) => a.order - b.order
+        );
+
+        // CRITICAL: Only merge the columns property, keep all functions from currentState
+        // This ensures setColumnVisibility, setColumnWidth, reorderColumns, resetColumns
+        // are always available as functions, not overwritten by persisted data
         return {
-          ...persisted,
-          columns: allColumns,
+          ...currentState, // This includes all the action functions
+          columns: allColumns, // Only override the columns array
         };
       },
     }
