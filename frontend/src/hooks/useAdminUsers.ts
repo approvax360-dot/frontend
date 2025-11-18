@@ -16,6 +16,7 @@ export interface AdminUserPayload {
   email: string;
   password?: string;
   role: string;
+  departmentId?: string;
   active: boolean;
 }
 
@@ -24,6 +25,7 @@ export const createEmptyUserPayload = (): AdminUserPayload => ({
   email: '',
   password: '',
   role: 'assignee',
+  departmentId: '',
   active: true,
 });
 

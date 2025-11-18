@@ -446,6 +446,22 @@ const TaskDetailNew = () => {
 
   const handleAttachmentUpload = async (files: FileList | null) => {
     if (!files || !id) return;
+    
+    // Validate file size (2MB limit)
+    const MAX_FILE_SIZE = 2 * 1024 * 1024; // 2MB in bytes
+    const invalidFiles: string[] = [];
+    
+    for (const file of Array.from(files)) {
+      if (file.size > MAX_FILE_SIZE) {
+        invalidFiles.push(file.name);
+      }
+    }
+    
+    if (invalidFiles.length > 0) {
+      alert(`File size limit exceeded (2MB max):\n${invalidFiles.join('\n')}`);
+      return;
+    }
+    
     try {
       setUploadBusy(true);
       for (const file of Array.from(files)) {
@@ -456,8 +472,9 @@ const TaskDetailNew = () => {
         });
       }
       await Promise.all([fetchAttachments(), fetchTimeline()]);
-    } catch (error) {
-      alert('Failed to upload attachment');
+    } catch (error: any) {
+      const errorMsg = error.response?.data?.error || 'Failed to upload attachment';
+      alert(errorMsg);
     } finally {
       setUploadBusy(false);
     }

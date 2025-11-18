@@ -1,11 +1,18 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import api from '../../services/api';
 
 interface FormData {
   name: string;
   email: string;
   password?: string;
   role: string;
+  departmentId?: string;
   active: boolean;
+}
+
+interface Department {
+  id: string;
+  name: string;
 }
 
 interface UserFormModalProps {
@@ -25,6 +32,26 @@ const UserFormModal: React.FC<UserFormModalProps> = ({
   onInputChange,
   isEditMode = false,
 }) => {
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [loadingDepts, setLoadingDepts] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      const fetchDepartments = async () => {
+        try {
+          setLoadingDepts(true);
+          const response = await api.get('/departments');
+          setDepartments(response.data || []);
+        } catch (error) {
+          console.error('Failed to fetch departments:', error);
+        } finally {
+          setLoadingDepts(false);
+        }
+      };
+      fetchDepartments();
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   return (
@@ -83,6 +110,23 @@ const UserFormModal: React.FC<UserFormModalProps> = ({
                 <option value="hod">HOD</option>
                 <option value="cfo">CFO</option>
                 <option value="admin">Admin</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-300">Department</label>
+              <select
+                name="departmentId"
+                value={formData.departmentId || ''}
+                onChange={onInputChange}
+                className="mt-1 block w-full bg-slate-700 border border-slate-600 rounded-md shadow-sm px-3 py-2 text-slate-100 focus:ring-cyan-500 focus:border-cyan-500"
+                disabled={loadingDepts}
+              >
+                <option value="">No Department</option>
+                {departments.map((dept) => (
+                  <option key={dept.id} value={dept.id}>
+                    {dept.name}
+                  </option>
+                ))}
               </select>
             </div>
             <div className="flex items-center">

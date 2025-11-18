@@ -47,16 +47,22 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
         approvalTemplateId: approvalType === 'predefined' ? approvalTemplateId : null,
         status: 'open',
         startDate: startDate ? (() => {
-          // Handle date-only strings (YYYY-MM-DD) by creating at local midnight
+          // Handle date-only strings (YYYY-MM-DD) by creating at UTC midnight to avoid timezone issues
           if (typeof startDate === 'string' && !startDate.includes('T')) {
-            return new Date(startDate + 'T00:00:00');
+            const [year, month, day] = startDate.split('-').map(Number);
+            if (year && month && day) {
+              return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+            }
           }
           return new Date(startDate);
         })() : null,
         dueDate: dueDate ? (() => {
-          // Handle date-only strings (YYYY-MM-DD) by creating at local midnight
+          // Handle date-only strings (YYYY-MM-DD) by creating at UTC midnight to avoid timezone issues
           if (typeof dueDate === 'string' && !dueDate.includes('T')) {
-            return new Date(dueDate + 'T00:00:00');
+            const [year, month, day] = dueDate.split('-').map(Number);
+            if (year && month && day) {
+              return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+            }
           }
           return new Date(dueDate);
         })() : null,
@@ -902,6 +908,8 @@ export const getWaitingOnTasks = async (req: AuthRequest, res: Response): Promis
     const userId = req.user!.userId;
 
     // Find all task nodes where current user forwarded tasks to others
+    // This includes tasks even if they were forwarded again by admin or others
+    // The key is: if user X forwarded to Y, X should see it in waiting-on regardless of current assignee
     const forwardedNodes = await prisma.taskNode.findMany({
       where: {
         fromUserId: userId,
@@ -920,6 +928,8 @@ export const getWaitingOnTasks = async (req: AuthRequest, res: Response): Promis
     });
 
     // Filter to only include tasks that are still active (not completed)
+    // IMPORTANT: Don't filter by current assignee - user should see tasks they forwarded
+    // even if admin forwarded it to someone else, because ultimately X needs to review
     const waitingOnItems = forwardedNodes
       .filter((node) => {
         const status = node.task.status;
@@ -1184,12 +1194,16 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
       let newDueDate: Date | null = null;
       if (dueDate) {
         if (typeof dueDate === 'string') {
-          // If it's a date string (YYYY-MM-DD), create date at local midnight
-          newDueDate = new Date(dueDate + 'T00:00:00');
+          // If it's a date string (YYYY-MM-DD), parse it and create at UTC midnight to avoid timezone issues
+          // This ensures the date stays the same regardless of server timezone
+          const [year, month, day] = dueDate.split('-').map(Number);
+          if (year && month && day) {
+            newDueDate = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+          }
         } else {
           newDueDate = new Date(dueDate);
         }
-        if (isNaN(newDueDate.getTime())) {
+        if (newDueDate && isNaN(newDueDate.getTime())) {
           newDueDate = null;
         }
       }
@@ -1215,12 +1229,16 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
       let newStartDate: Date | null = null;
       if (startDate) {
         if (typeof startDate === 'string') {
-          // If it's a date string (YYYY-MM-DD), create date at local midnight
-          newStartDate = new Date(startDate + 'T00:00:00');
+          // If it's a date string (YYYY-MM-DD), parse it and create at UTC midnight to avoid timezone issues
+          // This ensures the date stays the same regardless of server timezone
+          const [year, month, day] = startDate.split('-').map(Number);
+          if (year && month && day) {
+            newStartDate = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+          }
         } else {
           newStartDate = new Date(startDate);
         }
-        if (isNaN(newStartDate.getTime())) {
+        if (newStartDate && isNaN(newStartDate.getTime())) {
           newStartDate = null;
         }
       }
@@ -1443,11 +1461,21 @@ export const updateTaskStatus = async (req: AuthRequest, res: Response): Promise
 
 export const getApprovalBucket = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const pendingApprovals = await prisma.taskApprover.findMany({
-      where: {
-        approverUserId: req.user!.userId,
-        status: 'pending',
-      },
+    const { all } = req.query;
+    const userId = req.user!.userId;
+
+    // If 'all' query param is true, return all approvers (pending, approved, rejected)
+    // Otherwise, return only pending (default behavior for backward compatibility)
+    const whereClause: any = {
+      approverUserId: userId,
+    };
+
+    if (all !== 'true') {
+      whereClause.status = 'pending';
+    }
+
+    const approvals = await prisma.taskApprover.findMany({
+      where: whereClause,
       include: {
         task: {
           include: {
@@ -1462,11 +1490,12 @@ export const getApprovalBucket = async (req: AuthRequest, res: Response): Promis
             },
           },
         },
+        approver: { select: { id: true, name: true, email: true } },
       },
       orderBy: { task: { createdAt: 'desc' } },
     });
 
-    res.json(pendingApprovals);
+    res.json(approvals);
   } catch (error: any) {
     console.error('Get approval bucket error:', error);
     res.status(500).json({ error: 'Failed to fetch approval bucket' });

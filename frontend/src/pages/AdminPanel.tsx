@@ -48,6 +48,7 @@ const AdminPanel = () => {
       email: user.email,
       password: '',
       role: user.role,
+      departmentId: user.departmentId || '',
       active: user.active,
     });
     setModalMode('edit');
