@@ -699,7 +699,7 @@ const TaskDetailNew = () => {
               </div>
             }
           >
-            <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4">
               <div>
                 <p className="text-xs uppercase tracking-wide text-slate-400">Owner</p>
                 <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
