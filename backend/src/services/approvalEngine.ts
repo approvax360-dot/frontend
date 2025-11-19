@@ -45,6 +45,10 @@ export const matchTemplate = async (
 /**
  * Build backward queue from forward path (for 360 approval)
  * Deduplicates users, reverses order, excludes current completer
+ * 
+ * Forward path: Creator → User1 → User2 → Assignee
+ * Backward path (for approval): Assignee → User2 → User1 → Creator
+ * After excluding completer: [User2, User1, Creator]
  */
 export const buildBackwardQueue = async (
   taskId: string,
@@ -65,34 +69,58 @@ export const buildBackwardQueue = async (
     },
   });
 
-  // Extract unique user IDs from forward path (excluding completer)
-  const userIds = new Set<string>();
-  for (const node of nodes) {
-    if (node.fromUserId !== excludeUserId) {
-      userIds.add(node.fromUserId);
-    }
-    if (node.toUserId !== excludeUserId) {
-      userIds.add(node.toUserId);
-    }
-  }
-
-  // IMPORTANT: Always include the creator at the end of the approval chain
-  // This ensures tasks return to the creator for final approval
-  if (task && task.creatorId !== excludeUserId) {
-    userIds.add(task.creatorId);
-  }
-
-  // Reverse the order (last forward becomes first approver, creator becomes last)
-  const uniqueUsers = Array.from(userIds);
-  // Ensure creator is always last in the queue
-  const creatorIndex = uniqueUsers.indexOf(task?.creatorId || '');
-  if (creatorIndex !== -1 && creatorIndex !== uniqueUsers.length - 1) {
-    // Move creator to end
-    uniqueUsers.splice(creatorIndex, 1);
-    uniqueUsers.push(task!.creatorId);
-  }
+  // Build forward path array preserving order (for deduplication while maintaining sequence)
+  const forwardPath: string[] = [];
+  const seen = new Set<string>();
   
-  return uniqueUsers.reverse();
+  // Add creator first if task exists (creator is the starting point)
+  if (task && task.creatorId && !seen.has(task.creatorId)) {
+    forwardPath.push(task.creatorId);
+    seen.add(task.creatorId);
+  }
+
+  // Extract user IDs from forward path nodes in order
+  for (const node of nodes) {
+    // Add fromUser if not seen and not excluded
+    if (node.fromUserId !== excludeUserId && !seen.has(node.fromUserId)) {
+      forwardPath.push(node.fromUserId);
+      seen.add(node.fromUserId);
+    }
+    // Add toUser if not seen and not excluded
+    if (node.toUserId !== excludeUserId && !seen.has(node.toUserId)) {
+      forwardPath.push(node.toUserId);
+      seen.add(node.toUserId);
+    }
+  }
+
+  // If no nodes exist but we have a creator, ensure creator is included
+  if (nodes.length === 0 && task && task.creatorId && task.creatorId !== excludeUserId) {
+    if (!seen.has(task.creatorId)) {
+      forwardPath.push(task.creatorId);
+    }
+  }
+
+  // Reverse to get backward path (last forward becomes first approver)
+  // Forward: [Creator, User1, User2, Assignee]
+  // Backward: [Assignee, User2, User1, Creator]
+  const backwardPath = forwardPath.reverse();
+
+  // IMPORTANT: Ensure creator is always LAST in approval chain
+  // If creator is not at the end, move it there
+  if (task && task.creatorId && task.creatorId !== excludeUserId) {
+    const creatorIndex = backwardPath.indexOf(task.creatorId);
+    if (creatorIndex !== -1 && creatorIndex !== backwardPath.length - 1) {
+      // Remove creator from current position
+      backwardPath.splice(creatorIndex, 1);
+      // Add creator at the end (last approver)
+      backwardPath.push(task.creatorId);
+    } else if (creatorIndex === -1) {
+      // Creator not found, add it at the end
+      backwardPath.push(task.creatorId);
+    }
+  }
+
+  return backwardPath;
 };
 
 /**
