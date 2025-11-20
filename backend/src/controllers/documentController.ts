@@ -93,6 +93,13 @@ export const getDocumentsByFolder = async (req: AuthRequest, res: Response): Pro
             color: true,
           },
         },
+        project: {
+          select: {
+            id: true,
+            name: true,
+            color: true,
+          },
+        },
         department: {
           select: {
             id: true,
@@ -134,6 +141,13 @@ export const getDocumentById = async (req: AuthRequest, res: Response): Promise<
     const document = await prisma.document.findUnique({
       where: { id },
       include: {
+        project: {
+          select: {
+            id: true,
+            name: true,
+            color: true,
+          },
+        },
         folder: {
           include: {
             department: {

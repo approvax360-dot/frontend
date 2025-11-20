@@ -99,8 +99,7 @@ model Project {
   folders     TaskFolder[]
   tasks       Task[]
   permissions ProjectPermission[]
-  // Note: Documents and DocumentFolders use String projectId for backward compatibility
-  // They can be migrated to use this relation later if needed
+  documents   Document[]         // Documents associated with this project
 
   @@index([createdById])
   @@map("projects")
@@ -532,6 +531,7 @@ model Document {
   
   // Project & Organization
   projectId       String            // Direct link to project
+  project         Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
   documentTypeId  String            // MOM, Plans, Drawings, Revisions, etc.
   documentType    DocumentType      @relation(fields: [documentTypeId], references: [id])
   departmentId    String?           // Optional: Department tag for filtering
