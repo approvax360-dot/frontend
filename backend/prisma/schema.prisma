@@ -737,8 +737,8 @@ model ProjectPermission {
   userId      String
   user        User     @relation("PermissionUser", fields: [userId], references: [id], onDelete: Cascade)
   role        String   // 'viewer' | 'editor' | 'admin'
-  grantedBy   String   // User ID who granted this permission
-  grantedByUser User   @relation("PermissionGrantedBy", fields: [grantedBy], references: [id], onDelete: SetNull)
+  grantedBy   String?  // User ID who granted this permission
+  grantedByUser User?  @relation("PermissionGrantedBy", fields: [grantedBy], references: [id], onDelete: SetNull)
   grantedAt   DateTime @default(now())
 
   @@unique([projectId, userId])
@@ -754,8 +754,8 @@ model FolderPermission {
   userId      String
   user        User       @relation("FolderPermissionUser", fields: [userId], references: [id], onDelete: Cascade)
   role        String     // 'viewer' | 'editor' | 'admin'
-  grantedBy   String     // User ID who granted this permission
-  grantedByUser User     @relation("FolderPermissionGrantedBy", fields: [grantedBy], references: [id], onDelete: SetNull)
+  grantedBy   String?    // User ID who granted this permission
+  grantedByUser User?    @relation("FolderPermissionGrantedBy", fields: [grantedBy], references: [id], onDelete: SetNull)
   grantedAt   DateTime   @default(now())
 
   @@unique([folderId, userId])
