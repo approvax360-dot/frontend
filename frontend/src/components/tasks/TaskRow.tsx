@@ -20,6 +20,7 @@ interface Task {
   project?: {
     id: string;
     name: string;
+    color?: string;
   };
   latestComment?: {
     id: string;
@@ -201,9 +202,17 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
 
       case 'project':
         return task.project ? (
-          <span className="truncate text-sm text-slate-600 dark:text-slate-400">
-            {task.project.name}
-          </span>
+          <div className="flex items-center gap-2">
+            {task.project.color && (
+              <div
+                className="h-3 w-3 rounded-full flex-shrink-0"
+                style={{ backgroundColor: task.project.color }}
+              />
+            )}
+            <span className="truncate text-sm text-slate-600 dark:text-slate-400">
+              {task.project.name}
+            </span>
+          </div>
         ) : (
           <span className="text-slate-400">—</span>
         );
@@ -259,10 +268,12 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
           console.warn('[TaskRow] Invalid column:', column);
           return null;
         }
+        // Use listWidth if available, otherwise fall back to width
+        const columnWidth = column.listWidth ?? column.width;
         return (
           <div
             key={column.key}
-            style={{ width: column.width, minWidth: column.width, maxWidth: column.width }}
+            style={{ width: columnWidth, minWidth: columnWidth, maxWidth: columnWidth }}
             className="px-3 overflow-hidden flex-shrink-0"
           >
             {renderCell(column.key)}

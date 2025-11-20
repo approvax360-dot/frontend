@@ -11,16 +11,19 @@ datasource db {
 }
 
 model User {
-  id           String      @id @default(uuid()) @map("_id")
-  name         String
-  email        String      @unique
-  password     String // NOTE: In production, use bcrypt.hash() - currently plaintext for prototype
-  role         String // 'admin' | 'creator' | 'hod' | 'cfo' | 'assignee' | 'reception' | 'accounts' | 'director'
-  departmentId String?
-  department   Department? @relation(fields: [departmentId], references: [id])
-  active       Boolean     @default(true)
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  id             String      @id @default(uuid()) @map("_id")
+  name           String
+  email          String      @unique
+  password       String // NOTE: In production, use bcrypt.hash() - currently plaintext for prototype
+  role           String // 'admin' | 'creator' | 'hod' | 'cfo' | 'assignee' | 'reception' | 'accounts' | 'director'
+  departmentId   String?
+  department     Department? @relation(fields: [departmentId], references: [id])
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  isSuperAdmin   Boolean     @default(false)
+  active         Boolean     @default(true)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
 
   createdTasks   Task[]          @relation("TaskCreator")
   assignedTasks  Task[]          @relation("TaskAssignee")
@@ -70,38 +73,43 @@ model User {
 }
 
 model Department {
-  id        String       @id @default(uuid()) @map("_id")
-  name      String
-  parentId  String?
-  parent    Department?  @relation("DepartmentHierarchy", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  children  Department[] @relation("DepartmentHierarchy")
-  users     User[]
-  tasks     Task[]
+  id             String       @id @default(uuid()) @map("_id")
+  name           String
+  parentId       String?
+  parent         Department?  @relation("DepartmentHierarchy", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  children       Department[] @relation("DepartmentHierarchy")
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  users          User[]
+  tasks          Task[]
   documentFolders DocumentFolder[]
-  documents Document[]  // Documents tagged with this department
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  documents      Document[]  // Documents tagged with this department
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
   @@map("departments")
 }
 
 model Project {
-  id          String       @id @default(uuid()) @map("_id")
-  name        String
-  description String?
-  color       String       @default("#6366f1")
-  isArchived  Boolean      @default(false)
-  createdById String
-  createdBy   User         @relation("ProjectCreator", fields: [createdById], references: [id])
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id             String       @id @default(uuid()) @map("_id")
+  name           String
+  description    String?
+  color          String       @default("#6366f1")
+  isArchived     Boolean      @default(false)
+  createdById    String
+  createdBy      User         @relation("ProjectCreator", fields: [createdById], references: [id])
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
-  folders     TaskFolder[]
-  tasks       Task[]
-  permissions ProjectPermission[]
-  documents   Document[]         // Documents associated with this project
+  folders        TaskFolder[]
+  tasks          Task[]
+  permissions    ProjectPermission[]
+  documents      Document[]         // Documents associated with this project
 
   @@index([createdById])
+  @@index([organizationId])
   @@map("projects")
 }
 
@@ -762,4 +770,99 @@ model FolderPermission {
   @@index([folderId])
   @@index([userId])
   @@map("folder_permissions")
+}
+
+// ============================================
+// Organization & Subscription Models
+// ============================================
+
+model Organization {
+  id              String   @id @default(uuid()) @map("_id")
+  name            String
+  slug            String   @unique
+  domain          String?  @unique // Custom domain (optional)
+  logo            String?  // Logo URL
+  plan            String   @default("free") // Plan slug (references SubscriptionPlan)
+  planId          String?  // Reference to SubscriptionPlan
+  subscriptionPlan SubscriptionPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+  status          String   @default("active") // 'active' | 'suspended' | 'cancelled' | 'trial'
+  trialEndsAt     DateTime?
+  maxUsers        Int      @default(5)
+  maxProjects     Int      @default(10)
+  maxStorageGB    Int      @default(1)
+  features        String?  // JSON: enabled features
+  settings        String?  // JSON: organization settings
+  defaultApprovalType String? @default("360") // '360' | 'specific' | 'predefined' | 'none'
+  billingEmail    String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  users           User[]
+  subscriptions   Subscription[]
+  projects        Project[]
+  departments     Department[]
+  organizationFeatures OrganizationFeature[]
+  
+  @@index([status])
+  @@index([plan])
+  @@index([planId])
+  @@map("organizations")
+}
+
+model Subscription {
+  id                String   @id @default(uuid()) @map("_id")
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan              String   // 'free' | 'starter' | 'professional' | 'enterprise'
+  status            String   // 'active' | 'cancelled' | 'past_due' | 'trialing'
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  cancelAtPeriodEnd Boolean  @default(false)
+  cancelledAt       DateTime?
+  stripeCustomerId  String?  @unique
+  stripeSubscriptionId String? @unique
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  @@index([organizationId])
+  @@index([status])
+  @@map("subscriptions")
+}
+
+model OrganizationFeature {
+  id             String   @id @default(uuid()) @map("_id")
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  featureKey     String   // 'tasks', 'documents', 'my_tasks', 'approval_bucket', 'waiting_on', 'resubmission'
+  enabled        Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+  @@unique([organizationId, featureKey])
+  @@index([organizationId])
+  @@map("organization_features")
+}
+
+model SubscriptionPlan {
+  id           String   @id @default(uuid()) @map("_id")
+  name         String   @unique
+  slug         String   @unique
+  price        Float    @default(0) // Price in INR
+  currency     String   @default("INR")
+  maxUsers     Int      @default(5) // -1 for unlimited
+  maxProjects  Int      @default(10) // -1 for unlimited
+  maxStorageGB  Int      @default(1)
+  features     String[] // Array of feature keys
+  description  String?
+  defaultApprovalType String? @default("360") // Default approval type for organizations on this plan
+  isActive     Boolean  @default(true)
+  isDefault    Boolean  @default(false) // Only one plan can be default
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  organizations Organization[]
+
+  @@index([isActive])
+  @@map("subscription_plans")
 }

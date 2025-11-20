@@ -5,7 +5,9 @@ export interface ColumnConfig {
   key: string;
   label: string;
   visible: boolean;
-  width: number;
+  width: number;        // Default width (used by list view, fallback for table view)
+  tableWidth?: number;  // Separate width for table view (optional)
+  listWidth?: number;   // Separate width for list view (optional, falls back to width)
   order: number;
 }
 
@@ -13,6 +15,8 @@ interface ColumnStore {
   columns: ColumnConfig[];
   setColumnVisibility: (key: string, visible: boolean) => void;
   setColumnWidth: (key: string, width: number) => void;
+  setTableColumnWidth: (key: string, width: number) => void;
+  setListColumnWidth: (key: string, width: number) => void;
   reorderColumns: (fromIndex: number, toIndex: number) => void;
   resetColumns: () => void;
 }
@@ -25,7 +29,7 @@ const DEFAULT_COLUMNS: ColumnConfig[] = [
   { key: 'startDate', label: 'Start Date', visible: true, width: 120, order: 4 },
   { key: 'dueDate', label: 'End Date', visible: true, width: 120, order: 5 },
   { key: 'latestComment', label: 'Latest Comment', visible: true, width: 250, order: 6 },
-  { key: 'project', label: 'Project', visible: false, width: 140, order: 7 },
+  { key: 'project', label: 'Project', visible: true, width: 140, order: 7 },
   { key: 'updatedAt', label: 'Updated', visible: true, width: 160, order: 8 },
   { key: 'actions', label: 'Actions', visible: true, width: 140, order: 9 },
 ];
@@ -47,6 +51,20 @@ export const useColumnStore = create<ColumnStore>()(
           set((state) => ({
             columns: state.columns.map((col) =>
               col.key === key ? { ...col, width } : col
+            ),
+          })),
+        
+        setTableColumnWidth: (key, width) =>
+          set((state) => ({
+            columns: state.columns.map((col) =>
+              col.key === key ? { ...col, tableWidth: width } : col
+            ),
+          })),
+        
+        setListColumnWidth: (key, width) =>
+          set((state) => ({
+            columns: state.columns.map((col) =>
+              col.key === key ? { ...col, listWidth: width } : col
             ),
           })),
 

@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import prisma from '../database';
 
 // Simple token generation - just base64 encode user ID
-const generateSimpleToken = (userId: string): string => {
+export const generateSimpleToken = (userId: string): string => {
   return Buffer.from(userId).toString('base64');
 };
 
@@ -16,7 +16,7 @@ const verifySimpleToken = (token: string): string | null => {
 
 export const signup = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { name, email, password, role, departmentId } = req.body;
+    const { name, email, password, role, departmentId, organizationId } = req.body;
 
     if (!name || !email || !password) {
       res.status(400).json({ error: 'Name, email, and password are required' });
@@ -33,7 +33,43 @@ export const signup = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // Save password as plaintext (simple authentication)
+    // Organization ID is now REQUIRED - no default assignment
+    if (!organizationId) {
+      res.status(400).json({ 
+        error: 'Organization ID is required',
+        message: 'Please sign up through organization signup or provide an organization ID'
+      });
+      return;
+    }
+
+    // Verify organization exists and is active
+    const organization = await prisma.organization.findUnique({
+      where: { id: organizationId },
+    });
+
+    if (!organization) {
+      res.status(400).json({ error: 'Invalid organization' });
+      return;
+    }
+
+    if (organization.status !== 'active') {
+      res.status(403).json({ error: 'Organization is not active' });
+      return;
+    }
+
+    // Check user limit
+    const { checkUserLimit } = await import('../services/userLimitService');
+    const limitCheck = await checkUserLimit(organizationId);
+    
+    if (!limitCheck.canAdd) {
+      res.status(403).json({ 
+        error: 'User limit reached',
+        message: limitCheck.message 
+      });
+      return;
+    }
+
+    // Create user with organizationId
     const user = await prisma.user.create({
       data: {
         name,
@@ -41,6 +77,7 @@ export const signup = async (req: Request, res: Response): Promise<void> => {
         password: password, // Store as plaintext
         role: role || 'assignee',
         departmentId,
+        organizationId: organizationId, // ← Required organization
         active: true,
       },
       select: {
@@ -49,6 +86,7 @@ export const signup = async (req: Request, res: Response): Promise<void> => {
         email: true,
         role: true,
         departmentId: true,
+        organizationId: true, // ← Include in response
         active: true,
       },
     });
@@ -85,12 +123,22 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // Case-insensitive email lookup
+    // Case-insensitive email lookup with organization
     const user = await prisma.user.findFirst({
       where: {
         email: {
           equals: email,
           mode: 'insensitive', // Case-insensitive for MongoDB
+        },
+      },
+      include: {
+        organization: {
+          select: {
+            id: true,
+            name: true,
+            status: true,
+            plan: true,
+          },
         },
       },
     });
@@ -105,6 +153,25 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       console.log(`Login attempt failed: User ${email} is inactive`);
       res.status(401).json({ error: 'Invalid credentials' });
       return;
+    }
+
+    // Check organization status
+    if (user.organizationId && user.organization) {
+      if (user.organization.status === 'suspended') {
+        res.status(403).json({ 
+          error: 'Organization account is suspended',
+          reason: 'Please contact support to reactivate your account'
+        });
+        return;
+      }
+
+      if (user.organization.status === 'cancelled') {
+        res.status(403).json({ 
+          error: 'Organization account has been cancelled',
+          reason: 'Please contact support to restore your account'
+        });
+        return;
+      }
     }
 
     // Simple password comparison (direct comparison)
@@ -125,7 +192,15 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         email: user.email,
         role: user.role,
         departmentId: user.departmentId,
+        organizationId: user.organizationId || undefined,
+        isSuperAdmin: user.isSuperAdmin || false,
         active: user.active,
+        organization: user.organization ? {
+          id: user.organization.id,
+          name: user.organization.name,
+          status: user.organization.status,
+          plan: user.organization.plan,
+        } : undefined,
       },
       token,
     });
@@ -147,6 +222,8 @@ export const verifyToken = async (req: any, res: Response): Promise<void> => {
         email: true,
         role: true,
         departmentId: true,
+        organizationId: true,
+        isSuperAdmin: true,
         active: true,
       },
     });
@@ -158,7 +235,11 @@ export const verifyToken = async (req: any, res: Response): Promise<void> => {
 
     res.json({
       valid: true,
-      user,
+      user: {
+        ...user,
+        organizationId: user.organizationId || undefined,
+        isSuperAdmin: user.isSuperAdmin || false,
+      },
     });
   } catch (error: any) {
     console.error('Token verification error:', error);

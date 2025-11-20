@@ -4,6 +4,8 @@ export interface User {
   email: string;
   role: string;
   departmentId?: string;
+  organizationId?: string;
+  isSuperAdmin?: boolean;
   active: boolean;
 }
 
@@ -22,7 +24,7 @@ export interface Task {
   assigneeType?: string;
   departmentId?: string;
   amount?: number;
-  approvalType: '360' | 'specific' | 'predefined';
+  approvalType: '360' | 'specific' | 'predefined' | 'none';
   approvalTemplateId?: string;
   status: 'open' | 'in_progress' | 'pending_approval' | 'approved' | 'rejected' | 'completed';
   createdAt: string;

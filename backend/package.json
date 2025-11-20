@@ -11,6 +11,9 @@
     "prisma:migrate": "prisma migrate dev --name init",
     "prisma:seed": "ts-node src/scripts/seed.ts",
     "seed": "ts-node src/scripts/seed.ts",
+    "migrate:organizations": "ts-node src/scripts/migrateToOrganizations.ts",
+    "create-super-admin": "ts-node src/scripts/createSuperAdmin.ts",
+    "seed:plans": "ts-node src/scripts/seedSubscriptionPlans.ts",
     "test": "jest",
     "test:watch": "jest --watch",
     "lint": "eslint src/**/*.ts"

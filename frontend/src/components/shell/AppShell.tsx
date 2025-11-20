@@ -4,6 +4,7 @@ import { Outlet, useNavigate } from 'react-router-dom';
 import Sidebar from '../sidebar/Sidebar';
 import BrandLogo from '../BrandLogo';
 import ThemeToggle from '../ThemeToggle';
+import NotificationBell from '../notifications/NotificationBell';
 
 interface AppShellProps {
   header?: ReactNode;
@@ -53,6 +54,7 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
 
           {/* User Profile Section */}
           <div className="flex items-center gap-2">
+            <NotificationBell />
             <ThemeToggle />
             <div className="relative">
             <button
@@ -99,6 +101,23 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
                     </p>
                   </div>
                   <div className="p-2">
+                    {user?.isSuperAdmin && (
+                      <button
+                        onClick={() => {
+                          setShowUserMenu(false);
+                          navigate('/super-admin');
+                        }}
+                        className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-cyan-600 transition hover:bg-cyan-50 dark:text-cyan-400 dark:hover:bg-cyan-900/20"
+                      >
+                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                        </svg>
+                        Super Admin
+                      </button>
+                    )}
+                    {user?.isSuperAdmin && (
+                      <div className="border-t border-slate-200 dark:border-slate-700 my-1" />
+                    )}
                     {user?.role === 'admin' && (
                       <button
                         onClick={() => {

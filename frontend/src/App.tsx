@@ -2,6 +2,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
+import OrganizationSignup from './pages/OrganizationSignup';
 import Dashboard from './pages/Dashboard';
 import ApprovalBucket from './pages/ApprovalBucket';
 import WaitingOn from './pages/WaitingOn';
@@ -65,6 +66,7 @@ function App() {
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
+            <Route path="/signup/organization" element={<OrganizationSignup />} />
             <Route path="/admin/setup" element={<AdminSetup />} />
             <Route path="/test-login" element={<TestLogin />} />
             <Route

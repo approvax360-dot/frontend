@@ -403,6 +403,9 @@ const TasksTableView = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isMobile = useIsMobile();
+  
+  // Column resize sensitivity multiplier (higher = more sensitive)
+  const COLUMN_RESIZE_SENSITIVITY = 2.5;
 
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const [users, setUsers] = useState<UserOption[]>([]);
@@ -412,7 +415,7 @@ const TasksTableView = () => {
 
   const {
     columns: storedColumns,
-    setColumnWidth,
+    setTableColumnWidth,
     reorderColumns,
   } = useColumnStore();
 
@@ -478,7 +481,8 @@ const TasksTableView = () => {
 
   const columnSizingState = useMemo(() => {
     return storedColumns.reduce<ColumnSizingState>((acc, column) => {
-      acc[column.key] = column.width;
+      // Use tableWidth if available, otherwise fall back to width
+      acc[column.key] = column.tableWidth ?? column.width;
       return acc;
     }, {});
   }, [storedColumns]);
@@ -498,17 +502,47 @@ const TasksTableView = () => {
     setColumnOrder(visibleColumnOrder);
   }, [visibleColumnOrder]);
 
+  // Track if we're updating from store to prevent circular updates
+  const isUpdatingFromStoreRef = useRef(false);
+  const prevColumnSizingRef = useRef<ColumnSizingState>(columnSizingState);
+
+  // Update columnSizing from store, but only if values actually changed
   useEffect(() => {
-    setColumnSizing(columnSizingState);
+    // Check if values actually changed
+    const hasChanged = Object.keys(columnSizingState).some(
+      (key) => columnSizingState[key] !== prevColumnSizingRef.current[key]
+    ) || Object.keys(prevColumnSizingRef.current).some(
+      (key) => columnSizingState[key] !== prevColumnSizingRef.current[key]
+    );
+
+    if (hasChanged) {
+      isUpdatingFromStoreRef.current = true;
+      setColumnSizing(columnSizingState);
+      prevColumnSizingRef.current = { ...columnSizingState };
+    }
   }, [columnSizingState]);
 
+  // Sync column sizing to store when user resizes (but skip if update came from store)
   useEffect(() => {
+    // Skip if this update came from the store (to prevent circular updates)
+    if (isUpdatingFromStoreRef.current) {
+      isUpdatingFromStoreRef.current = false;
+      return;
+    }
+
+    // Sync to store only if values actually changed
     Object.entries(columnSizing).forEach(([key, size]) => {
       if (typeof size === 'number') {
-        setColumnWidth(key, Math.max(90, Math.round(size)));
+        const roundedSize = Math.max(90, Math.round(size));
+        const column = storedColumns.find((col) => col.key === key);
+        const currentTableWidth = column?.tableWidth;
+        // Only update if the value actually changed
+        if (currentTableWidth !== roundedSize) {
+          setTableColumnWidth(key, roundedSize);
+        }
       }
     });
-  }, [columnSizing, setColumnWidth]);
+  }, [columnSizing, setTableColumnWidth, storedColumns]);
 
   const filteredTasks = useMemo(() => {
     const {
@@ -808,6 +842,28 @@ const TasksTableView = () => {
           );
         },
       }),
+      columnHelper.accessor((row) => row.project?.name || '', {
+        id: 'project',
+        header: () => 'Project',
+        size: columnSizing.project ?? 140,
+        cell: (info) => {
+          const task = info.row.original;
+          if (!task.project) {
+            return <span className="text-sm text-slate-400">—</span>;
+          }
+          return (
+            <div className="flex items-center gap-2">
+              {task.project.color && (
+                <div
+                  className="h-3 w-3 rounded-full flex-shrink-0"
+                  style={{ backgroundColor: task.project.color }}
+                />
+              )}
+              <span className="text-sm text-slate-300 truncate">{task.project.name}</span>
+            </div>
+          );
+        },
+      }),
       columnHelper.accessor('updatedAt', {
         id: 'updatedAt',
         header: () => 'Updated',
@@ -906,6 +962,11 @@ const TasksTableView = () => {
     onColumnSizingChange: setColumnSizing,
     onColumnOrderChange: setColumnOrder,
     columnResizeMode: 'onChange',
+    enableColumnResizing: true,
+    defaultColumn: {
+      minSize: 90,
+      maxSize: 800,
+    },
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
   });
@@ -1064,7 +1125,7 @@ const TasksTableView = () => {
         style={{ contain: 'paint', overflowX: 'auto' }}
       >
         <div className="rounded-2xl border border-slate-700/80 bg-slate-800/40 shadow-xl shadow-cyan-900/20">
-          <table className="w-full min-w-[1400px] text-sm text-slate-200">
+          <table className="min-w-[1400px] text-sm text-slate-200" style={{ tableLayout: 'auto', width: 'max-content' }}>
             <thead className="sticky top-0 z-10 bg-slate-900/90 backdrop-blur-md">
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr key={headerGroup.id}>
@@ -1074,9 +1135,17 @@ const TasksTableView = () => {
                       <th
                         key={header.id}
                         colSpan={header.colSpan}
-                        style={{ width: `${header.getSize()}px` }}
+                        style={{ width: `${header.getSize()}px`, minWidth: `${header.getSize()}px` }}
                         draggable
-                        onDragStart={(event) => handleHeaderDragStart(columnId, event)}
+                        onDragStart={(event) => {
+                          // Don't allow drag if clicking on resize handle
+                          const target = event.target as HTMLElement;
+                          if (target.closest('.column-resize-handle')) {
+                            event.preventDefault();
+                            return;
+                          }
+                          handleHeaderDragStart(columnId, event);
+                        }}
                         onDragOver={(event) => event.preventDefault()}
                         onDrop={() => handleHeaderDrop(columnId)}
                         className={cn(
@@ -1109,11 +1178,49 @@ const TasksTableView = () => {
                           </div>
                         )}
                         <div
-                          onMouseDown={header.getResizeHandler()}
-                          onTouchStart={header.getResizeHandler()}
-                          className="absolute right-1 top-1/2 h-6 w-1.5 -translate-y-1/2 cursor-col-resize rounded bg-slate-700/40 opacity-0 transition group-hover:opacity-100"
+                          className="column-resize-handle absolute right-0 top-0 bottom-0 w-2 cursor-col-resize z-20"
+                          onMouseDown={(e) => {
+                            e.stopPropagation();
+                            e.preventDefault();
+                            
+                            // Custom resize handler with sensitivity multiplier
+                            const startX = e.clientX;
+                            const startWidth = header.getSize();
+                            const columnId = header.column.id;
+                            
+                            const handleMouseMove = (moveEvent: MouseEvent) => {
+                              const deltaX = (moveEvent.clientX - startX) * COLUMN_RESIZE_SENSITIVITY;
+                              const newWidth = Math.max(90, Math.round(startWidth + deltaX));
+                              
+                              // Update column sizing through table's setColumnSizing
+                              table.setColumnSizing((old) => ({
+                                ...old,
+                                [columnId]: newWidth,
+                              }));
+                            };
+                            
+                            const handleMouseUp = () => {
+                              document.removeEventListener('mousemove', handleMouseMove);
+                              document.removeEventListener('mouseup', handleMouseUp);
+                            };
+                            
+                            document.addEventListener('mousemove', handleMouseMove);
+                            document.addEventListener('mouseup', handleMouseUp);
+                          }}
+                          onTouchStart={(e) => {
+                            e.stopPropagation();
+                            e.preventDefault();
+                            header.getResizeHandler()(e);
+                          }}
+                          onDragStart={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                          }}
+                          draggable={false}
                           aria-hidden
-                        />
+                        >
+                          <div className="absolute right-0 top-1/2 h-10 w-0.5 -translate-y-1/2 bg-slate-500/60 group-hover:bg-cyan-400 group-hover:w-1 transition-all" />
+                        </div>
                       </th>
                     );
                   })}
@@ -1136,7 +1243,11 @@ const TasksTableView = () => {
                     className="group transition-all duration-200 odd:bg-slate-800/30 even:bg-slate-800/10 hover:bg-slate-700/40"
                   >
                     {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="px-4 py-3 align-middle">
+                      <td 
+                        key={cell.id} 
+                        className="px-4 py-3 align-middle"
+                        style={{ width: `${cell.column.getSize()}px`, minWidth: `${cell.column.getSize()}px` }}
+                      >
                         {cell.column.columnDef.cell?.(cell.getContext())}
                       </td>
                     ))}

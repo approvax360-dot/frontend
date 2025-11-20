@@ -507,13 +507,9 @@ async function main() {
   console.log('     - creator@example.com (Task Creator)');
   console.log('  👤 Approvers:');
   console.log('     - hod@example.com (Head of Department)');
-  console.log('     - cfo@example.com (Chief Financial Officer)');
-  console.log('     - director@example.com (Director)');
   console.log('  👤 Assignees:');
   console.log('     - assignee@example.com (Task Assignee)');
   console.log('     - john@example.com (John Doe)');
-  console.log('     - jane@example.com (Jane Smith)');
-  console.log('     - anm@example.com (ANM)');
   console.log('     - AniketK@example.com (Aniket - password: 121212)');
   console.log('\n📋 Seeded Templates:');
   if (vendorBillTemplate) {

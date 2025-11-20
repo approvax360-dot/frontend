@@ -191,7 +191,13 @@ const Signup = () => {
             </button>
           </div>
 
-          <div className="text-center">
+          <div className="text-center space-y-2">
+            <p className="text-sm text-gray-600">
+              Want to create a new organization?{' '}
+              <Link to="/signup/organization" className="font-medium text-indigo-600 hover:text-indigo-500">
+                Sign up as organization
+              </Link>
+            </p>
             <p className="text-sm text-gray-600">
               Already have an account?{' '}
               <Link to="/login" className="font-medium text-indigo-600 hover:text-indigo-500">

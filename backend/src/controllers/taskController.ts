@@ -10,6 +10,7 @@ import {
   calculateNextRecurrenceDate,
   parseRecurrenceRule,
 } from '../services/recurringTaskService';
+import { notifyTaskAssigned } from '../services/notificationService';
 import path from 'path';
 import fs from 'fs/promises';
 
@@ -31,6 +32,9 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
       recurrenceRule,
       projectId,      // Optional: Project ID
       folderId,       // Optional: Folder ID (must belong to projectId if both provided)
+      flagId,         // Optional: Flag ID
+      flag,           // Optional: Flag name (alternative to flagId)
+      priorityFlag,   // Optional: Priority flag name (frontend sends this)
     } = req.body;
 
     if (!title || !approvalType) {
@@ -38,8 +42,8 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
       return;
     }
 
-    if (!['360', 'specific', 'predefined'].includes(approvalType)) {
-      res.status(400).json({ error: 'Invalid approvalType. Must be 360, specific, or predefined' });
+    if (!['360', 'specific', 'predefined', 'none'].includes(approvalType)) {
+      res.status(400).json({ error: 'Invalid approvalType. Must be 360, specific, predefined, or none' });
       return;
     }
 
@@ -51,6 +55,24 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
       if (folder && folder.projectId !== projectId) {
         res.status(400).json({ error: 'Folder does not belong to the specified project' });
         return;
+      }
+    }
+
+    // Resolve flag ID from flag name or priorityFlag
+    let resolvedFlagId: string | null = null;
+    if (flagId) {
+      resolvedFlagId = flagId;
+    } else if (flag || priorityFlag) {
+      const flagName = flag || priorityFlag;
+      if (flagName && flagName !== 'NONE' && flagName !== 'none' && flagName !== '') {
+        const flagRecord = await prisma.flag.findUnique({
+          where: { name: flagName },
+        });
+        if (flagRecord) {
+          resolvedFlagId = flagRecord.id;
+        } else {
+          console.warn(`Flag not found: ${flagName}`);
+        }
       }
     }
 
@@ -169,6 +191,7 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
         })(),
         projectId: projectId || null,
         folderId: folderId || null,
+        flagId: resolvedFlagId,
       },
       include: {
         creator: { select: { id: true, name: true, email: true } },
@@ -191,6 +214,21 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
             status: 'pending',
           },
         });
+      }
+    }
+
+    // Create notification if task is assigned
+    if (task.assigneeId && task.assignee) {
+      try {
+        await notifyTaskAssigned(
+          task.assigneeId,
+          task.id,
+          task.title,
+          req.user!.userId
+        );
+      } catch (error) {
+        // Log error but don't fail task creation
+        console.error('Failed to create assignment notification:', error);
       }
     }
 
@@ -1435,6 +1473,21 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
           newValue: newAssigneeName,
           description: `Assignee changed from ${oldAssigneeName} to ${newAssigneeName}`,
         });
+
+        // Create notification if task is assigned to a new user
+        if (normalizedAssigneeId && normalizedAssigneeId !== normalizedOldAssigneeId) {
+          try {
+            await notifyTaskAssigned(
+              normalizedAssigneeId,
+              id,
+              oldTask.title,
+              req.user!.userId
+            );
+          } catch (error) {
+            // Log error but don't fail task update
+            console.error('Failed to create assignment notification:', error);
+          }
+        }
       }
     }
 
@@ -1599,15 +1652,25 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
     if (flagId !== undefined || flag !== undefined) {
       let resolvedFlagId: string | null = null;
       
+      // Handle explicit null/empty to clear flag
+      if (flag === null || flag === '' || flag === 'NONE') {
+        resolvedFlagId = null;
+      }
       // If flag name is provided, find the flag by name
-      if (flag !== undefined && flag !== null && flag !== 'NONE') {
+      else if (flag !== undefined && flag !== null && flag !== 'NONE') {
         const flagRecord = await prisma.flag.findUnique({
           where: { name: flag },
         });
         if (flagRecord) {
           resolvedFlagId = flagRecord.id;
+        } else {
+          console.warn(`Flag not found: ${flag}`);
+          // Don't update if flag name not found - keep existing flag
+          resolvedFlagId = oldTask.flagId;
         }
-      } else if (flagId !== undefined) {
+      } 
+      // If flagId is provided directly
+      else if (flagId !== undefined) {
         resolvedFlagId = flagId || null;
       }
       

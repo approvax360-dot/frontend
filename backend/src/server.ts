@@ -23,6 +23,10 @@ import taskFolderRoutes from './routes/taskFolders';
 import notificationRoutes from './routes/notifications';
 import projectPermissionRoutes from './routes/projectPermissions';
 import folderPermissionRoutes from './routes/folderPermissions';
+import organizationRoutes from './routes/organizations';
+import superAdminRoutes from './routes/superAdmin';
+import subscriptionPlanRoutes from './routes/subscriptionPlans';
+import subscriptionRoutes from './routes/subscriptions';
 import prisma from './database';
 import cron from 'node-cron';
 import { processRecurringTasks } from './services/recurringTaskService';
@@ -357,6 +361,10 @@ app.use('/api/projects', projectPermissionRoutes); // Project permissions routes
 app.use('/api/task-folders', taskFolderRoutes);
 app.use('/api/task-folders', folderPermissionRoutes); // Folder permissions routes
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/organizations', organizationRoutes);
+app.use('/api/super-admin', superAdminRoutes);
+app.use('/api/super-admin/subscription-plans', subscriptionPlanRoutes);
+app.use('/api/subscriptions', subscriptionRoutes);
 // Register personal tasks routes - FORCE REBUILD v2
 console.log('[Server] About to register personal tasks routes...');
 app.use('/api/personal-tasks', (req, res, next) => {

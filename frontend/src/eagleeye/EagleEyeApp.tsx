@@ -2,6 +2,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import type { ReactNode } from 'react';
 import Login from '../pages/Login';
 import Signup from '../pages/Signup';
+import OrganizationSignup from '../pages/OrganizationSignup';
 import { useAuth } from '../contexts/AuthContext';
 import AppShell from '../components/shell/AppShell';
 import EagleEyeHome from './EagleEyeHome';
@@ -19,6 +20,14 @@ import MyTasksPage from '../pages/MyTasksPage';
 import DocumentsPage from '../pages/DocumentsPage';
 import CreateMOMPage from '../pages/CreateMOMPage';
 import DocumentDetailPage from '../pages/DocumentDetailPage';
+import SuperAdminDashboard from '../pages/SuperAdmin/Dashboard';
+import Organizations from '../pages/SuperAdmin/Organizations';
+import OrganizationDetail from '../pages/SuperAdmin/OrganizationDetail';
+import Analytics from '../pages/SuperAdmin/Analytics';
+import SubscriptionManagement from '../pages/SuperAdmin/SubscriptionManagement';
+import SubscriptionPlans from '../pages/SuperAdmin/SubscriptionPlans';
+import ApprovalTemplates from '../pages/SuperAdmin/ApprovalTemplates';
+import AdminTemplates from '../pages/AdminTemplates';
 
 const PrivateRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated } = useAuth();
@@ -29,6 +38,13 @@ const AdminRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated, user } = useAuth();
   if (!isAuthenticated) return <Navigate to="/login" />;
   if (user?.role !== 'admin') return <Navigate to="/workspace" />;
+  return <>{children}</>;
+};
+
+const SuperAdminRoute = ({ children }: { children: ReactNode }) => {
+  const { isAuthenticated, user } = useAuth();
+  if (!isAuthenticated) return <Navigate to="/login" />;
+  if (!user?.isSuperAdmin) return <Navigate to="/workspace" />;
   return <>{children}</>;
 };
 
@@ -58,6 +74,7 @@ const EagleEyeApp = () => {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
+        <Route path="/signup/organization" element={<OrganizationSignup />} />
         <Route path="/test-login" element={<TestLogin />} />
         {/* Persistent AppShell wrapper for all EagleEye routes */}
         <Route
@@ -100,6 +117,22 @@ const EagleEyeApp = () => {
             }
           />
           <Route
+            path="/admin/templates"
+            element={
+              <AdminRoute>
+                <AdminTemplates />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/super-admin/approval-templates"
+            element={
+              <SuperAdminRoute>
+                <ApprovalTemplates />
+              </SuperAdminRoute>
+            }
+          />
+          <Route
             path="/my-tasks"
             element={<MyTasksPage />}
           />
@@ -109,6 +142,55 @@ const EagleEyeApp = () => {
           <Route path="/documents/:id/edit" element={<CreateMOMPage />} />
           <Route path="/documents/create-mom" element={<CreateMOMPage />} />
           <Route path="/documents/folder/:folderId/create-mom" element={<CreateMOMPage />} />
+          {/* Super Admin Routes */}
+          <Route
+            path="/super-admin"
+            element={
+              <SuperAdminRoute>
+                <SuperAdminDashboard />
+              </SuperAdminRoute>
+            }
+          />
+          <Route
+            path="/super-admin/organizations"
+            element={
+              <SuperAdminRoute>
+                <Organizations />
+              </SuperAdminRoute>
+            }
+          />
+          <Route
+            path="/super-admin/organizations/:id"
+            element={
+              <SuperAdminRoute>
+                <OrganizationDetail />
+              </SuperAdminRoute>
+            }
+          />
+          <Route
+            path="/super-admin/analytics"
+            element={
+              <SuperAdminRoute>
+                <Analytics />
+              </SuperAdminRoute>
+            }
+          />
+          <Route
+            path="/super-admin/organizations/:id/subscription"
+            element={
+              <SuperAdminRoute>
+                <SubscriptionManagement />
+              </SuperAdminRoute>
+            }
+          />
+          <Route
+            path="/super-admin/subscription-plans"
+            element={
+              <SuperAdminRoute>
+                <SubscriptionPlans />
+              </SuperAdminRoute>
+            }
+          />
         </Route>
         <Route path="*" element={<Navigate to="/workspace" replace />} />
       </Routes>

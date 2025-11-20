@@ -36,6 +36,7 @@ export interface TaskFormData {
   startDate: Date | null;
   dueDate: Date | null;
   approvalType: string;
+  approvalTemplateId: string;
   priorityFlag: string;
   priorityNotes: string;
   projectId: string;
@@ -86,6 +87,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
     const [departments, setDepartments] = useState<Department[]>([]);
     const [projects, setProjects] = useState<Array<{ id: string; name: string; color?: string; isArchived?: boolean }>>([]);
     const [folders, setFolders] = useState<Array<{ id: string; name: string; projectId: string; color?: string }>>([]);
+    const [approvalTemplates, setApprovalTemplates] = useState<Array<{ id: string; name: string; isActive: boolean; stages?: Array<{ levelOrder: number; approverType: string; approverValue: string }> }>>([]);
     const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
     const [manualApprovers, setManualApprovers] = useState<ManualApprover[]>([]);
     const [attachmentsError, setAttachmentsError] = useState<string | null>(null);
@@ -100,6 +102,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         startDate: null,
         dueDate: null,
         approvalType: '360',
+        approvalTemplateId: '',
         priorityFlag: 'NONE',
         priorityNotes: '',
         projectId: '',
@@ -125,14 +128,27 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
     useEffect(() => {
         const fetchData = async () => {
             try {
-                const [usersRes, deptsRes, projectsRes] = await Promise.all([
+                const [usersRes, deptsRes, projectsRes, templatesRes, orgRes] = await Promise.all([
                     api.get('/users'),
                     api.get('/departments'),
                     api.get('/projects'),
+                    api.get('/admin/templates').catch(() => ({ data: [] })), // Optional, may fail if not admin
+                    api.get('/organizations/current').catch(() => ({ data: null })), // Optional, may not exist
                 ]);
                 setUsers(usersRes.data);
                 setDepartments(deptsRes.data);
                 setProjects(projectsRes.data || []);
+                // Filter to only active templates
+                const activeTemplates = (templatesRes.data || []).filter((t: any) => t.isActive);
+                setApprovalTemplates(activeTemplates);
+                
+                // Set default approval type from organization if available
+                if (orgRes.data?.defaultApprovalType && !initialData?.approvalType) {
+                    setFormData(prev => ({
+                        ...prev,
+                        approvalType: orgRes.data.defaultApprovalType,
+                    }));
+                }
             } catch (error) {
                 console.error('Failed to load users/departments/projects', error);
                 alert('Failed to load data. Please refresh.');
@@ -340,6 +356,10 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                 approverUserId: approver.approverUserId,
                 levelOrder: Number(approver.levelOrder) || 1,
             }));
+        }
+
+        if (formData.approvalType === 'predefined' && formData.approvalTemplateId) {
+            payload.approvalTemplateId = formData.approvalTemplateId;
         }
 
         await onSubmit(payload, selectedFiles, initialComment);
@@ -737,6 +757,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                         onChange={(event) => {
                           handleInputChange(event);
                           setManualApprovers([]);
+                          setFormData(prev => ({ ...prev, approvalTemplateId: '' }));
                         }}
                         className="mt-0.5 h-4 w-4 flex-shrink-0 border-slate-300 text-violet-600 focus:ring-2 focus:ring-violet-500 focus:ring-offset-2"
                       />
@@ -766,7 +787,10 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                         name="approvalType"
                         value="specific"
                         checked={formData.approvalType === 'specific'}
-                        onChange={handleInputChange}
+                        onChange={(event) => {
+                          handleInputChange(event);
+                          setFormData(prev => ({ ...prev, approvalTemplateId: '' }));
+                        }}
                         className="mt-0.5 h-4 w-4 flex-shrink-0 border-slate-300 text-violet-600 focus:ring-2 focus:ring-violet-500 focus:ring-offset-2"
                       />
                       <div className="flex-1 min-w-0">
@@ -785,25 +809,151 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                     </label>
 
                     {/* Predefined Template Option */}
-                    <label className="flex cursor-not-allowed items-start gap-3 rounded-xl border-2 border-slate-200 bg-slate-50/50 p-3.5 opacity-50 dark:border-slate-700 dark:bg-slate-900/30">
+                    <label className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3.5 transition-all duration-150 ${
+                      formData.approvalType === 'predefined'
+                        ? 'border-violet-500 bg-violet-50/60 shadow-sm dark:border-violet-400 dark:bg-violet-900/20'
+                        : 'border-slate-200 bg-white hover:border-violet-300 dark:border-slate-700 dark:bg-slate-900/50 dark:hover:border-violet-600'
+                    }`}>
                       <input
                         type="radio"
                         name="approvalType"
                         value="predefined"
-                        disabled
-                        className="mt-0.5 h-4 w-4 flex-shrink-0 border-slate-300 text-slate-400"
+                        checked={formData.approvalType === 'predefined'}
+                        onChange={(event) => {
+                          handleInputChange(event);
+                          setManualApprovers([]);
+                        }}
+                        className="mt-0.5 h-4 w-4 flex-shrink-0 border-slate-300 text-violet-600 focus:ring-2 focus:ring-violet-500 focus:ring-offset-2"
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">
+                          <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                             Predefined Template
                           </span>
-                          <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:bg-slate-700 dark:text-slate-400">
-                            Soon
+                          <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300">
+                            Template
                           </span>
                         </div>
-                        <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-500">
+                        <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
                           Use admin-defined templates based on department, amount, or task type.
+                        </p>
+                      </div>
+                    </label>
+
+                    {/* Template Selection Dropdown - shown when predefined is selected */}
+                    {formData.approvalType === 'predefined' && (
+                      <div className="mt-3 rounded-xl border-2 border-indigo-200 bg-gradient-to-br from-indigo-50/60 to-violet-50/40 p-5 shadow-sm dark:border-indigo-800/50 dark:from-indigo-900/20 dark:to-violet-900/20">
+                        <div className="flex items-center gap-2 mb-3">
+                          <svg className="h-5 w-5 text-indigo-600 dark:text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                          </svg>
+                          <h4 className="text-sm font-bold text-indigo-900 dark:text-indigo-200">
+                            Select Approval Template
+                          </h4>
+                        </div>
+                        {approvalTemplates.length === 0 ? (
+                          <div className="rounded-lg border-2 border-dashed border-indigo-300 bg-white/50 px-4 py-6 text-center dark:border-indigo-700/50 dark:bg-slate-900/30">
+                            <svg className="mx-auto h-10 w-10 text-indigo-400 dark:text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                            </svg>
+                            <p className="mt-3 text-sm font-medium text-indigo-900 dark:text-indigo-200">
+                              No active templates available
+                            </p>
+                            <p className="mt-1 text-xs text-indigo-700/80 dark:text-indigo-300/80">
+                              Contact your administrator to create approval templates.
+                            </p>
+                          </div>
+                        ) : (
+                          <div>
+                            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
+                              Choose Template <span className="text-rose-500">*</span>
+                            </label>
+                            <select
+                              name="approvalTemplateId"
+                              value={formData.approvalTemplateId}
+                              onChange={handleInputChange}
+                              required={formData.approvalType === 'predefined'}
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-indigo-400"
+                            >
+                              <option value="">-- Select a template --</option>
+                              {approvalTemplates.map((template) => (
+                                <option key={template.id} value={template.id}>
+                                  {template.name}
+                                  {template.stages && template.stages.length > 0 && (
+                                    ` (${template.stages.length} stage${template.stages.length > 1 ? 's' : ''})`
+                                  )}
+                                </option>
+                              ))}
+                            </select>
+                            {formData.approvalTemplateId && (
+                              <div className="mt-3 rounded-lg bg-white/60 p-3 dark:bg-slate-800/60">
+                                {(() => {
+                                  const selectedTemplate = approvalTemplates.find(t => t.id === formData.approvalTemplateId);
+                                  if (!selectedTemplate || !selectedTemplate.stages || selectedTemplate.stages.length === 0) {
+                                    return (
+                                      <p className="text-xs text-slate-600 dark:text-slate-400">
+                                        No approval stages defined for this template.
+                                      </p>
+                                    );
+                                  }
+                                  return (
+                                    <div>
+                                      <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                                        Approval Flow:
+                                      </p>
+                                      <div className="space-y-1.5">
+                                        {selectedTemplate.stages
+                                          .sort((a, b) => a.levelOrder - b.levelOrder)
+                                          .map((stage, idx) => (
+                                            <div key={idx} className="flex items-center gap-2 text-xs">
+                                              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-100 text-[10px] font-bold text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300">
+                                                {stage.levelOrder}
+                                              </span>
+                                              <span className="text-slate-600 dark:text-slate-400">
+                                                {stage.approverType === 'user' ? 'User' : stage.approverType === 'role' ? 'Role' : 'Dynamic Role'}: <span className="font-medium text-slate-700 dark:text-slate-300">{stage.approverValue}</span>
+                                              </span>
+                                            </div>
+                                          ))}
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* None (No Approval) Option */}
+                    <label className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3.5 transition-all duration-150 ${
+                      formData.approvalType === 'none'
+                        ? 'border-violet-500 bg-violet-50/60 shadow-sm dark:border-violet-400 dark:bg-violet-900/20'
+                        : 'border-slate-200 bg-white hover:border-violet-300 dark:border-slate-700 dark:bg-slate-900/50 dark:hover:border-violet-600'
+                    }`}>
+                      <input
+                        type="radio"
+                        name="approvalType"
+                        value="none"
+                        checked={formData.approvalType === 'none'}
+                        onChange={(event) => {
+                          handleInputChange(event);
+                          setManualApprovers([]);
+                          setFormData(prev => ({ ...prev, approvalTemplateId: '' }));
+                        }}
+                        className="mt-0.5 h-4 w-4 flex-shrink-0 border-slate-300 text-violet-600 focus:ring-2 focus:ring-violet-500 focus:ring-offset-2"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            No Approval Required
+                          </span>
+                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">
+                            None
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                          Task will be created without requiring any approval workflow.
                         </p>
                       </div>
                     </label>

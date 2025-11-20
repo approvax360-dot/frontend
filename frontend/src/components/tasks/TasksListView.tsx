@@ -303,15 +303,19 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
           {/* Table header - scrolls with body */}
           <div className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-800/95">
             <div className="flex items-center px-4 py-3" style={{ minWidth: '1400px', width: 'max-content' }}>
-              {visibleColumns.map((column) => (
-                <div
-                  key={column.key}
-                  style={{ width: column.width, minWidth: column.width, maxWidth: column.width }}
-                  className="px-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider dark:text-slate-400 flex-shrink-0"
-                >
-                  {column.label}
-                </div>
-              ))}
+              {visibleColumns.map((column) => {
+                // Use listWidth if available, otherwise fall back to width
+                const columnWidth = column.listWidth ?? column.width;
+                return (
+                  <div
+                    key={column.key}
+                    style={{ width: columnWidth, minWidth: columnWidth, maxWidth: columnWidth }}
+                    className="px-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider dark:text-slate-400 flex-shrink-0"
+                  >
+                    {column.label}
+                  </div>
+                );
+              })}
             </div>
           </div>
 

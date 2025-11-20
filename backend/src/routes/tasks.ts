@@ -3,6 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { authenticate } from '../middleware/auth';
+import { requireFeature } from '../middleware/featureAccess';
 import {
   createTask,
   getTasks,
@@ -60,7 +61,7 @@ const upload = multer({
   },
 });
 
-router.get('/approval/bucket', getApprovalBucket);
+router.get('/approval/bucket', requireFeature('approval_bucket'), getApprovalBucket);
 router.get('/resubmission', getResubmissionTasks);
 router.get('/waiting-on', getWaitingOnTasks);
 router.get('/', getTasks);

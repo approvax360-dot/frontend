@@ -7,6 +7,7 @@ import {
   updateUser,
   deleteUser,
 } from '../controllers/userController';
+import { enforceUserLimit } from '../middleware/subscriptionLimits';
 import prisma from '../database';
 
 const router = Router();
@@ -64,7 +65,7 @@ router.get('/', getUsers);  // Anyone can view users for task assignment
 router.get('/:id', getUserById);
 
 // Write routes - admin only
-router.post('/', requireRole(['admin']), createUser);
+router.post('/', requireRole(['admin']), enforceUserLimit, createUser);
 router.put('/:id', requireRole(['admin']), updateUser);
 router.delete('/:id', requireRole(['admin']), deleteUser);
 

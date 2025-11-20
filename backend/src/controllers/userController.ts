@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import prisma from '../database';
+import { checkUserLimit } from '../services/userLimitService';
 
 export const getUsers = async (req: AuthRequest, res: Response): Promise<void> => {
   // Set CORS headers before any response
@@ -97,7 +98,54 @@ export const createUser = async (req: AuthRequest, res: Response): Promise<void>
       return;
     }
 
-    // Save password as plaintext (simple authentication)
+    // Determine organizationId
+    // Priority: 1) Current user's organization, 2) Default org
+    let finalOrganizationId = req.user?.organizationId;
+
+    if (!finalOrganizationId) {
+      // Fallback to default organization
+      const defaultOrg = await prisma.organization.findFirst({
+        where: { slug: 'eagleeye-test-account' },
+      });
+      finalOrganizationId = defaultOrg?.id;
+    }
+
+    if (!finalOrganizationId) {
+      res.status(400).json({ error: 'No organization available. Please contact support.' });
+      return;
+    }
+
+    // ✅ CHECK SUBSCRIPTION LIMITS BEFORE CREATING USER
+    const limitCheck = await checkUserLimit(finalOrganizationId);
+    
+    if (!limitCheck.canAdd) {
+      res.status(403).json({ 
+        error: 'User limit reached',
+        message: limitCheck.message,
+        currentCount: limitCheck.currentCount,
+        maxUsers: limitCheck.maxUsers,
+        remaining: limitCheck.remaining,
+        upgradeRequired: true,
+      });
+      return;
+    }
+
+    // Verify organization exists and is active
+    const organization = await prisma.organization.findUnique({
+      where: { id: finalOrganizationId },
+    });
+
+    if (!organization) {
+      res.status(400).json({ error: 'Invalid organization' });
+      return;
+    }
+
+    if (organization.status !== 'active') {
+      res.status(403).json({ error: 'Organization is not active' });
+      return;
+    }
+
+    // Create user with organizationId
     const user = await prisma.user.create({
       data: {
         name,
@@ -105,6 +153,7 @@ export const createUser = async (req: AuthRequest, res: Response): Promise<void>
         password: password, // Store as plaintext
         role: role || 'assignee',
         departmentId,
+        organizationId: finalOrganizationId, // ← Assign organization
         active: active !== undefined ? active : true,
       },
       select: {
@@ -113,6 +162,7 @@ export const createUser = async (req: AuthRequest, res: Response): Promise<void>
         email: true,
         role: true,
         departmentId: true,
+        organizationId: true, // ← Include in response
         active: true,
         createdAt: true,
         updatedAt: true,

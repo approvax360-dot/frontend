@@ -13,13 +13,13 @@ const router = Router();
 // All routes require authentication
 router.use(authenticate);
 
-// All routes require admin role
-router.use(requireRole(['admin']));
-
+// GET routes are available to all authenticated users (for task creation)
 router.get('/', getTemplates);
 router.get('/:id', getTemplateById);
-router.post('/', createTemplate);
-router.put('/:id', updateTemplate);
-router.delete('/:id', deleteTemplate);
+
+// Create, update, delete require admin role
+router.post('/', requireRole(['admin']), createTemplate);
+router.put('/:id', requireRole(['admin']), updateTemplate);
+router.delete('/:id', requireRole(['admin']), deleteTemplate);
 
 export default router;
