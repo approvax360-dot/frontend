@@ -131,6 +131,13 @@ export const getFolderPermissions = async (req: AuthRequest, res: Response): Pro
             role: true,
           },
         },
+        grantedByUser: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
       },
       orderBy: { grantedAt: 'desc' },
     });

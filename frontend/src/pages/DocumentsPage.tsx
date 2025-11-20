@@ -20,6 +20,11 @@ interface Document {
   version: number;
   status: string;
   meetingDate?: string;
+  project?: {
+    id: string;
+    name: string;
+    color?: string;
+  };
   department?: {
     id: string;
     name: string;
@@ -93,7 +98,7 @@ const DocumentsPage = () => {
   }, [searchParams, selectedProjectId, selectedType, selectProject]);
 
   useEffect(() => {
-    if (validProjectId && selectedType) {
+    if (selectedType) {
       fetchDocuments();
     } else {
       setDocuments([]);
@@ -171,7 +176,7 @@ const DocumentsPage = () => {
   };
 
   const fetchDocuments = async () => {
-    if (!validProjectId || !selectedType) {
+    if (!selectedType) {
       setDocuments([]);
       return;
     }
@@ -183,10 +188,13 @@ const DocumentsPage = () => {
       if (selectedDepartment) {
         params.departmentId = selectedDepartment;
       }
-      const response = await api.get(
-        `/documents/project/${validProjectId}/type/${selectedType}`,
-        { params }
-      );
+      
+      // Use project-specific endpoint if project is selected, otherwise use type-only endpoint
+      const endpoint = validProjectId
+        ? `/documents/project/${validProjectId}/type/${selectedType}`
+        : `/documents/type/${selectedType}`;
+      
+      const response = await api.get(endpoint, { params });
       const docs = Array.isArray(response.data) ? response.data : [];
       setDocuments(docs);
     } catch (error: any) {
@@ -343,33 +351,15 @@ const DocumentsPage = () => {
         </div>
       </div>
 
-      {!validProjectId ? (
+      {!selectedType ? (
         <div className="flex flex-col items-center justify-center py-12">
           <div className="mb-4 text-6xl">📄</div>
           <p className="text-lg font-medium text-slate-900 dark:text-slate-100">
-            Select a project to view documents
+            Select a document type to view documents
           </p>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-            Choose a project from the sidebar to get started
+            Choose a document type from above to get started
           </p>
-          {projects.filter(p => p.id !== 'all').length > 0 && (
-            <div className="mt-4">
-              <p className="mb-2 text-sm text-slate-600 dark:text-slate-400">Or select a project:</p>
-              <div className="flex flex-wrap gap-2">
-                {projects
-                  .filter(p => p.id !== 'all')
-                  .map((project) => (
-                    <button
-                      key={project.id}
-                      onClick={() => selectProject(project.id)}
-                      className="rounded-lg border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 dark:hover:bg-indigo-900/40"
-                    >
-                      {project.name}
-                    </button>
-                  ))}
-              </div>
-            </div>
-          )}
         </div>
       ) : (
         <>
@@ -545,6 +535,15 @@ const DocumentsPage = () => {
                         </span>
                       </div>
                       <div className="flex items-center gap-4 text-sm text-slate-600 dark:text-slate-400">
+                        {doc.project && (
+                          <span className="flex items-center gap-1">
+                            <span
+                              className="inline-block h-2 w-2 rounded-full"
+                              style={{ backgroundColor: doc.project.color || '#6366f1' }}
+                            />
+                            {doc.project.name}
+                          </span>
+                        )}
                         {doc.meetingDate && (
                           <span>📅 {formatDate(doc.meetingDate)}</span>
                         )}

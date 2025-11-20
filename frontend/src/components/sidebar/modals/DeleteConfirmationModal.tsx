@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom';
+
 interface DeleteConfirmationModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -24,8 +26,8 @@ const DeleteConfirmationModal = ({
 }: DeleteConfirmationModalProps) => {
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50">
       <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl dark:bg-slate-800">
         <div className="flex items-start gap-4">
           <div className="flex-shrink-0">
@@ -96,7 +98,8 @@ const DeleteConfirmationModal = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

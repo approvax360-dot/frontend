@@ -101,11 +101,7 @@ const EagleEyeApp = () => {
           />
           <Route
             path="/my-tasks"
-            element={
-              <RoleRoute roles={['user', 'admin']}>
-                <MyTasksPage />
-              </RoleRoute>
-            }
+            element={<MyTasksPage />}
           />
           <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/documents/folder/:folderId" element={<DocumentsPage />} />

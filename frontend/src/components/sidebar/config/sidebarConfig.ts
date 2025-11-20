@@ -31,7 +31,6 @@ export const sidebarConfig = {
         { name: 'Resubmission', path: '/resubmission', icon: '🔄' },
         { name: 'Waiting On', path: '/waiting-on', icon: '⏳' },
       ],
-      roles: ['user', 'admin'],
     },
     {
       id: 'documents',

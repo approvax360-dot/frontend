@@ -28,6 +28,8 @@ interface Task {
   startDate?: string;
   dueDate?: string;
   approvalType: string;
+  projectId?: string;
+  folderId?: string;
 }
 
 const TaskEdit = () => {
@@ -38,6 +40,8 @@ const TaskEdit = () => {
   const [loadingData, setLoadingData] = useState(true);
   const [users, setUsers] = useState<User[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [projects, setProjects] = useState<Array<{ id: string; name: string; color?: string; isArchived?: boolean }>>([]);
+  const [folders, setFolders] = useState<Array<{ id: string; name: string; projectId: string; color?: string }>>([]);
   const [task, setTask] = useState<Task | null>(null);
   const eagleEye = isEagleEyeUIEnabled();
 
@@ -49,6 +53,8 @@ const TaskEdit = () => {
     amount: '',
     startDate: '',
     dueDate: '',
+    projectId: '',
+    folderId: '',
   });
   const parseDateValue = (value: string) => (value ? new Date(`${value}T00:00:00`) : null);
   const handleDateFieldChange = (field: 'startDate' | 'dueDate', date: Date | null) => {
@@ -64,16 +70,18 @@ const TaskEdit = () => {
 
   const fetchData = async () => {
     try {
-      const [taskRes, usersRes, deptsRes] = await Promise.all([
+      const [taskRes, usersRes, deptsRes, projectsRes] = await Promise.all([
         api.get(`/tasks/${id}`),
         api.get('/users'),
         api.get('/departments'),
+        api.get('/projects'),
       ]);
 
       const taskData = taskRes.data;
       setTask(taskData);
       setUsers(usersRes.data);
       setDepartments(deptsRes.data);
+      setProjects(projectsRes.data || []);
 
       // Populate form data
       setFormData({
@@ -84,7 +92,19 @@ const TaskEdit = () => {
         amount: taskData.amount ? taskData.amount.toString() : '',
         startDate: taskData.startDate ? new Date(taskData.startDate).toISOString().split('T')[0] : '',
         dueDate: taskData.dueDate ? new Date(taskData.dueDate).toISOString().split('T')[0] : '',
+        projectId: taskData.projectId || '',
+        folderId: taskData.folderId || '',
       });
+
+      // Fetch folders if project is selected
+      if (taskData.projectId) {
+        try {
+          const foldersRes = await api.get(`/task-folders?projectId=${taskData.projectId}`);
+          setFolders(foldersRes.data || []);
+        } catch (error) {
+          console.error('Failed to load folders', error);
+        }
+      }
     } catch (error) {
       console.error('Failed to fetch data:', error);
       alert('Failed to load task data');
@@ -94,10 +114,31 @@ const TaskEdit = () => {
     }
   };
 
+  // Fetch folders when project changes
+  useEffect(() => {
+    const fetchFolders = async () => {
+      if (formData.projectId) {
+        try {
+          const foldersRes = await api.get(`/task-folders?projectId=${formData.projectId}`);
+          setFolders(foldersRes.data || []);
+        } catch (error) {
+          console.error('Failed to load folders', error);
+          setFolders([]);
+        }
+      } else {
+        setFolders([]);
+      }
+    };
+    fetchFolders();
+  }, [formData.projectId]);
+
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+    const { name, value } = e.target;
     setFormData({
       ...formData,
-      [e.target.name]: e.target.value,
+      [name]: value,
+      // Clear folder when project changes
+      ...(name === 'projectId' ? { folderId: '' } : {}),
     });
   };
 
@@ -114,6 +155,8 @@ const TaskEdit = () => {
         amount: formData.amount ? parseFloat(formData.amount) : null,
         startDate: formData.startDate ? new Date(formData.startDate).toISOString() : null,
         dueDate: formData.dueDate ? new Date(formData.dueDate).toISOString() : null,
+        projectId: formData.projectId || null,
+        folderId: formData.folderId || null,
       };
 
       await api.patch(`/tasks/${id}`, payload);
@@ -339,6 +382,49 @@ const TaskEdit = () => {
                       ))}
                     </select>
                   </div>
+
+                  <div>
+                    <label htmlFor="projectId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+                      Project
+                    </label>
+                    <select
+                      id="projectId"
+                      name="projectId"
+                      value={formData.projectId}
+                      onChange={handleChange}
+                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-500"
+                    >
+                      <option value="">Select project…</option>
+                      {projects.filter(p => !p.isArchived).map((project) => (
+                        <option key={project.id} value={project.id}>
+                          {project.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="folderId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+                      Folder
+                    </label>
+                    <select
+                      id="folderId"
+                      name="folderId"
+                      value={formData.folderId}
+                      onChange={handleChange}
+                      disabled={!formData.projectId}
+                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-600"
+                    >
+                      <option value="">
+                        {formData.projectId ? 'Select folder…' : 'Select a project first'}
+                      </option>
+                      {folders.filter(f => f.projectId === formData.projectId).map((folder) => (
+                        <option key={folder.id} value={folder.id}>
+                          {folder.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 {/* Date Range */}
@@ -423,6 +509,18 @@ const TaskEdit = () => {
                   <span>Department</span>
                   <span className="font-medium text-slate-900 dark:text-slate-100">
                     {departments.find((d) => d.id === formData.departmentId)?.name || '—'}
+                  </span>
+                </li>
+                <li className="flex items-center justify-between">
+                  <span>Project</span>
+                  <span className="font-medium text-slate-900 dark:text-slate-100">
+                    {projects.find((p) => p.id === formData.projectId)?.name || '—'}
+                  </span>
+                </li>
+                <li className="flex items-center justify-between">
+                  <span>Folder</span>
+                  <span className="font-medium text-slate-900 dark:text-slate-100">
+                    {folders.find((f) => f.id === formData.folderId)?.name || '—'}
                   </span>
                 </li>
                 <li className="flex items-center justify-between">
@@ -547,6 +645,50 @@ const TaskEdit = () => {
                   {departments.map((dept) => (
                     <option key={dept.id} value={dept.id}>
                       {dept.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Project and Folder */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Project
+                </label>
+                <select
+                  name="projectId"
+                  value={formData.projectId}
+                  onChange={handleChange}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500"
+                >
+                  <option value="">Select project...</option>
+                  {projects.filter(p => !p.isArchived).map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Folder
+                </label>
+                <select
+                  name="folderId"
+                  value={formData.folderId}
+                  onChange={handleChange}
+                  disabled={!formData.projectId}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed"
+                >
+                  <option value="">
+                    {formData.projectId ? 'Select folder...' : 'Select a project first'}
+                  </option>
+                  {folders.filter(f => f.projectId === formData.projectId).map((folder) => (
+                    <option key={folder.id} value={folder.id}>
+                      {folder.name}
                     </option>
                   ))}
                 </select>

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useProjectStore } from '../../../stores/projectStore';
 import api from '../../../services/api';
 
@@ -69,8 +70,8 @@ const EditProjectModal = ({ isOpen, onClose, projectId, initialData }: EditProje
 
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50">
       <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl dark:bg-slate-800">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
           Edit Project
@@ -164,7 +165,8 @@ const EditProjectModal = ({ isOpen, onClose, projectId, initialData }: EditProje
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

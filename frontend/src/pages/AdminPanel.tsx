@@ -5,6 +5,8 @@ import UserTable from '../components/admin/UserTable';
 import UserFormModal from '../components/admin/UserFormModal';
 import StatusManager from '../components/admin/StatusManager';
 import FlagManager from '../components/admin/FlagManager';
+import DepartmentManager from '../components/admin/DepartmentManager';
+import RoleManager from '../components/admin/RoleManager';
 import {
   AdminUser,
   AdminUserPayload,
@@ -19,6 +21,21 @@ const AdminPanel = () => {
   const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const [formData, setFormData] = useState<AdminUserPayload>(createEmptyUserPayload());
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(
+    new Set(['users', 'departments', 'roles', 'status', 'flags'])
+  );
+
+  const toggleSection = (sectionId: string) => {
+    setExpandedSections(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(sectionId)) {
+        newSet.delete(sectionId);
+      } else {
+        newSet.add(sectionId);
+      }
+      return newSet;
+    });
+  };
 
   const resetForm = () => {
     setFormData(createEmptyUserPayload());
@@ -122,38 +139,155 @@ const AdminPanel = () => {
           ))}
         </div>
 
-        {/* User Management */}
-        <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm">
+        {/* User Management - Collapsible */}
+        <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm mb-6">
           <div className="px-6 py-4 border-b border-slate-700 flex justify-between items-center">
-            <h2 className="text-xl font-semibold text-slate-100">User Management</h2>
             <button
-              onClick={openCreateModal}
-              className="bg-cyan-500 hover:bg-cyan-600 text-white px-4 py-2 rounded-md font-medium transition"
+              onClick={() => toggleSection('users')}
+              className="flex-1 flex justify-between items-center hover:bg-slate-700/30 transition -mx-6 -my-4 px-6 py-4"
             >
-              + Add New User
+              <h2 className="text-xl font-semibold text-slate-100">User Management</h2>
+              <svg
+                className={`h-5 w-5 text-slate-400 transition-transform ${
+                  expandedSections.has('users') ? 'rotate-90' : ''
+                }`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
             </button>
+            {expandedSections.has('users') && (
+              <button
+                onClick={openCreateModal}
+                className="bg-cyan-500 hover:bg-cyan-600 text-white px-4 py-2 rounded-md font-medium transition text-sm ml-4"
+              >
+                + Add New User
+              </button>
+            )}
           </div>
-
-          {loading ? (
-            <div className="p-8 text-center">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-cyan-400 mx-auto"></div>
-              <p className="mt-4 text-slate-400">Loading users...</p>
+          {expandedSections.has('users') && (
+            <div className="p-6">
+              {loading ? (
+                <div className="p-8 text-center">
+                  <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-cyan-400 mx-auto"></div>
+                  <p className="mt-4 text-slate-400">Loading users...</p>
+                </div>
+              ) : error ? (
+                <div className="p-8 text-center text-rose-400">{error}</div>
+              ) : (
+                <UserTable
+                  users={users}
+                  onEdit={openEditModal}
+                  onDelete={handleDeleteUser}
+                  currentUserId={currentUser?.id}
+                />
+              )}
             </div>
-          ) : error ? (
-            <div className="p-8 text-center text-rose-400">{error}</div>
-          ) : (
-            <UserTable
-              users={users}
-              onEdit={openEditModal}
-              onDelete={handleDeleteUser}
-              currentUserId={currentUser?.id}
-            />
           )}
         </div>
 
-        <div className="mt-8 grid grid-cols-1 xl:grid-cols-2 gap-6">
-          <StatusManager />
-          <FlagManager />
+        {/* Status Manager & Flag Manager - Collapsible */}
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-6">
+          <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm">
+            <button
+              onClick={() => toggleSection('status')}
+              className="w-full px-6 py-4 border-b border-slate-700 flex justify-between items-center hover:bg-slate-700/30 transition"
+            >
+              <h2 className="text-xl font-semibold text-slate-100">Status Manager</h2>
+              <svg
+                className={`h-5 w-5 text-slate-400 transition-transform ${
+                  expandedSections.has('status') ? 'rotate-90' : ''
+                }`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+            {expandedSections.has('status') && (
+              <div>
+                <StatusManager />
+              </div>
+            )}
+          </div>
+
+          <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm">
+            <button
+              onClick={() => toggleSection('flags')}
+              className="w-full px-6 py-4 border-b border-slate-700 flex justify-between items-center hover:bg-slate-700/30 transition"
+            >
+              <h2 className="text-xl font-semibold text-slate-100">Flag Manager</h2>
+              <svg
+                className={`h-5 w-5 text-slate-400 transition-transform ${
+                  expandedSections.has('flags') ? 'rotate-90' : ''
+                }`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+            {expandedSections.has('flags') && (
+              <div>
+                <FlagManager />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Department Manager & Role Manager - Collapsible */}
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+          <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm">
+            <button
+              onClick={() => toggleSection('departments')}
+              className="w-full px-6 py-4 border-b border-slate-700 flex justify-between items-center hover:bg-slate-700/30 transition"
+            >
+              <h2 className="text-xl font-semibold text-slate-100">Department Management</h2>
+              <svg
+                className={`h-5 w-5 text-slate-400 transition-transform ${
+                  expandedSections.has('departments') ? 'rotate-90' : ''
+                }`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+            {expandedSections.has('departments') && (
+              <div>
+                <DepartmentManager />
+              </div>
+            )}
+          </div>
+
+          <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm">
+            <button
+              onClick={() => toggleSection('roles')}
+              className="w-full px-6 py-4 border-b border-slate-700 flex justify-between items-center hover:bg-slate-700/30 transition"
+            >
+              <h2 className="text-xl font-semibold text-slate-100">Role Management</h2>
+              <svg
+                className={`h-5 w-5 text-slate-400 transition-transform ${
+                  expandedSections.has('roles') ? 'rotate-90' : ''
+                }`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+            {expandedSections.has('roles') && (
+              <div>
+                <RoleManager />
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

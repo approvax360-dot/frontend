@@ -42,6 +42,8 @@ interface Task {
   creator: TaskUser;
   assignee?: TaskUser | null;
   department?: TaskDepartment | null;
+  project?: { id: string; name: string; color?: string } | null;
+  folder?: { id: string; name: string; color?: string } | null;
 }
 
 interface TimelineItem {
@@ -716,6 +718,18 @@ const TaskDetailNew = () => {
                 <p className="text-xs uppercase tracking-wide text-slate-400">Department</p>
                 <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
                   {task.department?.name || '—'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs uppercase tracking-wide text-slate-400">Project</p>
+                <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+                  {task.project?.name || '—'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs uppercase tracking-wide text-slate-400">Folder</p>
+                <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+                  {task.folder?.name || '—'}
                 </p>
               </div>
               <div>

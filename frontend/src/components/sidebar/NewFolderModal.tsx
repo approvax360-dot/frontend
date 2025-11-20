@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useProjectStore } from '../../stores/projectStore';
 import api from '../../services/api';
 
@@ -61,8 +62,8 @@ const NewFolderModal = ({ isOpen, onClose, projectId, onFolderCreated }: NewFold
 
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4">
       <div className="w-full max-w-md rounded-lg bg-white shadow-xl dark:bg-slate-800">
         <div className="border-b border-slate-200 px-6 py-4 dark:border-slate-700">
           <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
@@ -160,7 +161,8 @@ const NewFolderModal = ({ isOpen, onClose, projectId, onFolderCreated }: NewFold
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

@@ -61,8 +61,10 @@ model User {
   notifications      Notification[]
 
   // Permission Relations
-  projectPermissions ProjectPermission[]
-  folderPermissions  FolderPermission[]
+  projectPermissions ProjectPermission[] @relation("PermissionUser")
+  folderPermissions  FolderPermission[] @relation("FolderPermissionUser")
+  grantedProjectPermissions ProjectPermission[] @relation("PermissionGrantedBy")
+  grantedFolderPermissions FolderPermission[] @relation("FolderPermissionGrantedBy")
 
   @@map("users")
 }
@@ -733,9 +735,10 @@ model ProjectPermission {
   projectId   String
   project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User     @relation("PermissionUser", fields: [userId], references: [id], onDelete: Cascade)
   role        String   // 'viewer' | 'editor' | 'admin'
   grantedBy   String   // User ID who granted this permission
+  grantedByUser User   @relation("PermissionGrantedBy", fields: [grantedBy], references: [id], onDelete: SetNull)
   grantedAt   DateTime @default(now())
 
   @@unique([projectId, userId])
@@ -749,9 +752,10 @@ model FolderPermission {
   folderId    String
   folder      TaskFolder @relation(fields: [folderId], references: [id], onDelete: Cascade)
   userId      String
-  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User       @relation("FolderPermissionUser", fields: [userId], references: [id], onDelete: Cascade)
   role        String     // 'viewer' | 'editor' | 'admin'
   grantedBy   String     // User ID who granted this permission
+  grantedByUser User     @relation("FolderPermissionGrantedBy", fields: [grantedBy], references: [id], onDelete: SetNull)
   grantedAt   DateTime   @default(now())
 
   @@unique([folderId, userId])

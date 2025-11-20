@@ -7,6 +7,8 @@ import NewFolderModal from '../NewFolderModal';
 import EditProjectModal from '../modals/EditProjectModal';
 import EditFolderModal from '../modals/EditFolderModal';
 import DeleteConfirmationModal from '../modals/DeleteConfirmationModal';
+import GrantAccessModal from '../modals/GrantAccessModal';
+import ViewPermissionsModal from '../modals/ViewPermissionsModal';
 import ContextMenu, { ContextMenuOption } from '../components/ContextMenu';
 import api from '../../../services/api';
 import CollapsibleSection from '../components/CollapsibleSection';
@@ -18,6 +20,7 @@ interface TaskFolder {
   color?: string | null;
   description?: string | null;
   isArchived?: boolean;
+  createdById?: string;
 }
 
 const WorkspacesSection = () => {
@@ -79,6 +82,30 @@ const WorkspacesSection = () => {
     itemName: '',
   });
   const [isDeleting, setIsDeleting] = useState(false);
+  
+  // Permission modals state
+  const [grantAccessModal, setGrantAccessModal] = useState<{
+    isOpen: boolean;
+    type: 'project' | 'folder' | null;
+    itemId: string;
+    itemName: string;
+  }>({
+    isOpen: false,
+    type: null,
+    itemId: '',
+    itemName: '',
+  });
+  const [viewPermissionsModal, setViewPermissionsModal] = useState<{
+    isOpen: boolean;
+    type: 'project' | 'folder' | null;
+    itemId: string;
+    itemName?: string;
+    creatorId?: string;
+  }>({
+    isOpen: false,
+    type: null,
+    itemId: '',
+  });
 
   const isAdmin = user?.role === 'admin';
   const isExpanded = expandedSections.has('workspaces');
@@ -326,6 +353,47 @@ const WorkspacesSection = () => {
           ),
           onClick: () => handleDuplicateProject(contextMenu.itemId),
         },
+        {
+          label: 'Grant Access',
+          icon: (
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
+            </svg>
+          ),
+          onClick: () => {
+            const project = projects.find((p) => p.id === contextMenu.itemId);
+            if (project) {
+              setGrantAccessModal({
+                isOpen: true,
+                type: 'project',
+                itemId: contextMenu.itemId,
+                itemName: project.name,
+              });
+            }
+            closeContextMenu();
+          },
+        },
+        {
+          label: 'View Permissions',
+          icon: (
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+            </svg>
+          ),
+          onClick: () => {
+            const project = projects.find((p) => p.id === contextMenu.itemId);
+            if (project) {
+              setViewPermissionsModal({
+                isOpen: true,
+                type: 'project',
+                itemId: contextMenu.itemId,
+                itemName: project.name,
+                creatorId: project.createdById,
+              });
+            }
+            closeContextMenu();
+          },
+        },
         { divider: true },
         {
           label: 'Delete',
@@ -371,6 +439,49 @@ const WorkspacesSection = () => {
             </svg>
           ),
           onClick: () => handleDuplicateFolder(contextMenu.itemId, contextMenu.projectId || ''),
+        },
+        {
+          label: 'Grant Access',
+          icon: (
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
+            </svg>
+          ),
+          onClick: () => {
+            const folders = contextMenu.projectId ? projectFolders[contextMenu.projectId] || [] : [];
+            const folder = folders.find((f) => f.id === contextMenu.itemId);
+            if (folder) {
+              setGrantAccessModal({
+                isOpen: true,
+                type: 'folder',
+                itemId: contextMenu.itemId,
+                itemName: folder.name,
+              });
+            }
+            closeContextMenu();
+          },
+        },
+        {
+          label: 'View Permissions',
+          icon: (
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+            </svg>
+          ),
+          onClick: () => {
+            const folders = contextMenu.projectId ? projectFolders[contextMenu.projectId] || [] : [];
+            const folder = folders.find((f) => f.id === contextMenu.itemId);
+            if (folder) {
+              setViewPermissionsModal({
+                isOpen: true,
+                type: 'folder',
+                itemId: contextMenu.itemId,
+                itemName: folder.name,
+                creatorId: folder.createdById,
+              });
+            }
+            closeContextMenu();
+          },
         },
         { divider: true },
         {
@@ -747,6 +858,28 @@ const WorkspacesSection = () => {
         impactInfo={deleteModal.impactInfo}
         isDeleting={isDeleting}
       />
+
+      {/* Permission Modals */}
+      {grantAccessModal.type && (
+        <GrantAccessModal
+          isOpen={grantAccessModal.isOpen}
+          onClose={() => setGrantAccessModal({ isOpen: false, type: null, itemId: '', itemName: '' })}
+          type={grantAccessModal.type}
+          itemId={grantAccessModal.itemId}
+          itemName={grantAccessModal.itemName}
+        />
+      )}
+
+      {viewPermissionsModal.type && (
+        <ViewPermissionsModal
+          isOpen={viewPermissionsModal.isOpen}
+          onClose={() => setViewPermissionsModal({ isOpen: false, type: null, itemId: '' })}
+          type={viewPermissionsModal.type}
+          itemId={viewPermissionsModal.itemId}
+          itemName={viewPermissionsModal.itemName}
+          creatorId={viewPermissionsModal.creatorId}
+        />
+      )}
     </>
   );
 };

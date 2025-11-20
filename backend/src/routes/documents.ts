@@ -40,6 +40,7 @@ router.delete('/folders/:id', deleteFolder);
 
 // Document routes
 router.get('/project/:projectId/type/:documentTypeId', getDocumentsByProjectAndType);
+router.get('/type/:documentTypeId', getDocumentsByProjectAndType); // Allow fetching without project
 router.get('/folders/:folderId/documents', getDocumentsByFolder); // Legacy route
 router.get('/:id', getDocumentById);
 router.post('/', createDocument);

@@ -335,6 +335,8 @@ export const getTaskById = async (req: AuthRequest, res: Response): Promise<void
         creator: { select: { id: true, name: true, email: true } },
         assignee: { select: { id: true, name: true, email: true } },
         department: true,
+        project: { select: { id: true, name: true, color: true } },
+        folder: { select: { id: true, name: true, color: true } },
         approvalTemplate: { include: { stages: { orderBy: { levelOrder: 'asc' } } } },
         nodes: {
           include: {

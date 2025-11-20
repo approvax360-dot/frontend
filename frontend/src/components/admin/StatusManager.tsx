@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import api from '../../services/api';
 
 export interface StatusItem {
@@ -93,11 +94,10 @@ const StatusManager = () => {
   };
 
   return (
-    <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm">
-      <div className="px-6 py-4 border-b border-slate-700 flex justify-between items-center">
+    <>
+      <div className="px-6 py-4 flex justify-between items-center">
         <div>
-          <h2 className="text-xl font-semibold text-slate-100">Statuses</h2>
-          <p className="text-sm text-slate-400 mt-1">Define the lifecycle states available for tasks.</p>
+          <p className="text-sm text-slate-400">Define the lifecycle states available for tasks.</p>
         </div>
         <button
           onClick={() => openModal()}
@@ -136,8 +136,8 @@ const StatusManager = () => {
         )}
       </div>
 
-      {isModalOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 backdrop-blur-sm">
+      {isModalOpen && createPortal(
+        <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-[9999] backdrop-blur-sm">
           <div className="bg-slate-800 rounded-lg shadow-xl p-6 w-full max-w-md border border-slate-700">
             <h3 className="text-lg font-semibold mb-4 text-slate-100">
               {editingStatus ? 'Edit Status' : 'Add Status'}
@@ -192,9 +192,10 @@ const StatusManager = () => {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
-    </div>
+    </>
   );
 };
 

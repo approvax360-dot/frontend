@@ -1,9 +1,7 @@
 import { useSidebarStore } from '../../stores/sidebarStore';
-import TopSection from './sections/TopSection';
 import ModulesSection from './sections/ModulesSection';
 import QuickAccessSection from './sections/QuickAccessSection';
 import WorkspacesSection from './sections/WorkspacesSection';
-import SettingsSection from './sections/SettingsSection';
 
 const Sidebar = () => {
   const { isCollapsed, toggleCollapse } = useSidebarStore();
@@ -54,9 +52,6 @@ const Sidebar = () => {
 
       {!isCollapsed && (
         <div className="flex-1 overflow-y-auto">
-          {/* Top Section - User Profile */}
-          <TopSection />
-
           {/* Modules Section */}
           <ModulesSection />
 
@@ -65,9 +60,6 @@ const Sidebar = () => {
 
           {/* Workspaces Section */}
           <WorkspacesSection />
-
-          {/* Settings Section */}
-          <SettingsSection />
         </div>
       )}
 

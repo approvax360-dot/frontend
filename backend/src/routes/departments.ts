@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { authenticate } from '../middleware/auth';
-import { getDepartments, createDepartment } from '../controllers/departmentController';
+import { authenticate, requireRole } from '../middleware/auth';
+import { getDepartments, createDepartment, updateDepartment, deleteDepartment } from '../controllers/departmentController';
 
 const router = Router();
 
@@ -8,6 +8,8 @@ const router = Router();
 router.use(authenticate);
 
 router.get('/', getDepartments);
-router.post('/', createDepartment);
+router.post('/', requireRole(['admin']), createDepartment);
+router.put('/:id', requireRole(['admin']), updateDepartment);
+router.delete('/:id', requireRole(['admin']), deleteDepartment);
 
 export default router;

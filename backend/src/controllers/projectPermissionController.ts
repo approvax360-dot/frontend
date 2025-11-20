@@ -123,6 +123,13 @@ export const getProjectPermissions = async (req: AuthRequest, res: Response): Pr
             role: true,
           },
         },
+        grantedByUser: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
       },
       orderBy: { grantedAt: 'desc' },
     });

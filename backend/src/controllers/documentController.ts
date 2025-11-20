@@ -3,16 +3,20 @@ import { AuthRequest } from '../middleware/auth';
 import prisma from '../database';
 import { createTaskFromActionItem } from '../services/documentService';
 
-// Get all documents by project and document type
+// Get all documents by project and document type (projectId is optional)
 export const getDocumentsByProjectAndType = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { projectId, documentTypeId } = req.params;
     const { departmentId } = req.query; // Optional department filter
 
     const where: any = {
-      projectId,
       documentTypeId,
     };
+
+    // Only add projectId filter if it's provided and not 'all'
+    if (projectId && projectId !== 'all') {
+      where.projectId = projectId;
+    }
 
     if (departmentId) {
       where.departmentId = departmentId;
@@ -27,6 +31,13 @@ export const getDocumentsByProjectAndType = async (req: AuthRequest, res: Respon
             name: true,
             displayName: true,
             icon: true,
+            color: true,
+          },
+        },
+        project: {
+          select: {
+            id: true,
+            name: true,
             color: true,
           },
         },
