@@ -6,7 +6,7 @@ export const generateSimpleToken = (userId: string): string => {
   return Buffer.from(userId).toString('base64');
 };
 
-const verifySimpleToken = (token: string): string | null => {
+export const verifySimpleToken = (token: string): string | null => {
   try {
     return Buffer.from(token, 'base64').toString('utf-8');
   } catch {
@@ -330,5 +330,4 @@ export const changePassword = async (req: any, res: Response): Promise<void> => 
   }
 };
 
-// Export token utilities for middleware
-export { generateSimpleToken, verifySimpleToken };
+// Both generateSimpleToken and verifySimpleToken are exported above

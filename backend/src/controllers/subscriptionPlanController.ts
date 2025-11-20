@@ -133,6 +133,7 @@ export const updatePlan = async (req: AuthRequest, res: Response): Promise<void>
       maxStorageGB,
       features,
       description,
+      defaultApprovalType,
       isActive,
       isDefault,
       sortOrder,
