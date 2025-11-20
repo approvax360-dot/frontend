@@ -1,7 +1,7 @@
 import { ReactNode, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { Outlet, useNavigate } from 'react-router-dom';
-import ProjectsSidebar from '../sidebar/ProjectsSidebar';
+import Sidebar from '../sidebar/Sidebar';
 import BrandLogo from '../BrandLogo';
 import ThemeToggle from '../ThemeToggle';
 
@@ -135,7 +135,7 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
       <div className="flex min-h-[calc(100vh-56px)]">
         <aside className="hidden lg:flex flex-shrink-0 sticky top-[56px] h-[calc(100vh-56px)] z-20 border-r border-slate-200 bg-white/80 backdrop-blur supports-[backdrop-filter]:bg-white/60 dark:border-slate-700 dark:bg-slate-800/80">
           <div className="flex h-full w-full flex-col">
-            {sidebar ?? <ProjectsSidebar />}
+            {sidebar ?? <Sidebar />}
           </div>
         </aside>
         <main className="flex min-h-[calc(100vh-56px)] flex-1 flex-col overflow-hidden">
@@ -169,7 +169,7 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
             </div>
             <div className="h-[calc(100%-48px)] overflow-y-auto">
               {/* Reuse the same sidebar content */}
-              <ProjectsSidebar />
+              <Sidebar />
             </div>
           </div>
         </>

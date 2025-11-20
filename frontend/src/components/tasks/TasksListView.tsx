@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useColumnStore } from '../../stores/columnStore';
 import { useFilterStore } from '../../stores/filterStore';
+import { useProjectStore } from '../../stores/projectStore';
 import { useAuth } from '../../contexts/AuthContext';
 import TasksToolbar from './TasksToolbar';
 import TaskRow from './TaskRow';
@@ -61,6 +62,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
 
   const { columns } = useColumnStore();
   const filters = useFilterStore();
+  const { selectedProjectId, selectedFolderId } = useProjectStore();
   const { user } = useAuth();
   const [mobileTab, setMobileTab] = useState<'all' | 'open' | 'in_progress' | 'pending_approval' | 'completed' | 'rejected'>('all');
   const [meMode, setMeMode] = useState(() => {
@@ -73,8 +75,17 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   const fetchData = async () => {
     try {
       setLoading(true);
+      
+      // Build query params based on selected folder/project
+      const params: any = {};
+      if (selectedFolderId) {
+        params.folderId = selectedFolderId; // Folder implies project
+      } else if (selectedProjectId && selectedProjectId !== 'all') {
+        params.projectId = selectedProjectId;
+      }
+      
       const [tasksRes, usersRes] = await Promise.all([
-        api.get('/tasks'),
+        api.get('/tasks', { params }),
         api.get('/users'),
       ]);
       
@@ -113,7 +124,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, []);
+  }, [selectedProjectId, selectedFolderId]); // Refetch when selection changes
 
   // Apply filters
   const filteredTasks = useMemo(() => {

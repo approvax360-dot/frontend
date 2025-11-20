@@ -8,6 +8,7 @@ export type TaskFlag =
 export interface Project {
   id: string;
   name: string;
+  description?: string | null;
   key?: string;
   color?: string | null;
   isArchived?: boolean;

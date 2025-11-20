@@ -22,25 +22,36 @@ const PRESET_COLORS = [
 const NewProjectModal = ({ isOpen, onClose }: NewProjectModalProps) => {
   const { addProject } = useProjectStore();
   const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
   const [color, setColor] = useState(PRESET_COLORS[0]);
-  const [key, setKey] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
 
-    addProject({
-      name: name.trim(),
-      color,
-      key: key.trim() || undefined,
-      isArchived: false,
-    });
+    setIsSubmitting(true);
+    setError(null);
+    
+    try {
+      await addProject({
+        name: name.trim(),
+        description: description.trim() || undefined,
+        color,
+        isArchived: false,
+      });
 
-    // Reset form
-    setName('');
-    setKey('');
-    setColor(PRESET_COLORS[0]);
-    onClose();
+      // Reset form
+      setName('');
+      setDescription('');
+      setColor(PRESET_COLORS[0]);
+      onClose();
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to create project');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -75,27 +86,30 @@ const NewProjectModal = ({ isOpen, onClose }: NewProjectModalProps) => {
             />
           </div>
 
-          {/* Project Key (optional) */}
+          {/* Description (optional) */}
           <div>
             <label
-              htmlFor="project-key"
+              htmlFor="project-description"
               className="block text-sm font-medium text-slate-700 dark:text-slate-300"
             >
-              Project Key (optional)
+              Description (optional)
             </label>
-            <input
-              id="project-key"
-              type="text"
-              value={key}
-              onChange={(e) => setKey(e.target.value.toUpperCase())}
-              placeholder="e.g., MKT"
-              maxLength={5}
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm uppercase focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100"
+            <textarea
+              id="project-description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Brief description of the project"
+              rows={3}
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100"
             />
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Short identifier (e.g., MKT, DEV)
-            </p>
           </div>
+
+          {/* Error display */}
+          {error && (
+            <div className="rounded-md bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-900/20 dark:text-rose-400">
+              {error}
+            </div>
+          )}
 
           {/* Color Picker */}
           <div>
@@ -129,10 +143,10 @@ const NewProjectModal = ({ isOpen, onClose }: NewProjectModalProps) => {
             </button>
             <button
               type="submit"
-              disabled={!name.trim()}
+              disabled={!name.trim() || isSubmitting}
               className="flex-1 rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-indigo-500 dark:hover:bg-indigo-600"
             >
-              Create Project
+              {isSubmitting ? 'Creating...' : 'Create Project'}
             </button>
           </div>
         </form>

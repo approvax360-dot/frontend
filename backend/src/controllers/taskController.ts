@@ -29,6 +29,8 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
       dueDate,
       recurrenceType,
       recurrenceRule,
+      projectId,      // Optional: Project ID
+      folderId,       // Optional: Folder ID (must belong to projectId if both provided)
     } = req.body;
 
     if (!title || !approvalType) {
@@ -39,6 +41,17 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
     if (!['360', 'specific', 'predefined'].includes(approvalType)) {
       res.status(400).json({ error: 'Invalid approvalType. Must be 360, specific, or predefined' });
       return;
+    }
+
+    // Validate folder belongs to project if both provided
+    if (folderId && projectId) {
+      const folder = await prisma.taskFolder.findUnique({
+        where: { id: folderId },
+      });
+      if (folder && folder.projectId !== projectId) {
+        res.status(400).json({ error: 'Folder does not belong to the specified project' });
+        return;
+      }
     }
 
     // Create task
@@ -154,12 +167,16 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
           if (!baseDate) return null;
           return calculateNextRecurrenceDate(baseDate, recurrenceType, rule);
         })(),
+        projectId: projectId || null,
+        folderId: folderId || null,
       },
       include: {
         creator: { select: { id: true, name: true, email: true } },
         assignee: { select: { id: true, name: true, email: true } },
         department: true,
         approvalTemplate: true,
+        project: { select: { id: true, name: true, color: true } },
+        folder: { select: { id: true, name: true, color: true } },
       },
     });
 
@@ -186,12 +203,14 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
 
 export const getTasks = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { status, assigneeId, creatorId } = req.query;
+    const { status, assigneeId, creatorId, projectId, folderId } = req.query;
 
     const where: any = {};
     if (status) where.status = status;
     if (assigneeId) where.assigneeId = assigneeId;
     if (creatorId) where.creatorId = creatorId;
+    if (projectId) where.projectId = projectId;
+    if (folderId) where.folderId = folderId;
 
     // Get all user IDs that exist to filter out orphaned tasks
     const existingUserIds = await prisma.user.findMany({
@@ -214,6 +233,8 @@ export const getTasks = async (req: AuthRequest, res: Response): Promise<void> =
         assignee: { select: { id: true, name: true, email: true } },
         department: true,
         flag: { select: { id: true, name: true, color: true } }, // Include flag relation
+        project: { select: { id: true, name: true, color: true } },
+        folder: { select: { id: true, name: true, color: true } },
         approvers: {
           select: {
             id: true,

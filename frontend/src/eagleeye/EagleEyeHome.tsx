@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import TasksListView from '../components/tasks/TasksListView';
 import TasksTableView from '../components/tasks/TasksTableView';
 import ColumnsMenu from '../components/tasks/ColumnsMenu';
@@ -7,15 +7,26 @@ import { useProjectStore } from '../stores/projectStore';
 
 const EagleEyeHome = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [showColumnsMenu, setShowColumnsMenu] = useState(false);
   const [activeView, setActiveView] = useState<'table' | 'list'>(() => {
     const saved = localStorage.getItem('ee_active_view');
     return (saved === 'list' || saved === 'table') ? (saved as any) : 'table';
   });
-  const { selectedProjectId, getProjectById } = useProjectStore();
-  const selectedProject = selectedProjectId
+  const { selectedProjectId, getProjectById, selectProject } = useProjectStore();
+  const selectedProject = selectedProjectId && selectedProjectId !== 'all'
     ? getProjectById(selectedProjectId)
     : null;
+
+  // Only set to 'all' on initial mount if no project is selected
+  // Don't override user's project selection when they click on a project
+  useEffect(() => {
+    // Only set default on initial load when no project is selected
+    // This ensures "All Tasks" is the default, but doesn't override user selections
+    if (location.pathname === '/workspace' && (!selectedProjectId || selectedProjectId === null)) {
+      selectProject('all');
+    }
+  }, []); // Empty deps - only run once on mount, don't interfere with user selections
 
   const handleCreateTask = () => {
     navigate('/tasks/create');

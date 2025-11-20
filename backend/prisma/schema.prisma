@@ -53,6 +53,17 @@ model User {
   documentApprovers   DocumentApprover[]
   documentComments    DocumentComment[]
 
+  // Project Relations
+  createdProjects    Project[]          @relation("ProjectCreator")
+  createdTaskFolders TaskFolder[]       @relation("TaskFolderCreator")
+
+  // Notification Relations
+  notifications      Notification[]
+
+  // Permission Relations
+  projectPermissions ProjectPermission[]
+  folderPermissions  FolderPermission[]
+
   @@map("users")
 }
 
@@ -72,6 +83,49 @@ model Department {
   @@map("departments")
 }
 
+model Project {
+  id          String       @id @default(uuid()) @map("_id")
+  name        String
+  description String?
+  color       String       @default("#6366f1")
+  isArchived  Boolean      @default(false)
+  createdById String
+  createdBy   User         @relation("ProjectCreator", fields: [createdById], references: [id])
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  folders     TaskFolder[]
+  tasks       Task[]
+  permissions ProjectPermission[]
+  // Note: Documents and DocumentFolders use String projectId for backward compatibility
+  // They can be migrated to use this relation later if needed
+
+  @@index([createdById])
+  @@map("projects")
+}
+
+model TaskFolder {
+  id          String     @id @default(uuid()) @map("_id")
+  projectId  String
+  project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  color       String?
+  order       Int        @default(0)
+  createdById String
+  createdBy   User       @relation("TaskFolderCreator", fields: [createdById], references: [id])
+  isArchived  Boolean    @default(false)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  tasks       Task[]
+  permissions FolderPermission[]
+
+  @@unique([projectId, name])
+  @@index([projectId])
+  @@map("task_folders")
+}
+
 model Task {
   id                   String            @id @default(uuid()) @map("_id")
   title                String
@@ -83,6 +137,13 @@ model Task {
   assigneeType         String? // 'user' | 'department'
   departmentId         String?
   department           Department?       @relation(fields: [departmentId], references: [id])
+  
+  // Project & Folder (optional - existing tasks will have null)
+  projectId            String?
+  project              Project?          @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  folderId             String?
+  folder               TaskFolder?       @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  
   amount               Float?
   approvalType         String // '360' | 'specific' | 'predefined'
   approvalTemplateId   String?
@@ -119,6 +180,9 @@ model Task {
   checklistItems ChecklistItem[]
   activities     TaskActivity[]
 
+  @@index([projectId])
+  @@index([folderId])
+  @@index([projectId, folderId])
   @@map("tasks")
 }
 
@@ -636,4 +700,62 @@ model DocumentComment {
 
   @@index([documentId])
   @@map("document_comments")
+}
+
+// ============================================
+// Notification System
+// ============================================
+
+model Notification {
+  id          String   @id @default(uuid()) @map("_id")
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        String   // 'task_assigned', 'approval_required', 'comment_added', 'document_submitted', 'permission_granted', etc.
+  title       String
+  message     String
+  read        Boolean  @default(false)
+  link        String?  // URL to navigate (e.g., '/tasks/123', '/documents/456')
+  metadata    String? // JSON string with additional data (taskId, documentId, etc.)
+  createdAt   DateTime @default(now())
+  readAt      DateTime?
+
+  @@index([userId, read])
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+// ============================================
+// Permission System
+// ============================================
+
+model ProjectPermission {
+  id          String   @id @default(uuid()) @map("_id")
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role        String   // 'viewer' | 'editor' | 'admin'
+  grantedBy   String   // User ID who granted this permission
+  grantedAt   DateTime @default(now())
+
+  @@unique([projectId, userId])
+  @@index([projectId])
+  @@index([userId])
+  @@map("project_permissions")
+}
+
+model FolderPermission {
+  id          String     @id @default(uuid()) @map("_id")
+  folderId    String
+  folder      TaskFolder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role        String     // 'viewer' | 'editor' | 'admin'
+  grantedBy   String     // User ID who granted this permission
+  grantedAt   DateTime   @default(now())
+
+  @@unique([folderId, userId])
+  @@index([folderId])
+  @@index([userId])
+  @@map("folder_permissions")
 }

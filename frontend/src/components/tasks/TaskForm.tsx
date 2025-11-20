@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import api from '../../services/api';
 import { TASK_FLAGS } from '../../types/task';
+import { useProjectStore } from '../../stores/projectStore';
 import ModernCalendar from '../shared/ModernCalendar';
 import { format } from 'date-fns';
 
@@ -37,6 +38,8 @@ export interface TaskFormData {
   approvalType: string;
   priorityFlag: string;
   priorityNotes: string;
+  projectId: string;
+  folderId: string;
 }
 
 // ... (Keep SectionCard here for now, could be moved to shared components)
@@ -78,8 +81,11 @@ const WEEKDAYS = [
 ];
 
 export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSubmitting }) => {
+    const { selectedProjectId, selectedFolderId } = useProjectStore();
     const [users, setUsers] = useState<User[]>([]);
     const [departments, setDepartments] = useState<Department[]>([]);
+    const [projects, setProjects] = useState<Array<{ id: string; name: string; color?: string; isArchived?: boolean }>>([]);
+    const [folders, setFolders] = useState<Array<{ id: string; name: string; projectId: string; color?: string }>>([]);
     const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
     const [manualApprovers, setManualApprovers] = useState<ManualApprover[]>([]);
     const [attachmentsError, setAttachmentsError] = useState<string | null>(null);
@@ -96,6 +102,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         approvalType: '360',
         priorityFlag: 'NONE',
         priorityNotes: '',
+        projectId: '',
+        folderId: '',
         ...initialData,
       });
     
@@ -117,24 +125,83 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
     useEffect(() => {
         const fetchData = async () => {
             try {
-                const [usersRes, deptsRes] = await Promise.all([
+                const [usersRes, deptsRes, projectsRes] = await Promise.all([
                     api.get('/users'),
                     api.get('/departments'),
+                    api.get('/projects'),
                 ]);
                 setUsers(usersRes.data);
                 setDepartments(deptsRes.data);
+                setProjects(projectsRes.data || []);
             } catch (error) {
-                console.error('Failed to load users/departments', error);
-                alert('Failed to load users and departments. Please refresh.');
+                console.error('Failed to load users/departments/projects', error);
+                alert('Failed to load data. Please refresh.');
             }
         };
         fetchData();
     }, []);
 
+    // Auto-populate project and folder from sidebar selection
+    useEffect(() => {
+        // Only auto-populate if form doesn't already have values and no initialData
+        if (!initialData?.projectId && !initialData?.folderId) {
+            if (selectedProjectId === 'all') {
+                // Clear project/folder when "All Tasks" is selected
+                setFormData(prev => ({
+                    ...prev,
+                    projectId: '',
+                    folderId: '',
+                }));
+            } else if (selectedFolderId && !formData.folderId) {
+                // When folder is selected, both projectId and folderId are set in store
+                setFormData(prev => ({
+                    ...prev,
+                    projectId: selectedProjectId && selectedProjectId !== 'all' ? selectedProjectId : prev.projectId,
+                    folderId: selectedFolderId,
+                }));
+            } else if (selectedProjectId && selectedProjectId !== 'all' && !formData.projectId && !selectedFolderId) {
+                // Only set project if no folder is selected (folder implies project)
+                setFormData(prev => ({
+                    ...prev,
+                    projectId: selectedProjectId,
+                }));
+            }
+        }
+    }, [selectedFolderId, selectedProjectId, initialData?.folderId, initialData?.projectId]);
+
+    // Fetch folders when project is selected
+    useEffect(() => {
+        const fetchFolders = async () => {
+            // Use formData.projectId first, then fall back to selectedProjectId
+            const projectIdToUse = formData.projectId || 
+                (selectedProjectId && selectedProjectId !== 'all' ? selectedProjectId : null);
+            
+            if (projectIdToUse) {
+                try {
+                    const foldersRes = await api.get(`/task-folders?projectId=${projectIdToUse}`);
+                    const fetchedFolders = foldersRes.data || [];
+                    setFolders(fetchedFolders);
+                } catch (error) {
+                    console.error('Failed to load folders', error);
+                    setFolders([]);
+                }
+            } else {
+                setFolders([]);
+            }
+        };
+        fetchFolders();
+    }, [formData.projectId, selectedProjectId]);
+
     const filteredAssignees = useMemo(() => {
         if (!formData.departmentId) return users;
         return users.filter((candidate) => candidate.departmentId === formData.departmentId);
     }, [users, formData.departmentId]);
+
+    // Filter folders by selected project
+    const filteredFolders = useMemo(() => {
+        if (!formData.projectId) return [];
+        return folders.filter((folder) => folder.projectId === formData.projectId);
+    }, [folders, formData.projectId]);
     
     const handleInputChange = (
         event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
@@ -148,6 +215,10 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                 if (!departmentMatches) {
                     next.assigneeId = '';
                 }
+            }
+            // Clear folder when project changes
+            if (name === 'projectId') {
+                next.folderId = '';
             }
             return next;
         });
@@ -258,6 +329,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             dueDate: formData.dueDate ? formData.dueDate.toISOString() : null,
             recurrenceType: recurrence.type,
             recurrenceRule: buildRecurrenceRule(),
+            projectId: formData.projectId || null,
+            folderId: formData.folderId || null,
         };
 
         if (formData.approvalType === 'specific' && manualApprovers.length > 0) {
@@ -365,6 +438,49 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                     {departments.map((department) => (
                       <option key={department.id} value={department.id}>
                         {department.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="projectId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+                    Project
+                  </label>
+                  <select
+                    id="projectId"
+                    name="projectId"
+                    value={formData.projectId}
+                    onChange={handleInputChange}
+                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400"
+                  >
+                    <option value="">Select project…</option>
+                    {projects.filter(p => !p.isArchived).map((project) => (
+                      <option key={project.id} value={project.id}>
+                        {project.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="folderId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+                    Folder
+                  </label>
+                  <select
+                    id="folderId"
+                    name="folderId"
+                    value={formData.folderId}
+                    onChange={handleInputChange}
+                    disabled={!formData.projectId}
+                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-600"
+                  >
+                    <option value="">
+                      {formData.projectId ? 'Select folder…' : 'Select a project first'}
+                    </option>
+                    {filteredFolders.map((folder) => (
+                      <option key={folder.id} value={folder.id}>
+                        {folder.name}
                       </option>
                     ))}
                   </select>
@@ -962,6 +1078,20 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                 <span>Department</span>
                 <span className="font-medium text-slate-900 dark:text-slate-100">
                   {departments.find((d) => d.id === formData.departmentId)?.name || '—'}
+                </span>
+              </li>
+              <li className="flex items-center justify-between">
+                <span>Project</span>
+                <span className="font-medium text-slate-900 dark:text-slate-100">
+                  {formData.projectId && formData.projectId !== 'all'
+                    ? (projects.find((p) => p.id === formData.projectId)?.name || '—')
+                    : '—'}
+                </span>
+              </li>
+              <li className="flex items-center justify-between">
+                <span>Folder</span>
+                <span className="font-medium text-slate-900 dark:text-slate-100">
+                  {folders.find((f) => f.id === formData.folderId)?.name || '—'}
                 </span>
               </li>
               <li className="flex items-center justify-between">

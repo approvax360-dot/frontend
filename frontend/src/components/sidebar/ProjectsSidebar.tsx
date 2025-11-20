@@ -1,17 +1,92 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useProjectStore } from '../../stores/projectStore';
 import { useAuth } from '../../contexts/AuthContext';
 import NewProjectModal from './NewProjectModal';
+import NewFolderModal from './NewFolderModal';
+import api from '../../services/api';
+
+interface TaskFolder {
+  id: string;
+  name: string;
+  projectId: string;
+  color?: string | null;
+  description?: string | null;
+  isArchived?: boolean;
+}
 
 const ProjectsSidebar = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { projects, selectedProjectId, selectProject } = useProjectStore();
+  const { 
+    projects, 
+    selectedProjectId, 
+    selectedFolderId,
+    selectProject, 
+    selectFolder,
+    fetchProjects, 
+    loading, 
+    error 
+  } = useProjectStore();
   const { user } = useAuth();
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [folderModalOpen, setFolderModalOpen] = useState(false);
+  const [folderModalProjectId, setFolderModalProjectId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(new Set());
+  const [projectFolders, setProjectFolders] = useState<Record<string, TaskFolder[]>>({});
+
+  // Fetch projects on mount
+  useEffect(() => {
+    fetchProjects();
+  }, [fetchProjects]);
+
+  // Fetch folders for a project
+  const fetchProjectFolders = async (projectId: string) => {
+    try {
+      const response = await api.get(`/task-folders?projectId=${projectId}`);
+      setProjectFolders(prev => ({
+        ...prev,
+        [projectId]: response.data || []
+      }));
+    } catch (error) {
+      console.error('Failed to fetch folders:', error);
+    }
+  };
+
+  // Toggle project expansion
+  const toggleProjectExpansion = (projectId: string) => {
+    setExpandedProjects(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(projectId)) {
+        newSet.delete(projectId);
+      } else {
+        newSet.add(projectId);
+        // Fetch folders when expanding
+        if (!projectFolders[projectId]) {
+          fetchProjectFolders(projectId);
+        }
+      }
+      return newSet;
+    });
+  };
+
+  // Handle folder creation
+  const handleCreateFolder = (projectId: string, e?: React.MouseEvent) => {
+    if (e) {
+      e.stopPropagation();
+    }
+    setFolderModalProjectId(projectId);
+    setFolderModalOpen(true);
+  };
+
+  // Handle folder created callback
+  const handleFolderCreated = () => {
+    if (folderModalProjectId) {
+      fetchProjectFolders(folderModalProjectId);
+    }
+  };
 
   const isAdmin = user?.role === 'admin';
   const baseNavigationLinks = [
@@ -54,7 +129,9 @@ const ProjectsSidebar = () => {
 
   const navigationLinks = [...baseNavigationLinks, ...roleLinks];
 
-  const filteredProjects = projects.filter((project) =>
+  // Filter out 'all' from display (keep it for filtering)
+  const displayProjects = projects.filter(p => p.id !== 'all');
+  const filteredProjects = displayProjects.filter((project) =>
     project.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
@@ -162,29 +239,113 @@ const ProjectsSidebar = () => {
 
             {/* Projects List */}
             <div className="flex-1 overflow-y-auto px-2">
-              {filteredProjects.map((project) => (
-                <button
-                  key={project.id}
-                  onClick={() => selectProject(project.id)}
-                  className={`mb-1 flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors ${
-                    selectedProjectId === project.id
-                      ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400'
-                      : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <div
-                    className="h-3 w-3 flex-shrink-0 rounded-full"
-                    style={{ backgroundColor: project.color || '#6366f1' }}
-                  />
-                  <span className="flex-1 truncate font-medium">
-                    {project.name}
-                  </span>
-                </button>
-              ))}
+              {loading && (
+                <div className="px-3 py-4 text-center text-sm text-slate-500 dark:text-slate-400">
+                  Loading projects...
+                </div>
+              )}
+              
+              {error && (
+                <div className="px-3 py-4 text-center text-sm text-rose-600 dark:text-rose-400">
+                  <p>{error}</p>
+                  <button
+                    onClick={() => fetchProjects()}
+                    className="mt-2 text-xs underline hover:text-rose-700 dark:hover:text-rose-300"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+              
+              {!loading && !error && filteredProjects.map((project) => {
+                const isExpanded = expandedProjects.has(project.id);
+                const folders = projectFolders[project.id] || [];
+                const hasFolders = folders.length > 0;
+                const isProjectSelected = selectedProjectId === project.id;
 
-              {filteredProjects.length === 0 && (
+                return (
+                  <div key={project.id} className="mb-1">
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => selectProject(project.id)}
+                        className={`flex-1 flex items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                          isProjectSelected && !selectedFolderId
+                            ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400'
+                            : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <div
+                          className="h-3 w-3 flex-shrink-0 rounded-full"
+                          style={{ backgroundColor: project.color || '#6366f1' }}
+                        />
+                        <span className="flex-1 truncate font-medium">
+                          {project.name}
+                        </span>
+                      </button>
+                      {hasFolders && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleProjectExpansion(project.id);
+                          }}
+                          className="flex-shrink-0 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 rounded transition-colors"
+                          title={isExpanded ? 'Collapse folders' : 'Expand folders'}
+                        >
+                          <svg
+                            className={`h-4 w-4 transition-transform ${isExpanded ? 'rotate-90' : ''}`}
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                          >
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                          </svg>
+                        </button>
+                      )}
+                      {isAdmin && (
+                        <button
+                          onClick={(e) => handleCreateFolder(project.id, e)}
+                          className="flex-shrink-0 p-1 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 rounded transition-colors"
+                          title="Create folder"
+                        >
+                          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                          </svg>
+                        </button>
+                      )}
+                    </div>
+                    
+                    {/* Folders list */}
+                    {isExpanded && folders.length > 0 && (
+                      <div className="ml-6 mt-1 space-y-1 border-l-2 border-slate-200 pl-3 dark:border-slate-700">
+                        {folders.map((folder) => {
+                          const isFolderSelected = selectedFolderId === folder.id;
+                          return (
+                            <button
+                              key={folder.id}
+                              onClick={() => selectFolder(folder.id, project.id)}
+                              className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors ${
+                                isFolderSelected
+                                  ? 'bg-indigo-100 text-indigo-700 font-medium dark:bg-indigo-900/40 dark:text-indigo-400'
+                                  : 'text-slate-600 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              <div
+                                className="h-2 w-2 flex-shrink-0 rounded-full"
+                                style={{ backgroundColor: folder.color || project.color || '#6366f1' }}
+                              />
+                              <span className="truncate">{folder.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {!loading && !error && filteredProjects.length === 0 && (
                 <div className="px-3 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
-                  No projects found
+                  {searchQuery ? 'No projects found' : 'No projects yet. Create one to get started!'}
                 </div>
               )}
             </div>
@@ -218,7 +379,7 @@ const ProjectsSidebar = () => {
 
         {isCollapsed && (
           <div className="flex flex-1 flex-col items-center gap-2 py-4">
-            {projects.slice(0, 5).map((project) => (
+            {displayProjects.slice(0, 5).map((project) => (
               <button
                 key={project.id}
                 onClick={() => selectProject(project.id)}
@@ -241,8 +402,23 @@ const ProjectsSidebar = () => {
 
       <NewProjectModal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={() => {
+          setIsModalOpen(false);
+          fetchProjects(); // Refresh projects after modal closes
+        }}
       />
+
+      {folderModalOpen && folderModalProjectId && (
+        <NewFolderModal
+          isOpen={folderModalOpen}
+          onClose={() => {
+            setFolderModalOpen(false);
+            setFolderModalProjectId(null);
+          }}
+          projectId={folderModalProjectId}
+          onFolderCreated={handleFolderCreated}
+        />
+      )}
     </>
   );
 };

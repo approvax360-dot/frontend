@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router-dom';
 import { useSnackbar } from 'notistack';
 import { useColumnStore } from '../../stores/columnStore';
 import { useFilterStore } from '../../stores/filterStore';
+import { useProjectStore } from '../../stores/projectStore';
 import { useAuth } from '../../contexts/AuthContext';
 import TasksToolbar from './TasksToolbar';
 import api from '../../services/api';
@@ -416,12 +417,25 @@ const TasksTableView = () => {
   } = useColumnStore();
 
   const filterStore = useFilterStore();
+  const { selectedProjectId, selectedFolderId } = useProjectStore();
 
   useEffect(() => {
     const load = async () => {
       try {
         setLoading(true);
-        const [tasksRes, usersRes] = await Promise.all([api.get('/tasks'), api.get('/users')]);
+        
+        // Build query params based on selected folder/project
+        const params: any = {};
+        if (selectedFolderId) {
+          params.folderId = selectedFolderId; // Folder implies project
+        } else if (selectedProjectId && selectedProjectId !== 'all') {
+          params.projectId = selectedProjectId;
+        }
+        
+        const [tasksRes, usersRes] = await Promise.all([
+          api.get('/tasks', { params }),
+          api.get('/users')
+        ]);
         
         // Handle response - check if data is array or wrapped
         const tasksData = Array.isArray(tasksRes.data) ? tasksRes.data : (tasksRes.data?.tasks || tasksRes.data || []);
@@ -453,7 +467,7 @@ const TasksTableView = () => {
       }
     };
     load();
-  }, [enqueueSnackbar, user]);
+  }, [enqueueSnackbar, user, selectedProjectId, selectedFolderId]); // Refetch when selection changes
 
   const visibleColumnOrder = useMemo(() => {
     return storedColumns

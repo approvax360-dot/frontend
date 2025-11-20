@@ -17,6 +17,11 @@ import dashboardRoutes from './routes/dashboard';
 import documentRoutes from './routes/documents';
 import settingsRoutes from './routes/settings';
 import personalTaskRoutes from './routes/personalTasks';
+import projectRoutes from './routes/projects';
+import taskFolderRoutes from './routes/taskFolders';
+import notificationRoutes from './routes/notifications';
+import projectPermissionRoutes from './routes/projectPermissions';
+import folderPermissionRoutes from './routes/folderPermissions';
 import prisma from './database';
 import cron from 'node-cron';
 import { processRecurringTasks } from './services/recurringTaskService';
@@ -345,6 +350,11 @@ app.use('/api/admin/templates', approvalTemplateRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/documents', documentRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/projects', projectRoutes);
+app.use('/api/projects', projectPermissionRoutes); // Project permissions routes
+app.use('/api/task-folders', taskFolderRoutes);
+app.use('/api/task-folders', folderPermissionRoutes); // Folder permissions routes
+app.use('/api/notifications', notificationRoutes);
 // Register personal tasks routes - FORCE REBUILD v2
 console.log('[Server] About to register personal tasks routes...');
 app.use('/api/personal-tasks', (req, res, next) => {
@@ -459,6 +469,8 @@ const startServer = async () => {
     console.log('  - /api/dashboard');
     console.log('  - /api/documents');
     console.log('  - /api/settings');
+    console.log('  - /api/projects');
+    console.log('  - /api/task-folders');
     console.log('  - /api/personal-tasks ✅');
     console.log('  - Recurring tasks cron job: Daily at 2:00 AM UTC 🔄');
     console.log('');

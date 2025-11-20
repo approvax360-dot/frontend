@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFilterStore } from '../../stores/filterStore';
+import { useProjectStore } from '../../stores/projectStore';
 import { TASK_FLAGS } from '../../types/task';
 import type { TaskFlag } from '../../types/task';
 import ModernCalendar from '../shared/ModernCalendar';
@@ -98,6 +99,9 @@ const TasksToolbar = ({ users, showColumnsButton = false }: TasksToolbarProps) =
     setDueDateRange,
     clearAllFilters,
   } = useFilterStore();
+  
+  const { selectedProjectId, selectedFolderId, getProjectById } = useProjectStore();
+  const selectedProject = selectedProjectId && selectedProjectId !== 'all' ? getProjectById(selectedProjectId) : null;
 
   const [statusOpen, setStatusOpen] = useState(false);
   const [assigneeOpen, setAssigneeOpen] = useState(false);
@@ -180,8 +184,43 @@ const TasksToolbar = ({ users, showColumnsButton = false }: TasksToolbarProps) =
 
   const hasFilters = filterChips.length > 0;
 
+  // Get selection display text
+  const selectionText = useMemo(() => {
+    if (selectedProjectId === 'all') {
+      return 'All Tasks';
+    }
+    if (selectedFolderId && selectedProject) {
+      return `${selectedProject.name} (Folder)`;
+    }
+    if (selectedProject) {
+      return selectedProject.name;
+    }
+    return 'All Tasks';
+  }, [selectedProjectId, selectedFolderId, selectedProject]);
+
+  const selectionColor = useMemo(() => {
+    if (selectedProjectId === 'all') return '#6366f1';
+    return selectedProject?.color || '#6366f1';
+  }, [selectedProjectId, selectedProject]);
+
   return (
     <div className="space-y-3 px-4 py-4 sm:px-6">
+      {/* Selection Indicator */}
+      <div className="flex items-center gap-2 pb-2 border-b border-slate-700/50">
+        <div
+          className="h-3 w-3 rounded-full flex-shrink-0"
+          style={{ backgroundColor: selectionColor }}
+        />
+        <span className="text-sm font-medium text-slate-300">
+          {selectionText}
+          {selectedProjectId === 'all' && (
+            <span className="ml-2 text-xs text-slate-500">
+              (showing tasks from all projects)
+            </span>
+          )}
+        </span>
+      </div>
+      
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-1 flex-wrap items-center gap-3">
           <div className="relative min-w-[220px] flex-1 overflow-hidden rounded-xl border border-slate-700 bg-slate-800/70">
