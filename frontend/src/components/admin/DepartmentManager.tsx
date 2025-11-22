@@ -17,6 +17,7 @@ interface Department {
   _count?: {
     users: number;
     tasks: number;
+    children?: number;
   };
 }
 
@@ -84,8 +85,25 @@ const DepartmentManager = () => {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Are you sure you want to delete this department?')) return;
+    const department = departments.find(d => d.id === id);
+    const hasUsers = (department?._count?.users || 0) > 0;
+    const hasTasks = (department?._count?.tasks || 0) > 0;
+    const hasChildren = (department?._count?.children || 0) > 0 || (department?.children && department.children.length > 0);
+    
+    if (hasUsers || hasTasks || hasChildren) {
+      let reason = '';
+      if (hasUsers) reason = 'This department has assigned users. Please reassign or remove users first.';
+      else if (hasTasks) reason = 'This department has assigned tasks. Please reassign or remove tasks first.';
+      else if (hasChildren) reason = 'This department has child departments. Please delete or move child departments first.';
+      
+      alert(`Cannot delete department: ${reason}`);
+      return;
+    }
+    
+    if (!window.confirm(`Are you sure you want to delete "${department?.name}"? This action cannot be undone.`)) return;
+    
     try {
+      setError(null);
       await api.delete(`/departments/${id}`);
       fetchDepartments();
     } catch (err: any) {
@@ -244,6 +262,7 @@ const DepartmentItem = ({
             <div className="text-slate-100 font-medium">{department.name}</div>
             <div className="text-xs text-slate-400">
               {department._count?.users || 0} users • {department._count?.tasks || 0} tasks
+              {(department._count?.children || 0) > 0 || hasChildren ? ` • ${(department._count?.children || 0) + (hasChildren ? children.length : 0)} sub-departments` : ''}
             </div>
           </div>
         </div>
@@ -256,8 +275,22 @@ const DepartmentItem = ({
           </button>
           <button
             onClick={() => onDelete(department.id)}
-            className="text-rose-400 hover:text-rose-300 px-2 py-1 text-sm"
-            disabled={(department._count?.users || 0) > 0 || (department._count?.tasks || 0) > 0}
+            className="text-rose-400 hover:text-rose-300 px-2 py-1 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+            disabled={
+              (department._count?.users || 0) > 0 || 
+              (department._count?.tasks || 0) > 0 || 
+              (department._count?.children || 0) > 0 ||
+              hasChildren
+            }
+            title={
+              (department._count?.users || 0) > 0 
+                ? 'Cannot delete department with assigned users'
+                : (department._count?.tasks || 0) > 0
+                ? 'Cannot delete department with assigned tasks'
+                : (department._count?.children || 0) > 0 || hasChildren
+                ? 'Cannot delete department with child departments'
+                : 'Delete department'
+            }
           >
             Delete
           </button>

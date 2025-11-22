@@ -8,6 +8,9 @@ import TasksToolbar from './TasksToolbar';
 import TaskRow from './TaskRow';
 import api from '../../services/api';
 
+const cn = (...classes: Array<string | false | null | undefined>) =>
+  classes.filter(Boolean).join(' ');
+
 interface Task {
   id: string;
   title: string;
@@ -224,54 +227,23 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   };
 
   return (
-    <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
-      <div className="relative">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex-1 min-w-0">
-            <TasksToolbar
-              users={users}
-              showColumnsButton={showColumnsButton}
-            />
-          </div>
-          <div className="flex items-center gap-2 flex-shrink-0 pt-4 pr-4">
-            <button
-              onClick={toggleMeMode}
-              className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition whitespace-nowrap ${
-                meMode
-                  ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-              }`}
-              title={meMode ? 'Show all tasks' : 'Show only my tasks'}
-            >
-              {meMode ? 'Me Mode' : 'All Tasks'}
-            </button>
-            <button
-              onClick={fetchData}
-              disabled={loading}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
-              title="Refresh tasks"
-            >
-              <svg
-                className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                />
-              </svg>
-            </button>
-          </div>
-        </div>
+    <div className="flex h-full flex-col bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
+      <div className="sticky top-0 z-20 border-b border-cyan-500/20 bg-slate-950/80 backdrop-blur-xl">
+        <TasksToolbar
+          users={users}
+          showColumnsButton={showColumnsButton}
+          meMode={meMode}
+          onToggleMeMode={toggleMeMode}
+          onRefresh={fetchData}
+          isLoading={loading}
+        />
       </div>
 
-      {/* Mobile: Tabs view (no horizontal scroll) */}
+      {/* Scrollable content area */}
+      <div className="flex-1 overflow-hidden bg-transparent">
+        {/* Mobile: Tabs view (no horizontal scroll) */}
       <div className="px-4 pb-3 sm:hidden">
-        <div className="rounded-xl border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-800">
+        <div className="rounded-2xl border border-cyan-500/25 bg-slate-900/70 p-2 shadow-[0_0_25px_rgba(8,145,178,0.35)] backdrop-blur-xl">
           <div className="flex flex-wrap gap-2">
             {[
               { key: 'all', label: 'All' },
@@ -300,27 +272,43 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       {/* Desktop/Tablet: Single scrollable container for header and body */}
       <div className="hidden flex-1 flex-col sm:flex overflow-hidden">
         <div className="flex-1 overflow-auto">
-          {/* Table header - scrolls with body */}
-          <div className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-800/95">
-            <div className="flex items-center px-4 py-3" style={{ minWidth: '1400px', width: 'max-content' }}>
-              {visibleColumns.map((column) => {
-                // Use listWidth if available, otherwise fall back to width
-                const columnWidth = column.listWidth ?? column.width;
-                return (
-                  <div
-                    key={column.key}
-                    style={{ width: columnWidth, minWidth: columnWidth, maxWidth: columnWidth }}
-                    className="px-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider dark:text-slate-400 flex-shrink-0"
-                  >
-                    {column.label}
-                  </div>
-                );
-              })}
+          {/* Container with min-width for horizontal scrolling */}
+          <div className="min-w-[1400px] rounded-3xl border border-slate-200 dark:border-cyan-500/20 bg-white dark:bg-slate-900/70 shadow-lg dark:shadow-[0_0_40px_rgba(8,145,178,0.35)] backdrop-blur-xl">
+            {/* Header - sticky vertically, scrolls horizontally with content */}
+            <div className="sticky top-0 z-10 border-b border-slate-200 dark:border-cyan-500/30 bg-white dark:bg-slate-950/80 backdrop-blur-xl">
+              <div className="flex items-center px-4 py-3">
+                {visibleColumns.map((column, index) => {
+                  // Use listWidth if available, otherwise fall back to width
+                  const columnWidth = column.listWidth ?? column.width;
+                  const isLast = index === visibleColumns.length - 1;
+                  const isProjectColumn = column.key === 'project';
+                  return (
+                    <div
+                      key={column.key}
+                      style={{ 
+                        width: columnWidth, 
+                        minWidth: columnWidth, 
+                        maxWidth: columnWidth,
+                        ...(isProjectColumn ? { 
+                          position: 'sticky', 
+                          left: 0, 
+                          zIndex: 11
+                        } : {})
+                      }}
+                      className={cn(
+                        'px-3 text-left text-xs font-semibold text-slate-700 dark:text-cyan-300/90 uppercase tracking-wider flex-shrink-0',
+                        !isLast && 'border-r border-slate-200 dark:border-[#1E2A38]',
+                        isProjectColumn && 'sticky left-0 z-10 bg-white dark:bg-[#0F1A2A]'
+                      )}
+                    >
+                      {column.label}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
 
-          {/* Table body - scrolls with header */}
-          <div style={{ minWidth: '1400px', width: 'max-content' }}>
+            {/* Table body - scrolls horizontally with header */}
             {filteredTasks.length === 0 ? (
               <div className="flex h-full items-center justify-center" style={{ minHeight: '400px' }}>
                 <div className="text-center">
@@ -441,6 +429,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
             </div>
           );
         })()}
+      </div>
       </div>
 
       {/* Footer with count */}

@@ -5,6 +5,8 @@ import Sidebar from '../sidebar/Sidebar';
 import BrandLogo from '../BrandLogo';
 import ThemeToggle from '../ThemeToggle';
 import NotificationBell from '../notifications/NotificationBell';
+import FloatingChatButton from '../chat/FloatingChatButton';
+import ChatPanel from '../chat/ChatPanel';
 
 interface AppShellProps {
   header?: ReactNode;
@@ -223,6 +225,10 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
           </div>
         </>
       )}
+
+      {/* Floating Chat Button and Panel */}
+      <FloatingChatButton />
+      <ChatPanel />
     </div>
   );
 };

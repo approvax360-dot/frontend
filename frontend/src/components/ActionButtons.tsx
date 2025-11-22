@@ -37,9 +37,9 @@ export default function ActionButtons({
         return { 
           label: approveBusy ? 'Approving...' : 'Approve', 
           onClick: onApprove, 
-          className: `bg-cyan-400 text-slate-900 hover:bg-cyan-300 focus:ring-cyan-400 ${!canApprove || approveBusy ? 'opacity-60 cursor-not-allowed' : ''}`, 
+          className: `bg-cyan-400 text-slate-900 hover:bg-cyan-300 focus:ring-cyan-400 ${!canApprove || approveBusy ? 'opacity-50 cursor-not-allowed hover:bg-cyan-400' : ''}`, 
           disabled: !canApprove || approveBusy, 
-          title: !canApprove ? 'Only approvers can perform this action' : approveBusy ? 'Approving...' : 'Approve this task'
+          title: !canApprove ? 'This task is not in your approval bucket' : approveBusy ? 'Approving...' : 'Approve this task'
         };
       default:
         return undefined;
@@ -105,9 +105,10 @@ export default function ActionButtons({
                     </div>
                     <button
                       onClick={() => { setMenuOpen(false); onReject(); }}
-                      disabled={rejectBusy}
-                      className="inline-flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-slate-900 transition hover:bg-amber-500/80 disabled:opacity-50 disabled:cursor-not-allowed"
+                      disabled={!canApprove || rejectBusy}
+                      className={`inline-flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-slate-900 transition hover:bg-amber-500/80 ${!canApprove || rejectBusy ? 'opacity-50 cursor-not-allowed' : ''}`}
                       style={{ backgroundColor: 'rgba(245, 158, 11, 0.2)' }}
+                      title={!canApprove ? 'This task is not in your approval bucket' : ''}
                     >
                       <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                       {rejectBusy ? 'Rejecting...' : 'Request Changes…'}

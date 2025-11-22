@@ -1,5 +1,9 @@
 import prisma from '../database';
 import { Task, TaskNode, TaskApprover, ApprovalTemplate } from '@prisma/client';
+import {
+  notifyApprovalRequired,
+  notifyTaskCompleted,
+} from './notificationService';
 
 /**
  * Match an approval template based on conditionJson
@@ -216,7 +220,8 @@ export const generateTaskApprovers360 = async (
  */
 export const processTaskCompletion = async (
   taskId: string,
-  completerUserId: string
+  completerUserId: string,
+  io?: any
 ): Promise<{ success: boolean; error?: string; approvers: TaskApprover[] }> => {
   const task = await prisma.task.findUnique({
     where: { id: taskId },
@@ -273,6 +278,31 @@ export const processTaskCompletion = async (
     data: { status: 'pending_approval' },
   });
 
+  // Send notifications to all approvers
+  if (approvers.length > 0) {
+    try {
+      const task = await prisma.task.findUnique({
+        where: { id: taskId },
+        select: { title: true, amount: true },
+      });
+      
+      await Promise.all(
+        approvers.map((approver) =>
+          notifyApprovalRequired(
+            approver.approverUserId,
+            taskId,
+            task?.title || 'Task',
+            task?.amount || undefined,
+            io
+          )
+        )
+      );
+    } catch (error) {
+      console.error('Failed to send approval notifications:', error);
+      // Don't fail the operation if notifications fail
+    }
+  }
+
   return { success: true, approvers };
 };
 
@@ -281,7 +311,8 @@ export const processTaskCompletion = async (
  */
 export const processApproval = async (
   taskId: string,
-  approverUserId: string
+  approverUserId: string,
+  io?: any
 ): Promise<{ success: boolean; error?: string; isComplete: boolean }> => {
   const task = await prisma.task.findUnique({
     where: { id: taskId },
@@ -335,8 +366,56 @@ export const processApproval = async (
       data: { status: 'completed' },
     });
 
-    // TODO: Send notification to creator (console log for now)
-    console.log(`Task ${taskId} completed. Notifying creator ${task.creatorId}`);
+    // Send notification to creator
+    try {
+      const taskData = await prisma.task.findUnique({
+        where: { id: taskId },
+        include: {
+          creator: { select: { id: true, name: true } },
+        },
+      });
+      
+      const approver = await prisma.user.findUnique({
+        where: { id: approverUserId },
+        select: { name: true },
+      });
+
+      if (taskData && taskData.creator) {
+        await notifyTaskCompleted(
+          taskData.creatorId,
+          taskId,
+          taskData.title,
+          approver?.name || 'Approver',
+          io
+        );
+      }
+    } catch (error) {
+      console.error('Failed to send completion notification:', error);
+    }
+  } else {
+    // Notify next approver if exists
+    try {
+      const nextApprover = task.approvers.find(
+        (a) => a.status === 'pending' && a.levelOrder > currentApprover.levelOrder
+      );
+      
+      if (nextApprover) {
+        const taskData = await prisma.task.findUnique({
+          where: { id: taskId },
+          select: { title: true, amount: true },
+        });
+        
+        await notifyApprovalRequired(
+          nextApprover.approverUserId,
+          taskId,
+          taskData?.title || 'Task',
+          taskData?.amount || undefined,
+          io
+        );
+      }
+    } catch (error) {
+      console.error('Failed to send next approver notification:', error);
+    }
   }
 
   return { success: true, isComplete };
@@ -349,7 +428,8 @@ export const processRejection = async (
   taskId: string,
   approverUserId: string,
   forwardToUserId?: string,
-  rejectionReason?: string
+  rejectionReason?: string,
+  io?: any
 ): Promise<{ success: boolean; error?: string }> => {
   const task = await prisma.task.findUnique({
     where: { id: taskId },
@@ -409,8 +489,32 @@ export const processRejection = async (
     where: { taskId },
   });
 
-  // TODO: Send notification (console log for now)
-  console.log(`Task ${taskId} rejected by ${approverUserId}. Forwarded to ${targetUserId}`);
+  // Send notification to assignee/creator
+  try {
+    const task = await prisma.task.findUnique({
+      where: { id: taskId },
+      select: { title: true },
+    });
+    
+    const approver = await prisma.user.findUnique({
+      where: { id: approverUserId },
+      select: { name: true },
+    });
+
+    if (targetUserId && task) {
+      const { notifyTaskRejected } = await import('./notificationService');
+      await notifyTaskRejected(
+        targetUserId,
+        taskId,
+        task.title,
+        approver?.name || 'Approver',
+        rejectionReason,
+        io
+      );
+    }
+  } catch (error) {
+    console.error('Failed to send rejection notification:', error);
+  }
 
   return { success: true };
 };

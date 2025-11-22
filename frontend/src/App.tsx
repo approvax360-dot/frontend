@@ -1,5 +1,5 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { Routes, Route, Navigate } from 'react-router-dom';
+import { useAuth } from './contexts/AuthContext';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
 import OrganizationSignup from './pages/OrganizationSignup';
@@ -58,12 +58,11 @@ function App() {
   const enableEagleEyeUI = isEagleEyeUIEnabled();
 
   return (
-    <AuthProvider>
+    <>
       {enableEagleEyeUI ? (
         <EagleEyeApp />
       ) : (
-        <Router>
-          <Routes>
+        <Routes>
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
             <Route path="/signup/organization" element={<OrganizationSignup />} />
@@ -135,9 +134,8 @@ function App() {
             />
             <Route path="/" element={<Navigate to="/dashboard" />} />
           </Routes>
-        </Router>
       )}
-    </AuthProvider>
+    </>
   );
 }
 

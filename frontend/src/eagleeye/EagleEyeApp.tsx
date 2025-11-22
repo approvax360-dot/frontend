@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import Login from '../pages/Login';
 import Signup from '../pages/Signup';
@@ -65,13 +65,7 @@ const RoleRoute = ({
 
 const EagleEyeApp = () => {
   return (
-    <Router
-      future={{
-        v7_startTransition: true,
-        v7_relativeSplatPath: true,
-      }}
-    >
-      <Routes>
+    <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/signup/organization" element={<OrganizationSignup />} />
@@ -194,7 +188,6 @@ const EagleEyeApp = () => {
         </Route>
         <Route path="*" element={<Navigate to="/workspace" replace />} />
       </Routes>
-    </Router>
   );
 };
 

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { TaskApprover } from '../types';
 import { format } from 'date-fns';
+import RejectionModal from '../components/RejectionModal';
 
 type FilterStatus = 'all' | 'pending' | 'approved' | 'rejected';
 
@@ -13,6 +14,9 @@ const ApprovalBucket = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<FilterStatus>('pending');
+  const [showRejectionModal, setShowRejectionModal] = useState(false);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [rejectBusy, setRejectBusy] = useState(false);
 
   useEffect(() => {
     fetchApprovals();
@@ -52,15 +56,31 @@ const ApprovalBucket = () => {
       if (action === 'approve') {
         await api.post(`/tasks/${taskId}/approve`);
         alert('Task approved successfully');
+        fetchApprovals();
       } else {
-        const reason = prompt('Reason for rejection (optional):');
-        if (reason === null) return; // User cancelled
-        await api.post(`/tasks/${taskId}/reject`, { reason });
-        alert('Task rejected successfully');
+        // Open rejection modal instead of using prompt
+        setSelectedTaskId(taskId);
+        setShowRejectionModal(true);
       }
-      fetchApprovals();
     } catch (error: any) {
       alert(error.response?.data?.error || 'Action failed');
+    }
+  };
+
+  const handleRejectConfirm = async (reason: string) => {
+    if (!selectedTaskId) return;
+    
+    setRejectBusy(true);
+    try {
+      await api.post(`/tasks/${selectedTaskId}/reject`, { reason: reason || undefined });
+      alert('Task rejected successfully');
+      setShowRejectionModal(false);
+      setSelectedTaskId(null);
+      fetchApprovals();
+    } catch (error: any) {
+      alert(error.response?.data?.error || 'Failed to reject task');
+    } finally {
+      setRejectBusy(false);
     }
   };
 
@@ -347,6 +367,19 @@ const ApprovalBucket = () => {
           </div>
         )}
       </main>
+
+      {/* Rejection Modal */}
+      <RejectionModal
+        isOpen={showRejectionModal}
+        onClose={() => {
+          setShowRejectionModal(false);
+          setSelectedTaskId(null);
+        }}
+        onConfirm={handleRejectConfirm}
+        isLoading={rejectBusy}
+        title="Reject Task"
+        placeholder="Please provide a reason for rejection (optional)..."
+      />
     </div>
   );
 };

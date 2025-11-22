@@ -247,9 +247,6 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave }: TitleCellProps) =
         {busy && <SpinnerMini />}
         {!busy && justSaved && <CheckMini />}
       </div>
-      {task.project?.name && (
-        <span className="text-xs text-slate-400">{task.project.name}</span>
-      )}
     </div>
   );
 };
@@ -390,6 +387,48 @@ const DueDateCell = ({ task, canEdit, busy, justSaved, onChange }: DueDateCellPr
             }
           }}
           placeholder="Due date"
+        />
+      </div>
+      {busy && <SpinnerMini />}
+      {!busy && justSaved && <CheckMini />}
+    </div>
+  );
+};
+
+type StartDateCellProps = {
+  task: TaskRow;
+  canEdit: boolean;
+  busy: boolean;
+  justSaved: boolean;
+  onChange: (value: string | null) => void;
+};
+
+const StartDateCell = ({ task, canEdit, busy, justSaved, onChange }: StartDateCellProps) => {
+  const dateValue = task.startDate ? (() => {
+    try {
+      const date = new Date(task.startDate);
+      return isNaN(date.getTime()) ? null : date;
+    } catch {
+      return null;
+    }
+  })() : null;
+  return (
+    <div className="flex items-center gap-2">
+      <div className={cn('flex-1', (!canEdit || busy) && 'pointer-events-none opacity-60')}>
+        <ModernCalendar
+          value={dateValue}
+          onChange={(date) => {
+            // Convert to date-only string (YYYY-MM-DD) to avoid timezone issues
+            if (date) {
+              const year = date.getFullYear();
+              const month = String(date.getMonth() + 1).padStart(2, '0');
+              const day = String(date.getDate()).padStart(2, '0');
+              onChange(`${year}-${month}-${day}`);
+            } else {
+              onChange(null);
+            }
+          }}
+          placeholder="Start date"
         />
       </div>
       {busy && <SpinnerMini />}
@@ -639,6 +678,39 @@ const TasksTableView = () => {
     }
   };
 
+  const updateStartDate = async (taskId: string, startDate: string | null) => {
+    setSavingMap((prev) => ({ ...prev, [taskId]: 'startDate' }));
+    setLastSavedField((prev) => ({ ...prev, [taskId]: null }));
+    try {
+      // Convert to date-only string (YYYY-MM-DD) to avoid timezone issues
+      const dateOnly = startDate ? (() => {
+        try {
+          const d = new Date(startDate);
+          if (isNaN(d.getTime())) return null;
+          // Get date in local timezone as YYYY-MM-DD
+          const year = d.getFullYear();
+          const month = String(d.getMonth() + 1).padStart(2, '0');
+          const day = String(d.getDate()).padStart(2, '0');
+          return `${year}-${month}-${day}`;
+        } catch {
+          return null;
+        }
+      })() : null;
+      
+      await api.patch(`/tasks/${taskId}`, { startDate: dateOnly });
+      setTasks((prev) =>
+        prev.map((task) => (task.id === taskId ? { ...task, startDate: dateOnly } : task))
+      );
+      setLastSavedField((prev) => ({ ...prev, [taskId]: 'startDate' }));
+      enqueueSnackbar('Start date updated', { variant: 'success' });
+    } catch (error: any) {
+      console.error('Failed to update start date', error);
+      enqueueSnackbar(error.response?.data?.error || 'Failed to update start date', { variant: 'error' });
+    } finally {
+      setSavingMap((prev) => ({ ...prev, [taskId]: null }));
+    }
+  };
+
   const updateDueDate = async (taskId: string, dueDate: string | null) => {
     setSavingMap((prev) => ({ ...prev, [taskId]: 'dueDate' }));
     setLastSavedField((prev) => ({ ...prev, [taskId]: null }));
@@ -789,12 +861,20 @@ const TasksTableView = () => {
         id: 'startDate',
         header: () => 'Start',
         size: columnSizing.startDate ?? 150,
-        cell: (info) => (
-          <div className="flex items-center gap-2 text-sm text-slate-300">
-            <CalendarIcon className="text-slate-500" />
-            {formatDate(info.getValue()) || '—'}
-          </div>
-        ),
+        cell: (info) => {
+          const task = info.row.original;
+          const busy = savingMap[task.id] === 'startDate';
+          const justSaved = lastSavedField[task.id] === 'startDate';
+          return (
+            <StartDateCell
+              task={task}
+              canEdit={!!task.canEdit}
+              busy={busy}
+              justSaved={!!justSaved}
+              onChange={(value) => updateStartDate(task.id, value)}
+            />
+          );
+        },
       }),
       columnHelper.accessor('dueDate', {
         id: 'dueDate',
@@ -849,7 +929,7 @@ const TasksTableView = () => {
         cell: (info) => {
           const task = info.row.original;
           if (!task.project) {
-            return <span className="text-sm text-slate-400">—</span>;
+            return <span className="text-sm text-slate-600 dark:text-slate-400">—</span>;
           }
           return (
             <div className="flex items-center gap-2">
@@ -859,7 +939,7 @@ const TasksTableView = () => {
                   style={{ backgroundColor: task.project.color }}
                 />
               )}
-              <span className="text-sm text-slate-300 truncate">{task.project.name}</span>
+              <span className="text-sm text-slate-900 dark:text-slate-200 truncate">{task.project.name}</span>
             </div>
           );
         },
@@ -869,7 +949,7 @@ const TasksTableView = () => {
         header: () => 'Updated',
         size: columnSizing.updatedAt ?? 170,
         cell: (info) => (
-          <span className="text-sm text-slate-400">
+          <span className="text-sm text-slate-600 dark:text-slate-400">
             {(() => {
               const value = info.getValue();
               if (!value) return '—';
@@ -939,6 +1019,7 @@ const TasksTableView = () => {
     patchTask,
     updateStatus,
     updateAssignee,
+    updateStartDate,
     updateDueDate,
     updateFlag,
     deleteTask,
@@ -1114,28 +1195,38 @@ const TasksTableView = () => {
   }
 
   return (
-    <div className="flex h-full flex-col bg-slate-900">
-      <div className="sticky top-0 z-20 border-b border-slate-800/80 bg-slate-900/95 backdrop-blur-md">
+    <div className="flex h-full flex-col bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
+      <div className="sticky top-0 z-20 border-b border-cyan-500/20 bg-slate-950/80 backdrop-blur-xl">
         <TasksToolbar users={users} />
       </div>
 
-      <div
-        ref={tableContainerRef}
-        className="flex-1 overflow-auto px-4 pb-6 pt-4 sm:px-6"
-        style={{ contain: 'paint', overflowX: 'auto' }}
-      >
-        <div className="rounded-2xl border border-slate-700/80 bg-slate-800/40 shadow-xl shadow-cyan-900/20">
-          <table className="min-w-[1400px] text-sm text-slate-200" style={{ tableLayout: 'auto', width: 'max-content' }}>
-            <thead className="sticky top-0 z-10 bg-slate-900/90 backdrop-blur-md">
+      <div className="flex-1 overflow-hidden bg-gradient-to-br from-slate-50 via-white to-slate-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+        <div
+          ref={tableContainerRef}
+          className="h-full overflow-x-auto overflow-y-auto"
+          style={{ contain: 'paint' }}
+        >
+          <div className="min-w-[1400px] rounded-3xl border border-slate-200 dark:border-cyan-500/20 bg-white dark:bg-slate-900/70 shadow-lg dark:shadow-[0_0_40px_rgba(8,145,178,0.35)] backdrop-blur-xl">
+            <table className="w-full text-sm text-slate-900 dark:text-slate-200 border-collapse" style={{ tableLayout: 'auto' }}>
+              <thead className="sticky top-0 z-10 border-b border-slate-200 dark:border-cyan-500/30 bg-white dark:bg-slate-950/80 backdrop-blur-xl">
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr key={headerGroup.id}>
                   {headerGroup.headers.map((header) => {
                     const columnId = header.column.id;
+                    const isProjectColumn = columnId === 'project';
                     return (
                       <th
                         key={header.id}
                         colSpan={header.colSpan}
-                        style={{ width: `${header.getSize()}px`, minWidth: `${header.getSize()}px` }}
+                        style={{ 
+                          width: `${header.getSize()}px`, 
+                          minWidth: `${header.getSize()}px`,
+                          ...(isProjectColumn ? { 
+                            position: 'sticky', 
+                            left: 0, 
+                            zIndex: 11
+                          } : {})
+                        }}
                         draggable
                         onDragStart={(event) => {
                           // Don't allow drag if clicking on resize handle
@@ -1149,8 +1240,9 @@ const TasksTableView = () => {
                         onDragOver={(event) => event.preventDefault()}
                         onDrop={() => handleHeaderDrop(columnId)}
                         className={cn(
-                          'group relative select-none border-b border-slate-800 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400 transition',
-                          dragColumnId === columnId && 'bg-slate-800/80'
+                          'group relative select-none border-r border-slate-200 dark:border-[#1E2A38] last:border-r-0 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-cyan-300/90 transition',
+                          dragColumnId === columnId && 'bg-slate-100 dark:bg-slate-800/80',
+                          isProjectColumn && 'sticky left-0 z-10 bg-white dark:bg-[#0F1A2A]'
                         )}
                       >
                         {header.isPlaceholder ? null : (
@@ -1240,17 +1332,31 @@ const TasksTableView = () => {
                     key={row.id}
                     ref={(node) => rowVirtualizer.measureElement(node)}
                     data-index={virtualRow.index}
-                    className="group transition-all duration-200 odd:bg-slate-800/30 even:bg-slate-800/10 hover:bg-slate-700/40"
+                    className="group transition-all duration-200 bg-white dark:bg-[#0F1A2A] hover:bg-slate-50 dark:hover:bg-slate-900/90 border-b border-slate-200 dark:border-[#1E2A38] hover:border-slate-300 dark:hover:border-cyan-400/70 shadow-none dark:hover:shadow-[0_0_30px_rgba(8,145,178,0.45)]"
                   >
-                    {row.getVisibleCells().map((cell) => (
-                      <td 
-                        key={cell.id} 
-                        className="px-4 py-3 align-middle"
-                        style={{ width: `${cell.column.getSize()}px`, minWidth: `${cell.column.getSize()}px` }}
-                      >
-                        {cell.column.columnDef.cell?.(cell.getContext())}
-                      </td>
-                    ))}
+                    {row.getVisibleCells().map((cell, cellIndex) => {
+                      const isProjectColumn = cell.column.id === 'project';
+                      return (
+                        <td 
+                          key={cell.id} 
+                          className={cn(
+                            'px-4 py-3 align-middle border-r border-slate-200 dark:border-[#1E2A38] last:border-r-0',
+                            isProjectColumn && 'sticky left-0 z-10 bg-white dark:bg-[#0F1A2A]'
+                          )}
+                          style={{ 
+                            width: `${cell.column.getSize()}px`, 
+                            minWidth: `${cell.column.getSize()}px`,
+                            ...(isProjectColumn ? { 
+                              position: 'sticky', 
+                              left: 0, 
+                              zIndex: 10
+                            } : {})
+                          }}
+                        >
+                          {cell.column.columnDef.cell?.(cell.getContext())}
+                        </td>
+                      );
+                    })}
                   </tr>
                 );
               })}
@@ -1261,8 +1367,9 @@ const TasksTableView = () => {
               )}
             </tbody>
           </table>
+          </div>
         </div>
-        <div className="mt-3 text-sm text-slate-500">
+        <div className="mt-3 px-4 sm:px-6 text-sm text-slate-500 dark:text-slate-400">
           Showing {filteredTasks.length} of {tasks.length} tasks
         </div>
       </div>

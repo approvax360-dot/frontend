@@ -25,7 +25,7 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
   const [isConnected, setIsConnected] = useState(false);
 
   useEffect(() => {
-    const token = localStorage.getItem('accessToken');
+    const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
     if (token) {
       const SOCKET_URL = import.meta.env.VITE_API_URL || 
         (import.meta.env.MODE === 'development' 
@@ -41,6 +41,19 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
       newSocket.on('connect', () => {
         setIsConnected(true);
         console.log('Connected to server');
+        
+        // Join user room for notifications
+        try {
+          const userStr = localStorage.getItem('user');
+          if (userStr) {
+            const user = JSON.parse(userStr);
+            if (user?.id) {
+              newSocket.emit('join', user.id);
+            }
+          }
+        } catch (error) {
+          console.error('Failed to get user from localStorage:', error);
+        }
       });
 
       newSocket.on('disconnect', () => {
@@ -56,6 +69,7 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
     }
   }, []);
 
+  // Always provide context, even if socket is null
   const value = {
     socket,
     isConnected,

@@ -4,19 +4,46 @@ import TasksListView from '../components/tasks/TasksListView';
 import TasksTableView from '../components/tasks/TasksTableView';
 import ColumnsMenu from '../components/tasks/ColumnsMenu';
 import { useProjectStore } from '../stores/projectStore';
+import api from '../services/api';
+
+interface TaskFolder {
+  id: string;
+  name: string;
+  projectId: string;
+  color?: string;
+}
 
 const EagleEyeHome = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [showColumnsMenu, setShowColumnsMenu] = useState(false);
+  const [selectedFolder, setSelectedFolder] = useState<TaskFolder | null>(null);
   const [activeView, setActiveView] = useState<'table' | 'list'>(() => {
     const saved = localStorage.getItem('ee_active_view');
     return (saved === 'list' || saved === 'table') ? (saved as any) : 'table';
   });
-  const { selectedProjectId, getProjectById, selectProject } = useProjectStore();
+  const { selectedProjectId, selectedFolderId, getProjectById, selectProject } = useProjectStore();
   const selectedProject = selectedProjectId && selectedProjectId !== 'all'
     ? getProjectById(selectedProjectId)
     : null;
+
+  // Fetch folder details when folder is selected
+  useEffect(() => {
+    const fetchFolder = async () => {
+      if (selectedFolderId) {
+        try {
+          const response = await api.get(`/task-folders/${selectedFolderId}`);
+          setSelectedFolder(response.data);
+        } catch (error) {
+          console.error('Failed to fetch folder:', error);
+          setSelectedFolder(null);
+        }
+      } else {
+        setSelectedFolder(null);
+      }
+    };
+    fetchFolder();
+  }, [selectedFolderId]);
 
   // Only set to 'all' on initial mount if no project is selected
   // Don't override user's project selection when they click on a project
@@ -32,22 +59,108 @@ const EagleEyeHome = () => {
     navigate('/tasks/create');
   };
 
+  // Get selection color
+  const selectionColor = selectedProjectId === 'all' 
+    ? '#6366f1' 
+    : selectedProject?.color || '#6366f1';
+
+  const handleBreadcrumbClick = (type: 'all' | 'project' | 'folder') => {
+    if (type === 'all') {
+      selectProject('all');
+    } else if (type === 'project' && selectedProjectId && selectedProjectId !== 'all') {
+      selectProject(selectedProjectId);
+    }
+  };
+
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      {/* Project Header */}
-      <div className="border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            {selectedProject && (
-              <div
-                className="h-6 w-6 rounded-md flex-shrink-0"
-                style={{ backgroundColor: selectedProject.color || '#6366f1' }}
-              />
+      {/* Header with Breadcrumb, View Tabs and Actions */}
+      <div className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-900/95">
+        <div className="flex items-center justify-between px-4 py-3">
+          {/* Breadcrumb on Left */}
+          <nav className="flex items-center gap-2 flex-shrink-0" aria-label="Breadcrumb">
+            {selectedProjectId === 'all' ? (
+              <div className="flex items-center gap-2">
+                <div
+                  className="h-3 w-3 rounded-full flex-shrink-0"
+                  style={{ backgroundColor: selectionColor }}
+                />
+                <span className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  All Tasks
+                </span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  (showing tasks from all projects)
+                </span>
+              </div>
+            ) : selectedFolderId && selectedProject && selectedFolder ? (
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => handleBreadcrumbClick('all')}
+                  className="text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition-colors"
+                >
+                  All Tasks
+                </button>
+                <svg className="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+                <button
+                  onClick={() => handleBreadcrumbClick('project')}
+                  className="flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition-colors"
+                >
+                  <div
+                    className="h-2.5 w-2.5 rounded-full flex-shrink-0"
+                    style={{ backgroundColor: selectionColor }}
+                  />
+                  {selectedProject.name}
+                </button>
+                <svg className="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+                <div className="flex items-center gap-1.5">
+                  <div
+                    className="h-2.5 w-2.5 rounded-full flex-shrink-0"
+                    style={{ backgroundColor: selectedFolder.color || selectionColor }}
+                  />
+                  <span className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    {selectedFolder.name}
+                  </span>
+                </div>
+              </div>
+            ) : selectedProject ? (
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => handleBreadcrumbClick('all')}
+                  className="text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition-colors"
+                >
+                  All Tasks
+                </button>
+                <svg className="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+                <div className="flex items-center gap-1.5">
+                  <div
+                    className="h-3 w-3 rounded-full flex-shrink-0"
+                    style={{ backgroundColor: selectionColor }}
+                  />
+                  <span className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    {selectedProject.name}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <div
+                  className="h-3 w-3 rounded-full flex-shrink-0"
+                  style={{ backgroundColor: selectionColor }}
+                />
+                <span className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  All Tasks
+                </span>
+              </div>
             )}
-            <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
-              {selectedProject?.name || 'All Tasks'}
-            </h1>
-          </div>
+          </nav>
+
+          {/* View Tabs and Actions on Right */}
           <div className="flex items-center gap-2">
             {/* View Tabs */}
             <div className="mr-3 hidden rounded-md border border-slate-300 p-0.5 text-xs dark:border-slate-600 sm:flex">

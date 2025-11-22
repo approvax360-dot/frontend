@@ -7,6 +7,8 @@ import swaggerUi from 'swagger-ui-express';
 import YAML from 'yamljs';
 import path from 'path';
 import fs from 'fs';
+import { Server } from 'socket.io';
+import { createServer } from 'http';
 
 import authRoutes from './routes/auth';
 import userRoutes from './routes/users';
@@ -27,6 +29,7 @@ import organizationRoutes from './routes/organizations';
 import superAdminRoutes from './routes/superAdmin';
 import subscriptionPlanRoutes from './routes/subscriptionPlans';
 import subscriptionRoutes from './routes/subscriptions';
+import chatRoutes from './routes/chat';
 import prisma from './database';
 import cron from 'node-cron';
 import { processRecurringTasks } from './services/recurringTaskService';
@@ -36,6 +39,64 @@ dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+
+// Create HTTP server for Socket.IO
+const httpServer = createServer(app);
+const io = new Server(httpServer, {
+  cors: {
+    origin: '*',
+    methods: ['GET', 'POST'],
+    credentials: true,
+  },
+});
+
+// Socket.io connection handling
+io.on('connection', (socket) => {
+  console.log('Client connected:', socket.id);
+
+  // Join user-specific room for notifications
+  socket.on('join', (userId: string) => {
+    socket.join(`user:${userId}`);
+    console.log(`User ${userId} joined their notification room`);
+  });
+
+  // Chat: Join conversation room
+  socket.on('join_conversation', ({ conversationId, userId }: { conversationId: string; userId: string }) => {
+    socket.join(`conversation:${conversationId}`);
+    console.log(`User ${userId} joined conversation ${conversationId}`);
+  });
+
+  // Chat: Leave conversation room
+  socket.on('leave_conversation', ({ conversationId, userId }: { conversationId: string; userId: string }) => {
+    socket.leave(`conversation:${conversationId}`);
+    console.log(`User ${userId} left conversation ${conversationId}`);
+  });
+
+  // Chat: Typing indicator
+  socket.on('typing_start', ({ conversationId, userId, userName }: { conversationId: string; userId: string; userName: string }) => {
+    socket.to(`conversation:${conversationId}`).emit('typing', {
+      conversationId,
+      userId,
+      userName,
+      isTyping: true,
+    });
+  });
+
+  socket.on('typing_stop', ({ conversationId, userId }: { conversationId: string; userId: string }) => {
+    socket.to(`conversation:${conversationId}`).emit('typing', {
+      conversationId,
+      userId,
+      isTyping: false,
+    });
+  });
+
+  socket.on('disconnect', () => {
+    console.log('Client disconnected:', socket.id);
+  });
+});
+
+// Make io available to routes/controllers
+app.set('io', io);
 
 // Trust proxy - Configure securely for Render
 // Render uses a reverse proxy, so we need to trust it, but we should limit to 1 hop
@@ -365,6 +426,7 @@ app.use('/api/organizations', organizationRoutes);
 app.use('/api/super-admin', superAdminRoutes);
 app.use('/api/super-admin/subscription-plans', subscriptionPlanRoutes);
 app.use('/api/subscriptions', subscriptionRoutes);
+app.use('/api/chat', chatRoutes);
 // Register personal tasks routes - FORCE REBUILD v2
 console.log('[Server] About to register personal tasks routes...');
 app.use('/api/personal-tasks', (req, res, next) => {
@@ -485,11 +547,12 @@ const startServer = async () => {
     console.log('  - Recurring tasks cron job: Daily at 2:00 AM UTC 🔄');
     console.log('');
     
-    app.listen(PORT, () => {
+    httpServer.listen(PORT, () => {
       console.log(`🚀 Nagrik TaskFlow Server running on port ${PORT}`);
       console.log(`📚 API Documentation available at http://localhost:${PORT}/api/docs`);
       console.log(`🔒 Environment: ${process.env.NODE_ENV || 'development'}`);
       console.log(`🔗 Test personal tasks route: http://localhost:${PORT}/api/personal-tasks/test`);
+      console.log(`🔔 Socket.IO server initialized`);
     });
   } catch (error) {
     console.error('Failed to start server:', error);

@@ -10,7 +10,12 @@ import {
   calculateNextRecurrenceDate,
   parseRecurrenceRule,
 } from '../services/recurringTaskService';
-import { notifyTaskAssigned } from '../services/notificationService';
+import {
+  notifyTaskAssigned,
+  notifyTaskForwarded,
+  notifyStatusChange,
+  notifyCommentAdded,
+} from '../services/notificationService';
 import path from 'path';
 import fs from 'fs/promises';
 
@@ -220,11 +225,13 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
     // Create notification if task is assigned
     if (task.assigneeId && task.assignee) {
       try {
+        const io = req.app.get('io');
         await notifyTaskAssigned(
           task.assigneeId,
           task.id,
           task.title,
-          req.user!.userId
+          req.user!.userId,
+          io
         );
       } catch (error) {
         // Log error but don't fail task creation
@@ -931,6 +938,20 @@ export const forwardTask = async (req: AuthRequest, res: Response): Promise<void
       },
     });
 
+    // Send notification to new assignee
+    try {
+      const io = req.app.get('io');
+      await notifyTaskForwarded(
+        toUserId,
+        id,
+        updatedTask.title,
+        req.user!.name || req.user!.email || 'Someone',
+        io
+      );
+    } catch (error) {
+      console.error('Failed to send forward notification:', error);
+    }
+
     res.json(node);
   } catch (error: any) {
     console.error('Forward task error:', error);
@@ -964,7 +985,8 @@ export const completeTask = async (req: AuthRequest, res: Response): Promise<voi
     // Get old status before completion
     const oldStatus = task.status;
 
-    const result = await processTaskCompletion(id, req.user!.userId);
+    const io = req.app.get('io');
+    const result = await processTaskCompletion(id, req.user!.userId, io);
 
     if (!result.success) {
       res.status(400).json({ error: result.error });
@@ -1025,7 +1047,8 @@ export const approveTask = async (req: AuthRequest, res: Response): Promise<void
       return;
     }
 
-    const result = await processApproval(id, req.user!.userId);
+    const io = req.app.get('io');
+    const result = await processApproval(id, req.user!.userId, io);
 
     if (!result.success) {
       res.status(400).json({ error: result.error });
@@ -1105,7 +1128,8 @@ export const rejectTask = async (req: AuthRequest, res: Response): Promise<void>
       return;
     }
 
-    const result = await processRejection(id, req.user!.userId, forwardToUserId, reason);
+    const io = req.app.get('io');
+    const result = await processRejection(id, req.user!.userId, forwardToUserId, reason, io);
 
     if (!result.success) {
       res.status(400).json({ error: result.error });
@@ -1866,6 +1890,19 @@ export const addComment = async (req: AuthRequest, res: Response): Promise<void>
       return;
     }
 
+    const task = await prisma.task.findUnique({
+      where: { id },
+      include: {
+        creator: { select: { id: true } },
+        assignee: { select: { id: true } },
+      },
+    });
+
+    if (!task) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
     const comment = await prisma.comment.create({
       data: {
         taskId: id,
@@ -1876,6 +1913,34 @@ export const addComment = async (req: AuthRequest, res: Response): Promise<void>
         user: { select: { id: true, name: true, email: true } },
       },
     });
+
+    // Send notifications to task creator and assignee (if not the commenter)
+    try {
+      const io = req.app.get('io');
+      const userIdsToNotify: string[] = [];
+      if (task.creatorId && task.creatorId !== req.user!.userId) {
+        userIdsToNotify.push(task.creatorId);
+      }
+      if (task.assigneeId && task.assigneeId !== req.user!.userId && !userIdsToNotify.includes(task.assigneeId)) {
+        userIdsToNotify.push(task.assigneeId);
+      }
+
+      if (userIdsToNotify.length > 0) {
+        await Promise.all(
+          userIdsToNotify.map((userId) =>
+            notifyCommentAdded(
+              userId,
+              id,
+              task.title,
+              comment.user.name || comment.user.email,
+              io
+            )
+          )
+        );
+      }
+    } catch (error) {
+      console.error('Failed to send comment notifications:', error);
+    }
 
     res.status(201).json(comment);
   } catch (error: any) {

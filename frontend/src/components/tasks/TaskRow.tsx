@@ -2,6 +2,9 @@ import { useNavigate } from 'react-router-dom';
 import type { ColumnConfig } from '../../stores/columnStore';
 import type { TaskFlag } from '../../types/task';
 
+const cn = (...classes: Array<string | false | null | undefined>) =>
+  classes.filter(Boolean).join(' ');
+
 interface Task {
   id: string;
   title: string;
@@ -241,7 +244,7 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
 
       case 'updatedAt':
         return (
-          <span className="text-sm text-slate-500 dark:text-slate-500">
+          <span className="text-sm text-slate-600 dark:text-slate-400">
             {formatRelativeTime(task.updatedAt)}
           </span>
         );
@@ -260,21 +263,36 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
   return (
     <div
       onClick={handleClick}
-      className="flex items-center border-b border-slate-200 bg-white px-4 py-3 transition-colors hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700/50"
+      className="flex items-center border-b border-slate-200 dark:border-[#1E2A38] bg-white dark:bg-slate-900/40 px-4 py-3 cursor-pointer transition-all duration-200 hover:bg-slate-50 dark:hover:bg-slate-900/90 hover:border-slate-300 dark:hover:border-cyan-400/70 shadow-none dark:hover:shadow-[0_0_30px_rgba(8,145,178,0.45)]"
       style={{ minWidth: '1400px', width: 'max-content' }}
     >
-      {columns.map((column) => {
+      {columns.map((column, index) => {
         if (!column || !column.key) {
           console.warn('[TaskRow] Invalid column:', column);
           return null;
         }
         // Use listWidth if available, otherwise fall back to width
         const columnWidth = column.listWidth ?? column.width;
+        const isLast = index === columns.length - 1;
+        const isProjectColumn = column.key === 'project';
         return (
           <div
             key={column.key}
-            style={{ width: columnWidth, minWidth: columnWidth, maxWidth: columnWidth }}
-            className="px-3 overflow-hidden flex-shrink-0"
+            style={{ 
+              width: columnWidth, 
+              minWidth: columnWidth, 
+              maxWidth: columnWidth,
+              ...(isProjectColumn ? { 
+                position: 'sticky', 
+                left: 0, 
+                zIndex: 10
+              } : {})
+            }}
+            className={cn(
+              'px-3 overflow-hidden flex-shrink-0',
+              !isLast && 'border-r border-slate-200 dark:border-[#1E2A38]',
+              isProjectColumn && 'sticky left-0 z-10 bg-white dark:bg-[#0F1A2A]'
+            )}
           >
             {renderCell(column.key)}
           </div>

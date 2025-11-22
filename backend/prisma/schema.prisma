@@ -69,6 +69,13 @@ model User {
   grantedProjectPermissions ProjectPermission[] @relation("PermissionGrantedBy")
   grantedFolderPermissions FolderPermission[] @relation("FolderPermissionGrantedBy")
 
+  // Chat Relations
+  conversationsCreated Conversation[] @relation("ConversationCreator")
+  chatParticipants ConversationParticipant[] @relation("ChatParticipant")
+  messagesSent Message[] @relation("MessageSender")
+  messagesRead MessageRead[] @relation("MessageReader")
+  messageReactions MessageReaction[] @relation("MessageReactor")
+
   @@map("users")
 }
 
@@ -865,4 +872,99 @@ model SubscriptionPlan {
 
   @@index([isActive])
   @@map("subscription_plans")
+}
+
+// ============================================
+// Chat System
+// ============================================
+
+model Conversation {
+  id          String   @id @default(uuid()) @map("_id")
+  type        String   // 'direct' | 'group'
+  name        String?  // For group chats
+  description String?  
+  avatar      String?  
+  createdById String
+  createdBy   User     @relation("ConversationCreator", fields: [createdById], references: [id])
+  participants ConversationParticipant[]
+  messages    Message[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  lastMessageAt DateTime?
+
+  @@index([type])
+  @@index([createdById])
+  @@map("conversations")
+}
+
+model ConversationParticipant {
+  id             String       @id @default(uuid()) @map("_id")
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation("ChatParticipant", fields: [userId], references: [id], onDelete: Cascade)
+  role           String       @default("member")
+  joinedAt       DateTime     @default(now())
+  lastReadAt     DateTime?
+  muted          Boolean      @default(false)
+  archived       Boolean      @default(false)
+  snoozedUntil   DateTime?    // Snooze mode: hide conversation until this time
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+  @@index([userId, snoozedUntil])
+  @@map("conversation_participants")
+}
+
+model Message {
+  id             String   @id @default(uuid()) @map("_id")
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User     @relation("MessageSender", fields: [senderId], references: [id])
+  content        String
+  type           String   @default("text") // 'text' | 'image' | 'file' | 'system'
+  fileUrl        String?
+  fileName       String?
+  fileSize       Int?
+  replyToId      String?
+  replyTo        Message?  @relation("MessageReply", fields: [replyToId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  replies        Message[] @relation("MessageReply")
+  reactions      MessageReaction[]
+  readBy         MessageRead[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  deletedAt      DateTime?
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+  @@index([replyToId])
+  @@map("messages")
+}
+
+model MessageRead {
+  id        String   @id @default(uuid()) @map("_id")
+  messageId String
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  userId    String
+  user      User     @relation("MessageReader", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  readAt    DateTime @default(now())
+
+  @@unique([messageId, userId])
+  @@index([userId])
+  @@index([messageId])
+  @@map("message_reads")
+}
+
+model MessageReaction {
+  id        String   @id @default(uuid()) @map("_id")
+  messageId String
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  userId    String
+  user      User     @relation("MessageReactor", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  emoji     String
+
+  @@unique([messageId, userId, emoji])
+  @@index([messageId])
+  @@map("message_reactions")
 }

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFilterStore } from '../../stores/filterStore';
-import { useProjectStore } from '../../stores/projectStore';
 import { TASK_FLAGS } from '../../types/task';
 import type { TaskFlag } from '../../types/task';
 import ModernCalendar from '../shared/ModernCalendar';
@@ -8,6 +7,10 @@ import ModernCalendar from '../shared/ModernCalendar';
 interface TasksToolbarProps {
   users: Array<{ id: string; name: string; email: string }>;
   showColumnsButton?: boolean;
+  meMode?: boolean;
+  onToggleMeMode?: () => void;
+  onRefresh?: () => void;
+  isLoading?: boolean;
 }
 
 const STATUS_META = {
@@ -81,7 +84,14 @@ const FilterButton = ({
   </button>
 );
 
-const TasksToolbar = ({ users, showColumnsButton = false }: TasksToolbarProps) => {
+const TasksToolbar = ({ 
+  users, 
+  showColumnsButton = false,
+  meMode,
+  onToggleMeMode,
+  onRefresh,
+  isLoading = false
+}: TasksToolbarProps) => {
   const {
     searchQuery,
     setSearchQuery,
@@ -100,8 +110,7 @@ const TasksToolbar = ({ users, showColumnsButton = false }: TasksToolbarProps) =
     clearAllFilters,
   } = useFilterStore();
   
-  const { selectedProjectId, selectedFolderId, getProjectById } = useProjectStore();
-  const selectedProject = selectedProjectId && selectedProjectId !== 'all' ? getProjectById(selectedProjectId) : null;
+  // Project selection is now shown in the header, not in toolbar
 
   const [statusOpen, setStatusOpen] = useState(false);
   const [assigneeOpen, setAssigneeOpen] = useState(false);
@@ -184,43 +193,8 @@ const TasksToolbar = ({ users, showColumnsButton = false }: TasksToolbarProps) =
 
   const hasFilters = filterChips.length > 0;
 
-  // Get selection display text
-  const selectionText = useMemo(() => {
-    if (selectedProjectId === 'all') {
-      return 'All Tasks';
-    }
-    if (selectedFolderId && selectedProject) {
-      return `${selectedProject.name} (Folder)`;
-    }
-    if (selectedProject) {
-      return selectedProject.name;
-    }
-    return 'All Tasks';
-  }, [selectedProjectId, selectedFolderId, selectedProject]);
-
-  const selectionColor = useMemo(() => {
-    if (selectedProjectId === 'all') return '#6366f1';
-    return selectedProject?.color || '#6366f1';
-  }, [selectedProjectId, selectedProject]);
-
   return (
     <div className="space-y-3 px-4 py-4 sm:px-6">
-      {/* Selection Indicator */}
-      <div className="flex items-center gap-2 pb-2 border-b border-slate-700/50">
-        <div
-          className="h-3 w-3 rounded-full flex-shrink-0"
-          style={{ backgroundColor: selectionColor }}
-        />
-        <span className="text-sm font-medium text-slate-300">
-          {selectionText}
-          {selectedProjectId === 'all' && (
-            <span className="ml-2 text-xs text-slate-500">
-              (showing tasks from all projects)
-            </span>
-          )}
-        </span>
-      </div>
-      
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-1 flex-wrap items-center gap-3">
           <div className="relative min-w-[220px] flex-1 overflow-hidden rounded-xl border border-slate-700 bg-slate-800/70">
@@ -230,7 +204,7 @@ const TasksToolbar = ({ users, showColumnsButton = false }: TasksToolbarProps) =
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               placeholder="Search tasks, assignees, keywords…"
-              className="w-full bg-transparent px-10 py-2 text-sm text-slate-100 placeholder:text-slate-400 focus:outline-none"
+              className="w-full bg-transparent px-10 pr-3 py-2 text-sm text-slate-100 placeholder:text-slate-400 focus:outline-none"
             />
             <svg
               className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
@@ -244,9 +218,6 @@ const TasksToolbar = ({ users, showColumnsButton = false }: TasksToolbarProps) =
               <circle cx="11" cy="11" r="7" />
               <line x1="20" y1="20" x2="16.65" y2="16.65" />
             </svg>
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-full border border-slate-600 px-2 py-0.5 text-[10px] uppercase tracking-wide text-slate-400">
-              ⌘F
-            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -382,44 +353,100 @@ const TasksToolbar = ({ users, showColumnsButton = false }: TasksToolbarProps) =
               )}
             </div>
 
-            <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/60 px-3 py-2 text-sm text-slate-300">
-              <ModernCalendar
-                value={startDateFrom ? (() => {
-                  try {
-                    const date = new Date(startDateFrom);
-                    return isNaN(date.getTime()) ? null : date;
-                  } catch {
-                    return null;
-                  }
-                })() : null}
-                onChange={(date) => setStartDateRange(date ? date.toISOString().split('T')[0] : null, startDateTo)}
-                placeholder="Start"
-              />
-              <span className="text-slate-500 flex-shrink-0">→</span>
-              <ModernCalendar
-                value={dueDateTo ? (() => {
-                  try {
-                    const date = new Date(dueDateTo);
-                    return isNaN(date.getTime()) ? null : date;
-                  } catch {
-                    return null;
-                  }
-                })() : null}
-                onChange={(date) => setDueDateRange(dueDateFrom, date ? date.toISOString().split('T')[0] : null)}
-                placeholder="Due"
-              />
+            {/* Separate Start Date and End Date filters with visual flow - no boxes */}
+            <div className="flex items-center gap-2">
+              {/* Start Date - Icon only */}
+              <div className="relative group">
+                <ModernCalendar
+                  value={startDateFrom ? (() => {
+                    try {
+                      const date = new Date(startDateFrom);
+                      return isNaN(date.getTime()) ? null : date;
+                    } catch {
+                      return null;
+                    }
+                  })() : null}
+                  onChange={(date) => setStartDateRange(date ? date.toISOString().split('T')[0] : null, startDateTo)}
+                  placeholder="From"
+                />
+                <span className="absolute -top-6 left-0 hidden group-hover:block bg-slate-900 text-xs text-slate-300 px-2 py-1 rounded whitespace-nowrap z-50">
+                  Start Date
+                </span>
+              </div>
+              
+              {/* Arrow indicator */}
+              <svg className="h-4 w-4 text-slate-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
+              </svg>
+              
+              {/* End Date - Icon only */}
+              <div className="relative group">
+                <ModernCalendar
+                  value={dueDateTo ? (() => {
+                    try {
+                      const date = new Date(dueDateTo);
+                      return isNaN(date.getTime()) ? null : date;
+                    } catch {
+                      return null;
+                    }
+                  })() : null}
+                  onChange={(date) => setDueDateRange(dueDateFrom, date ? date.toISOString().split('T')[0] : null)}
+                  placeholder="To"
+                />
+                <span className="absolute -top-6 left-0 hidden group-hover:block bg-slate-900 text-xs text-slate-300 px-2 py-1 rounded whitespace-nowrap z-50">
+                  End Date
+                </span>
+              </div>
             </div>
           </div>
         </div>
 
-        {showColumnsButton && (
-          <button
-            type="button"
-            className="rounded-xl border border-slate-700 bg-slate-800/70 px-3 py-2 text-sm font-medium text-slate-200 transition hover:border-cyan-500 hover:text-cyan-200 focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-2 focus:ring-offset-slate-900"
-          >
-            Columns
-          </button>
-        )}
+        {/* Me Mode, Refresh, and Columns buttons - aligned to the right */}
+        <div className="flex items-center gap-2 flex-shrink-0">
+          {onToggleMeMode && (
+            <button
+              onClick={onToggleMeMode}
+              className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition whitespace-nowrap ${
+                meMode
+                  ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+              }`}
+              title={meMode ? 'Show all tasks' : 'Show only my tasks'}
+            >
+              {meMode ? 'Me Mode' : 'All Tasks'}
+            </button>
+          )}
+          {onRefresh && (
+            <button
+              onClick={onRefresh}
+              disabled={isLoading}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
+              title="Refresh tasks"
+            >
+              <svg
+                className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                />
+              </svg>
+            </button>
+          )}
+          {showColumnsButton && (
+            <button
+              type="button"
+              className="rounded-xl border border-slate-700 bg-slate-800/70 px-3 py-2 text-sm font-medium text-slate-200 transition hover:border-cyan-500 hover:text-cyan-200 focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-2 focus:ring-offset-slate-900"
+            >
+              Columns
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -439,11 +466,6 @@ const TasksToolbar = ({ users, showColumnsButton = false }: TasksToolbarProps) =
           >
             Clear all
           </button>
-        )}
-        {!hasFilters && (
-          <span className="text-xs text-slate-500">
-            Tip: use filters or ⌘F to pinpoint tasks quickly.
-          </span>
         )}
       </div>
     </div>

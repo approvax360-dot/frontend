@@ -9,6 +9,7 @@ import ActionButtons from '../components/ActionButtons';
 import CommentsPanel from '../components/CommentsPanel';
 import TimelinePanel from '../components/TimelinePanel';
 import ApprovalBox from '../components/ApprovalBox';
+import RejectionModal from '../components/RejectionModal';
 
 interface TaskUser {
   id: string;
@@ -254,6 +255,8 @@ const TaskDetailNew = () => {
   const [statusBusy, setStatusBusy] = useState(false);
   const [approveBusy, setApproveBusy] = useState(false);
   const [rejectBusy, setRejectBusy] = useState(false);
+  const [showRejectionModal, setShowRejectionModal] = useState(false);
+  const [approvalBucketTaskIds, setApprovalBucketTaskIds] = useState<Set<string>>(new Set());
 
   const isMobile = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -265,7 +268,7 @@ const TaskDetailNew = () => {
     const loadInitial = async () => {
       try {
         setIsLoading(true);
-        await Promise.all([fetchTask(), fetchTimeline(), fetchAttachments(), fetchUsers(), fetchApprovers()]);
+        await Promise.all([fetchTask(), fetchTimeline(), fetchAttachments(), fetchUsers(), fetchApprovers(), fetchApprovalBucket()]);
       } finally {
         setIsLoading(false);
       }
@@ -305,6 +308,21 @@ const TaskDetailNew = () => {
   const fetchUsers = async () => {
     const response = await api.get('/users');
     setUsers(response.data);
+  };
+
+  const fetchApprovalBucket = async () => {
+    try {
+      const response = await api.get('/tasks/approval/bucket?all=true');
+      const approvals = Array.isArray(response.data) ? response.data : [];
+      // Extract task IDs that are pending for current user
+      const pendingTaskIds = approvals
+        .filter((approval: any) => approval.status === 'pending' && approval.task?.id)
+        .map((approval: any) => approval.task.id);
+      setApprovalBucketTaskIds(new Set(pendingTaskIds));
+    } catch (error) {
+      console.error('Failed to fetch approval bucket:', error);
+      setApprovalBucketTaskIds(new Set());
+    }
   };
 
   const isAssignee = task && user?.id === task.assignee?.id;
@@ -501,15 +519,14 @@ const TaskDetailNew = () => {
     }
   };
 
-  const handleReject = async () => {
+  const handleReject = async (reason: string = '') => {
     if (!id || rejectBusy) return;
-    const reason = prompt('Reason for rejection (optional):');
-    if (reason === null) return; // User cancelled
     
     setRejectBusy(true);
     try {
       const response = await api.post(`/tasks/${id}/reject`, { reason: reason || undefined });
-      await Promise.all([fetchTask(), fetchTimeline(), fetchApprovers()]);
+      await Promise.all([fetchTask(), fetchTimeline(), fetchApprovers(), fetchApprovalBucket()]);
+      setShowRejectionModal(false); // Close modal on success
       if (response.data?.message) {
         console.log('Rejected:', response.data.message);
       }
@@ -522,14 +539,25 @@ const TaskDetailNew = () => {
     }
   };
 
-  // Check if current user can approve (they are in pending approvers)
+  // Check if current user can approve (they are in pending approvers AND task is in approval bucket)
   const canApprove = useMemo(() => {
-    if (!user || !approvers || approvers.length === 0) return false;
-    const pendingApprover = approvers.find(
-      (a: any) => a.status === 'pending' && a.approverUserId === user.id
-    );
-    return !!pendingApprover;
-  }, [user, approvers]);
+    if (!user || !task) return false;
+    
+    // Check if task is in approval bucket with pending status
+    const isInApprovalBucket = approvalBucketTaskIds.has(task.id);
+    
+    // Also check if user is in pending approvers list
+    if (approvers && approvers.length > 0) {
+      const pendingApprover = approvers.find(
+        (a: any) => a.status === 'pending' && a.approverUserId === user.id
+      );
+      // Task must be in approval bucket AND user must be a pending approver
+      return isInApprovalBucket && !!pendingApprover;
+    }
+    
+    // If no approvers list, just check approval bucket
+    return isInApprovalBucket;
+  }, [user, approvers, task, approvalBucketTaskIds]);
 
   const isPendingApproval = task?.status === 'pending_approval';
 
@@ -793,9 +821,9 @@ const TaskDetailNew = () => {
 
           <ActionButtons
             task={task}
-            canApprove={isAdmin}
+            canApprove={canApprove}
             onApprove={handleApprove}
-            onReject={handleReject}
+            onReject={() => setShowRejectionModal(true)}
             onForward={() => setShowForward(true)}
             onComplete={submitForApproval}
             onStart={() => updateStatus('in_progress')}
@@ -914,7 +942,7 @@ const TaskDetailNew = () => {
                     approvalType={task.approvalType || '360'}
                     taskId={task.id}
                     onApprove={handleApprove}
-                    onReject={handleReject}
+                    onReject={() => setShowRejectionModal(true)}
                     canApprove={canApprove}
                     isPending={isPendingApproval}
                   />
@@ -979,6 +1007,16 @@ const TaskDetailNew = () => {
           </div>
         </div>
       )}
+
+      {/* Rejection Modal */}
+      <RejectionModal
+        isOpen={showRejectionModal}
+        onClose={() => setShowRejectionModal(false)}
+        onConfirm={handleReject}
+        isLoading={rejectBusy}
+        title="Reject Task"
+        placeholder="Please provide a reason for rejection (optional)..."
+      />
     </div>
   );
 };
