@@ -138,6 +138,11 @@ export const getDocumentById = async (req: AuthRequest, res: Response): Promise<
   try {
     const { id } = req.params;
 
+    if (!id) {
+      res.status(400).json({ error: 'Document ID is required' });
+      return;
+    }
+
     const document = await prisma.document.findUnique({
       where: { id },
       include: {
@@ -149,13 +154,11 @@ export const getDocumentById = async (req: AuthRequest, res: Response): Promise<
           },
         },
         folder: {
-          include: {
-            department: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
+          select: {
+            id: true,
+            name: true,
+            description: true,
+            color: true,
           },
         },
         department: {
@@ -210,7 +213,6 @@ export const getDocumentById = async (req: AuthRequest, res: Response): Promise<
                 email: true,
               },
             },
-            // Note: task relation removed - use taskId field to fetch task separately if needed
           },
           orderBy: {
             itemNumber: 'asc',
@@ -230,20 +232,7 @@ export const getDocumentById = async (req: AuthRequest, res: Response): Promise<
             role: 'asc',
           },
         },
-        approvers: {
-          include: {
-            approver: {
-              select: {
-                id: true,
-                name: true,
-                email: true,
-              },
-            },
-          },
-          orderBy: {
-            levelOrder: 'asc',
-          },
-        },
+        // Note: approvers are fetched separately to handle deleted users
         attachments: {
           orderBy: {
             createdAt: 'desc',
@@ -271,10 +260,69 @@ export const getDocumentById = async (req: AuthRequest, res: Response): Promise<
       return;
     }
 
-    res.json(document);
+    // Fetch approvers separately to handle cases where approver user was deleted
+    // We use a try-catch here because some approvers might reference deleted users
+    let approvers: any[] = [];
+    try {
+      approvers = await prisma.documentApprover.findMany({
+        where: {
+          documentId: id,
+        },
+        include: {
+          approver: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
+        },
+        orderBy: {
+          levelOrder: 'asc',
+        },
+      });
+      // Filter out any approvers where the approver user was deleted
+      approvers = approvers.filter((a: any) => a.approver !== null);
+    } catch (approverError: any) {
+      console.warn('Failed to fetch approvers, continuing without them:', approverError.message);
+      // Continue without approvers if there's an error
+    }
+
+    // Add approvers to document
+    const documentWithApprovers = {
+      ...document,
+      approvers,
+    };
+
+    res.json(documentWithApprovers);
   } catch (error: any) {
+    const documentId = req.params.id;
     console.error('Get document error:', error);
-    res.status(500).json({ error: 'Failed to fetch document' });
+    console.error('Error message:', error.message);
+    console.error('Error stack:', error.stack);
+    console.error('Error code:', error.code);
+    console.error('Error meta:', error.meta);
+    console.error('Document ID:', documentId);
+    
+    // Check for specific Prisma errors
+    if (error.code === 'P2025') {
+      res.status(404).json({ error: 'Document not found' });
+      return;
+    }
+    
+    if (error.code === 'P2003') {
+      res.status(500).json({ 
+        error: 'Database constraint violation',
+        details: 'A referenced record does not exist'
+      });
+      return;
+    }
+    
+    res.status(500).json({ 
+      error: 'Failed to fetch document',
+      details: error.message || 'Unknown error',
+      code: error.code || 'UNKNOWN'
+    });
   }
 };
 
