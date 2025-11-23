@@ -227,8 +227,8 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   };
 
   return (
-    <div className="flex h-full flex-col bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
-      <div className="sticky top-0 z-20 border-b border-cyan-500/20 bg-slate-950/80 backdrop-blur-xl">
+    <div className="flex h-full flex-col bg-slate-50 dark:bg-gradient-to-br dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+      <div className="sticky top-0 z-20 border-b border-slate-200 dark:border-cyan-500/20 bg-white/80 dark:bg-slate-950/80 backdrop-blur-xl">
         <TasksToolbar
           users={users}
           showColumnsButton={showColumnsButton}
@@ -243,7 +243,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       <div className="flex-1 overflow-hidden bg-transparent">
         {/* Mobile: Tabs view (no horizontal scroll) */}
       <div className="px-4 pb-3 sm:hidden">
-        <div className="rounded-2xl border border-cyan-500/25 bg-slate-900/70 p-2 shadow-[0_0_25px_rgba(8,145,178,0.35)] backdrop-blur-xl">
+        <div className="rounded-2xl border border-slate-200 dark:border-cyan-500/25 bg-white dark:bg-slate-900/70 p-2 shadow-[0_0_25px_rgba(8,145,178,0.35)] backdrop-blur-xl">
           <div className="flex flex-wrap gap-2">
             {[
               { key: 'all', label: 'All' },
@@ -273,7 +273,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       <div className="hidden flex-1 flex-col sm:flex overflow-hidden">
         <div className="flex-1 overflow-auto">
           {/* Container with min-width for horizontal scrolling */}
-          <div className="min-w-[1400px] rounded-3xl border border-slate-200 dark:border-cyan-500/20 bg-white dark:bg-slate-900/70 shadow-lg dark:shadow-[0_0_40px_rgba(8,145,178,0.35)] backdrop-blur-xl">
+          <div className="min-w-full w-fit rounded-3xl border border-slate-200 dark:border-cyan-500/20 bg-white dark:bg-slate-900/70 shadow-lg dark:shadow-[0_0_40px_rgba(8,145,178,0.35)] backdrop-blur-xl">
             {/* Header - sticky vertically, scrolls horizontally with content */}
             <div className="sticky top-0 z-10 border-b border-slate-200 dark:border-cyan-500/30 bg-white dark:bg-slate-950/80 backdrop-blur-xl">
               <div className="flex items-center px-4 py-3">

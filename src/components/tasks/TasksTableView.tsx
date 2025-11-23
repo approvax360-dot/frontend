@@ -1,5 +1,6 @@
 import {
   createColumnHelper,
+  flexRender,
   getCoreRowModel,
   getSortedRowModel,
   useReactTable,
@@ -36,7 +37,7 @@ type TaskRow = {
   updatedAt: string;
   canEdit?: boolean;
   assignee?: { id: string; name: string; email: string } | null;
-  project?: { id: string; name: string } | null;
+  project?: { id: string; name: string; color?: string } | null;
   latestComment?: { id: string; content: string; createdAt: string; user: { id: string; name: string; email: string } } | null;
 };
 
@@ -239,7 +240,7 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave }: TitleCellProps) =
           }}
           disabled={!canEdit || busy}
           className={cn(
-            'w-full truncate rounded-md border border-transparent bg-transparent text-sm font-medium text-slate-100 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
+            'w-full truncate rounded-md border border-transparent bg-transparent text-sm font-medium text-slate-900 dark:text-slate-100 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
             (!canEdit || busy) && 'cursor-not-allowed opacity-70'
           )}
           placeholder="Task title"
@@ -266,7 +267,7 @@ const StatusCell = ({ task, canEdit, busy, justSaved, onChange }: StatusCellProp
       onChange={(event) => onChange(event.target.value)}
       disabled={!canEdit || busy}
       className={cn(
-        'rounded-lg border border-transparent bg-slate-800/60 px-3 py-1.5 text-sm font-medium text-slate-100 transition focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
+        'rounded-lg border border-transparent bg-white dark:bg-slate-800/60 px-3 py-1.5 text-sm font-medium text-slate-900 dark:text-slate-100 transition focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
         (!canEdit || busy) && 'cursor-not-allowed opacity-60'
       )}
     >
@@ -304,7 +305,7 @@ const AssigneeCell = ({
       onChange={(event) => onChange(event.target.value || null)}
       disabled={!canEdit || busy}
       className={cn(
-        'w-full rounded-lg border border-transparent bg-slate-800/60 px-3 py-1.5 text-sm text-slate-100 transition hover:bg-slate-800 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
+        'w-full rounded-lg border border-transparent bg-white dark:bg-slate-800/60 px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 transition hover:bg-slate-50 dark:hover:bg-slate-800 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
         (!canEdit || busy) && 'cursor-not-allowed opacity-60'
       )}
     >
@@ -337,7 +338,7 @@ const FlagCell = ({ task, canEdit, busy, justSaved, onChange }: FlagCellProps) =
         onChange={(event) => onChange(event.target.value as TaskFlag)}
         disabled={!canEdit || busy}
         className={cn(
-          'rounded-lg border border-transparent bg-slate-800/60 px-3 py-1.5 text-sm text-slate-100 transition focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
+          'rounded-lg border border-transparent bg-white dark:bg-slate-800/60 px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 transition focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
           (!canEdit || busy) && 'cursor-not-allowed opacity-60'
         )}
       >
@@ -1099,7 +1100,7 @@ const TasksTableView = () => {
 
   if (loading) {
     return (
-      <div className="flex h-full items-center justify-center bg-slate-900">
+      <div className="flex h-full items-center justify-center bg-slate-50 dark:bg-slate-900">
         <div className="flex flex-col items-center gap-3">
           <SpinnerMini className="h-6 w-6 border-4 border-cyan-500/60" />
           <p className="text-sm text-slate-400">Loading tasks…</p>
@@ -1110,7 +1111,7 @@ const TasksTableView = () => {
 
   if (isMobile) {
     return (
-      <div className="flex h-full flex-col bg-slate-900">
+      <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
         <TasksToolbar users={users} />
         <div className="flex-1 space-y-3 overflow-y-auto px-4 pb-6 pt-4">
           {filteredTasks.map((task) => (
@@ -1120,7 +1121,7 @@ const TasksTableView = () => {
             >
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-base font-semibold text-slate-100">{task.title}</h3>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">{task.title}</h3>
                   <p className="text-xs text-slate-500">{task.project?.name ?? '—'}</p>
                 </div>
                 <span
@@ -1195,8 +1196,8 @@ const TasksTableView = () => {
   }
 
   return (
-    <div className="flex h-full flex-col bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
-      <div className="sticky top-0 z-20 border-b border-cyan-500/20 bg-slate-950/80 backdrop-blur-xl">
+    <div className="flex h-full flex-col bg-slate-50 dark:bg-gradient-to-br dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+      <div className="sticky top-0 z-20 border-b border-slate-200 dark:border-cyan-500/20 bg-white/80 dark:bg-slate-950/80 backdrop-blur-xl">
         <TasksToolbar users={users} />
       </div>
 
@@ -1255,7 +1256,7 @@ const TasksTableView = () => {
                               if (event.key === 'Enter') header.column.toggleSorting();
                             }}
                           >
-                            {header.column.columnDef.header?.(header.getContext())}
+                            {flexRender(header.column.columnDef.header, header.getContext())}
                             {{
                               asc: '▲',
                               desc: '▼',
@@ -1353,7 +1354,7 @@ const TasksTableView = () => {
                             } : {})
                           }}
                         >
-                          {cell.column.columnDef.cell?.(cell.getContext())}
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
                         </td>
                       );
                     })}
