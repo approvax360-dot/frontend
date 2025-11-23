@@ -11,6 +11,7 @@ const ChatSidebar = () => {
     selectConversation,
     totalUnreadCount,
     createConversation,
+    fetchConversations,
   } = useChatStore();
   const { user } = useAuth();
   const [showNewChat, setShowNewChat] = useState(false);
@@ -132,10 +133,13 @@ const ChatSidebar = () => {
   const handleStartConversation = async (targetUserId: string) => {
     try {
       const conversation = await createConversation('direct', [targetUserId]);
-      // Refresh conversations list to ensure it's up to date
-      await fetchConversations();
-      // Select the newly created conversation
+      
+      // Select immediately
       selectConversation(conversation.id);
+      
+      // Wait for fetch to ensure list is updated before clearing state
+      await fetchConversations();
+      
       setShowNewChat(false);
       setUserSearchQuery('');
       setSearchResults([]);

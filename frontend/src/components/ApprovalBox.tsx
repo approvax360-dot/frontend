@@ -1,4 +1,5 @@
 import ApprovalPreview from './ApprovalPreview';
+import { format } from 'date-fns';
 
 interface Approver {
   id: string;
@@ -39,10 +40,12 @@ export default function ApprovalBox({
   const pendingApprovers = approvers.filter((a) => a.status === 'pending');
   const approvedCount = approvers.filter((a) => a.status === 'approved').length;
   const rejectedCount = approvers.filter((a) => a.status === 'rejected').length;
+  const sortedApprovers = [...approvers].sort((a, b) => a.levelOrder - b.levelOrder);
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-      <header className="border-b border-slate-100 px-3 py-2 sm:px-4 sm:py-3 dark:border-slate-700">
+    <div className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800 print:border print:border-slate-300 print:rounded-none print:shadow-none">
+      {/* Screen View Header */}
+      <header className="no-print border-b border-slate-100 px-3 py-2 sm:px-4 sm:py-3 dark:border-slate-700">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <svg
@@ -84,7 +87,54 @@ export default function ApprovalBox({
       </header>
 
       <div className="px-3 py-3 sm:px-4 sm:py-4">
-        <ApprovalPreview approvers={approvers} approvalType={approvalType} />
+        {/* Print View - Minimalistic Table */}
+        <div className="hidden print:block">
+          <table className="w-full border-collapse print:border print:border-slate-300">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800/50 print:bg-slate-100 print:border-b print:border-slate-300">
+                <th className="px-3 py-1.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black print:border-r print:border-slate-300">Level</th>
+                <th className="px-3 py-1.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black print:border-r print:border-slate-300">Approver</th>
+                <th className="px-3 py-1.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black print:border-r print:border-slate-300">Status</th>
+                <th className="px-3 py-1.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black">Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sortedApprovers.map((approver) => (
+                <tr
+                  key={approver.id}
+                  className="border-b border-slate-100 dark:border-slate-700/50 print:border-b print:border-slate-300"
+                >
+                  <td className="px-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 print:text-black print:border-r print:border-slate-300">
+                    {approver.levelOrder}
+                  </td>
+                  <td className="px-3 py-2 text-sm text-slate-900 dark:text-slate-100 print:text-black print:border-r print:border-slate-300">
+                    {approver.approver?.name || 'Unknown'}
+                  </td>
+                  <td className="px-3 py-2 text-sm print:text-black print:border-r print:border-slate-300">
+                    <span className={`capitalize ${
+                      approver.status === 'approved' ? 'text-green-700 dark:text-green-400 print:text-black' :
+                      approver.status === 'rejected' ? 'text-red-700 dark:text-red-400 print:text-black' :
+                      'text-slate-600 dark:text-slate-400 print:text-black'
+                    }`}>
+                      {approver.status}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 text-sm text-slate-600 dark:text-slate-400 print:text-black">
+                    {approver.approvedAt 
+                      ? format(new Date(approver.approvedAt), 'MMM d, yyyy')
+                      : '-'
+                    }
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Screen View - Visual Preview */}
+        <div className="no-print">
+          <ApprovalPreview approvers={approvers} approvalType={approvalType} />
+        </div>
 
         {/* Action Buttons for Current User if they can approve */}
         {canApprove && isPending && pendingApprovers.length > 0 && (

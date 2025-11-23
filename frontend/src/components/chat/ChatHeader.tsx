@@ -8,8 +8,24 @@ const ChatHeader = () => {
   const [showMenu, setShowMenu] = useState(false);
   const [showSnoozeMenu, setShowSnoozeMenu] = useState(false);
 
+  // FALLBACK: If conversation not in list, try to use active ID to show *something* or nothing
+  // Ideally, we should fetch it, but for now let's just be safe
   const conversation = conversations.find((c) => c.id === activeConversationId);
-  if (!conversation) return null;
+  
+  if (!conversation) {
+    // OPTIONAL: Show a loading header instead of null
+    return (
+      <div className="flex items-center justify-between border-b border-slate-700/50 bg-slate-800/50 p-4">
+        <div className="flex items-center gap-3">
+           <div className="h-10 w-10 rounded-full bg-slate-700 animate-pulse" />
+           <div className="h-4 w-32 bg-slate-700 rounded animate-pulse" />
+        </div>
+        <button onClick={() => setPanelOpen(false)} className="text-slate-400">
+          <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+        </button>
+      </div>
+    );
+  }
 
   const getConversationName = () => {
     if (conversation.type === 'group') return conversation.name || 'Group Chat';
@@ -159,12 +175,15 @@ const ChatHeader = () => {
             )} */}
           </div>
           <div className="flex items-center gap-2 mt-1">
-            {conversation.type === 'direct' && participantEmail && (
+            {conversation.type === 'direct' && (
               <>
-                <p className="text-sm text-slate-300 truncate font-medium">{participantEmail}</p>
-                {/* Status placeholder */}
-                {/* <span className="text-xs text-slate-500">•</span>
-                <span className="text-xs text-green-400">Online</span> */}
+                {participantEmail && (
+                  <p className="text-sm text-slate-300 truncate font-medium">{participantEmail}</p>
+                )}
+                
+                {/* ENABLED STATUS */}
+                <span className="text-xs text-slate-500 mx-1">•</span>
+                <span className="text-xs text-slate-400">Offline</span>
               </>
             )}
             {conversation.type === 'group' && (

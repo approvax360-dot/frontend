@@ -55,6 +55,10 @@ const MessageList = () => {
   }
   
   if (conversationMessages.length === 0) {
+    // Get participant name for better UX
+    const otherParticipant = activeConversation?.participants.find(p => p.id !== user?.id);
+    const name = otherParticipant?.name || activeConversation?.name || "them";
+
     return (
       <div className="flex flex-1 items-center justify-center p-8 text-center">
         <div className="max-w-sm">
@@ -63,8 +67,12 @@ const MessageList = () => {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
             </svg>
           </div>
-          <h3 className="text-base font-semibold text-slate-200 mb-2">No messages yet</h3>
-          <p className="text-sm text-slate-400">Start the conversation by sending a message</p>
+          <h3 className="text-base font-semibold text-slate-200 mb-2">
+            No messages yet
+          </h3>
+          <p className="text-sm text-slate-400">
+            Start the conversation with <span className="text-cyan-400 font-medium">{name}</span> by sending a message.
+          </p>
         </div>
       </div>
     );

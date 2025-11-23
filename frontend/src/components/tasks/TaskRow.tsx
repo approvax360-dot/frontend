@@ -227,7 +227,7 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
         }
         return (
           <div className="flex flex-col gap-1">
-            <span className="text-sm text-slate-300 line-clamp-2">{comment.content}</span>
+            <span className="text-sm text-slate-600 dark:text-slate-300 line-clamp-2">{comment.content}</span>
             <span className="text-xs text-slate-500">
               {comment.user.name} • {(() => {
                 try {
@@ -264,7 +264,7 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
     <div
       onClick={handleClick}
       className="flex items-center border-b border-slate-200 dark:border-[#1E2A38] bg-white dark:bg-slate-900/40 px-4 py-3 cursor-pointer transition-all duration-200 hover:bg-slate-50 dark:hover:bg-slate-900/90 hover:border-slate-300 dark:hover:border-cyan-400/70 shadow-none dark:hover:shadow-[0_0_30px_rgba(8,145,178,0.45)]"
-      style={{ minWidth: '1400px', width: 'max-content' }}
+      style={{ width: 'max-content' }}
     >
       {columns.map((column, index) => {
         if (!column || !column.key) {

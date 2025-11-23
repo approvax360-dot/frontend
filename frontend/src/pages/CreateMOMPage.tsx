@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import api from '../services/api';
 import { useProjectStore } from '../stores/projectStore';
 import ModernCalendar from '../components/shared/ModernCalendar';
+import ParticipantInput from '../components/mom/ParticipantInput';
+import AgendaItemsTable from '../components/mom/AgendaItemsTable';
 
 interface User {
   id: string;
@@ -65,17 +67,10 @@ const CreateMOMPage = () => {
     conclusion: '',
   });
 
-  const [participants, setParticipants] = useState<Participant[]>([]);
+  // Split participants into To and CC
+  const [toParticipants, setToParticipants] = useState<Participant[]>([]);
+  const [ccParticipants, setCcParticipants] = useState<Participant[]>([]);
   const [agendaItems, setAgendaItems] = useState<AgendaItem[]>([]);
-  const [newParticipant, setNewParticipant] = useState<Participant>({
-    role: 'attendee',
-  });
-  const [newAgendaItem, setNewAgendaItem] = useState<Partial<AgendaItem>>({
-    category: 'discussion',
-    actionRequired: false,
-    autoCreateTask: true,
-    followUpRequired: false,
-  });
 
   useEffect(() => {
     fetchData();
@@ -141,14 +136,16 @@ const CreateMOMPage = () => {
         conclusion: doc.conclusion || '',
       });
       
-      // Load participants
+      // Load participants - split into To and CC
       if (doc.participants) {
-        setParticipants(doc.participants.map((p: any) => ({
+        const allParticipants = doc.participants.map((p: any) => ({
           userId: p.userId || undefined,
           role: p.role || 'attendee',
           name: p.name || undefined,
           email: p.email || undefined,
-        })));
+        }));
+        setToParticipants(allParticipants.filter((p: Participant) => p.role === 'attendee'));
+        setCcParticipants(allParticipants.filter((p: Participant) => p.role === 'cc'));
       }
       
       // Load agenda items
@@ -184,63 +181,6 @@ const CreateMOMPage = () => {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const addParticipant = () => {
-    // Validate: must have either userId OR both name and email
-    if (!newParticipant.userId && (!newParticipant.name || !newParticipant.email)) {
-      alert('Please select a user or enter both name and email for external participant');
-      return;
-    }
-
-    // Add participant
-    setParticipants([...participants, { ...newParticipant }]);
-    
-    // Clear all fields properly
-    setNewParticipant({
-      role: 'attendee',
-      userId: undefined,
-      name: undefined,
-      email: undefined,
-    });
-  };
-
-  const removeParticipant = (index: number) => {
-    setParticipants(participants.filter((_, i) => i !== index));
-  };
-
-  const addAgendaItem = () => {
-    if (newAgendaItem.title) {
-      const item: AgendaItem = {
-        itemNumber: agendaItems.length + 1,
-        title: newAgendaItem.title || '',
-        description: newAgendaItem.description || '',
-        category: (newAgendaItem.category as any) || 'discussion',
-        actionRequired: newAgendaItem.actionRequired || false,
-        assignedToId: newAgendaItem.assignedToId,
-        dueDate: newAgendaItem.dueDate,
-        priority: newAgendaItem.priority,
-        autoCreateTask: newAgendaItem.autoCreateTask !== false,
-        decision: newAgendaItem.decision,
-        decisionMakerId: newAgendaItem.decisionMakerId,
-        decisionDate: newAgendaItem.decisionDate,
-        followUpRequired: newAgendaItem.followUpRequired || false,
-        followUpDate: newAgendaItem.followUpDate,
-      };
-      setAgendaItems([...agendaItems, item]);
-      setNewAgendaItem({
-        category: 'discussion',
-        actionRequired: false,
-        autoCreateTask: true,
-        followUpRequired: false,
-      });
-    }
-  };
-
-  const removeAgendaItem = (index: number) => {
-    setAgendaItems(agendaItems.filter((_, i) => i !== index).map((item, idx) => ({
-      ...item,
-      itemNumber: idx + 1,
-    })));
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -250,8 +190,8 @@ const CreateMOMPage = () => {
       return;
     }
 
-    if (participants.length === 0) {
-      alert('Please add at least one participant');
+    if (toParticipants.length === 0) {
+      alert('Please add at least one participant in the To field');
       return;
     }
 
@@ -289,7 +229,7 @@ const CreateMOMPage = () => {
         summary: formData.summary || undefined,
         notes: formData.notes || undefined,
         conclusion: formData.conclusion || undefined,
-        participants,
+        participants: [...toParticipants, ...ccParticipants],
         agendaItems: agendaItems.map((item) => ({
           title: item.title,
           description: item.description,
@@ -371,73 +311,71 @@ const CreateMOMPage = () => {
       ) : (
       <form id="mom-create-form" onSubmit={handleSubmit} className="mx-auto w-full max-w-6xl flex-1 overflow-y-auto px-4 py-6 sm:px-6">
         <div className="space-y-6">
-          {/* Project & Organization */}
-          <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+          {/* Project, Organization & Meeting Information */}
+          <div className="rounded-2xl border border-slate-200/60 bg-white/95 shadow-sm backdrop-blur-sm transition-shadow duration-200 hover:shadow-md dark:border-slate-700/60 dark:bg-slate-800/60 p-6">
             <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
-              Project & Organization
-            </h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Project *
-                </label>
-                <select
-                  name="projectId"
-                  value={formData.projectId}
-                  onChange={handleInputChange}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
-                  required
-                >
-                  <option value="">Select a project</option>
-                  {projects.map((project) => (
-                    <option key={project.id} value={project.id}>
-                      {project.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Department (Optional)
-                </label>
-                <select
-                  name="departmentId"
-                  value={formData.departmentId}
-                  onChange={handleInputChange}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
-                >
-                  <option value="">No department</option>
-                  {departments.map((dept) => (
-                    <option key={dept.id} value={dept.id}>
-                      {dept.name}
-                    </option>
-                  ))}
-                </select>
-                <p className="mt-1 text-xs text-slate-500">Tag this document with a department for filtering</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Meeting Information */}
-          <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
-              Meeting Information
+              Project & Meeting Information
             </h2>
             <div className="space-y-4">
+              {/* Project & Department */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Project *
+                  </label>
+                  <select
+                    name="projectId"
+                    value={formData.projectId}
+                    onChange={handleInputChange}
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
+                    required
+                  >
+                    <option value="">Select a project</option>
+                    {projects.map((project) => (
+                      <option key={project.id} value={project.id}>
+                        {project.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Department (Optional)
+                  </label>
+                  <select
+                    name="departmentId"
+                    value={formData.departmentId}
+                    onChange={handleInputChange}
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
+                  >
+                    <option value="">No department</option>
+                    {departments.map((dept) => (
+                      <option key={dept.id} value={dept.id}>
+                        {dept.name}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Tag this document with a department for filtering</p>
+                </div>
+              </div>
+
+              {/* Meeting Title */}
               <div>
                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Title *
+                  Meeting Title *
                 </label>
                 <input
                   type="text"
                   name="title"
                   value={formData.title}
                   onChange={handleInputChange}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
                   placeholder="e.g., Weekly Marketing Review"
                   required
                 />
               </div>
+
+              {/* Date & Time */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -462,10 +400,12 @@ const CreateMOMPage = () => {
                     name="meetingTime"
                     value={formData.meetingTime}
                     onChange={handleInputChange}
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
                   />
                 </div>
               </div>
+
+              {/* Location & Duration */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -476,7 +416,7 @@ const CreateMOMPage = () => {
                     name="meetingLocation"
                     value={formData.meetingLocation}
                     onChange={handleInputChange}
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
                     placeholder="e.g., Conference Room A / Virtual"
                   />
                 </div>
@@ -489,7 +429,7 @@ const CreateMOMPage = () => {
                     name="meetingDuration"
                     value={formData.meetingDuration}
                     onChange={handleInputChange}
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
                     placeholder="e.g., 2 hours"
                   />
                 </div>
@@ -498,88 +438,22 @@ const CreateMOMPage = () => {
           </div>
 
           {/* Participants */}
-          <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+          <div className="rounded-2xl border border-slate-200/60 bg-white/95 shadow-sm backdrop-blur-sm transition-shadow duration-200 hover:shadow-md dark:border-slate-700/60 dark:bg-slate-800/60 p-6">
             <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
               Participants *
             </h2>
-            <div className="space-y-4">
-              <div className="flex gap-2">
-                <select
-                  value={newParticipant.role}
-                  onChange={(e) => setNewParticipant({ ...newParticipant, role: e.target.value as any })}
-                  className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
-                >
-                  <option value="attendee">Attendee</option>
-                  <option value="guest">Guest</option>
-                  <option value="cc">CC</option>
-                </select>
-                <select
-                  value={newParticipant.userId || ''}
-                  onChange={(e) => setNewParticipant({ ...newParticipant, userId: e.target.value || undefined, name: undefined, email: undefined })}
-                  className="flex-1 rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
-                >
-                  <option value="">Select user (or enter external)</option>
-                  {users.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.name} ({user.email})
-                    </option>
-                  ))}
-                </select>
-                {!newParticipant.userId && (
-                  <>
-                    <input
-                      type="text"
-                      placeholder="Name"
-                      value={newParticipant.name || ''}
-                      onChange={(e) => setNewParticipant({ ...newParticipant, name: e.target.value })}
-                      className="flex-1 rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
-                    />
-                    <input
-                      type="email"
-                      placeholder="Email"
-                      value={newParticipant.email || ''}
-                      onChange={(e) => setNewParticipant({ ...newParticipant, email: e.target.value })}
-                      className="flex-1 rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
-                    />
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={addParticipant}
-                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700"
-                >
-                  Add
-                </button>
-              </div>
-              {participants.length > 0 && (
-                <div className="space-y-2">
-                  {participants.map((p, index) => {
-                    const user = p.userId ? users.find((u) => u.id === p.userId) : null;
-                    return (
-                      <div key={index} className="flex items-center justify-between rounded-md border border-slate-200 px-3 py-2 dark:border-slate-700">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-medium text-slate-500">{p.role.toUpperCase()}</span>
-                          <span className="text-sm text-slate-900 dark:text-slate-100">
-                            {user ? `${user.name} (${user.email})` : `${p.name} (${p.email})`}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => removeParticipant(index)}
-                          className="text-red-600 hover:text-red-700"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <ParticipantInput
+              toParticipants={toParticipants}
+              ccParticipants={ccParticipants}
+              onToChange={setToParticipants}
+              onCcChange={setCcParticipants}
+              users={users}
+              required
+            />
           </div>
 
           {/* Executive Summary */}
-          <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+          <div className="rounded-2xl border border-slate-200/60 bg-white/95 shadow-sm backdrop-blur-sm transition-shadow duration-200 hover:shadow-md dark:border-slate-700/60 dark:bg-slate-800/60 p-6">
             <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
               Executive Summary
             </h2>
@@ -589,7 +463,7 @@ const CreateMOMPage = () => {
               onChange={handleInputChange}
               rows={4}
               maxLength={2000}
-              className="w-full rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
+              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
               placeholder="Brief overview of the meeting..."
             />
             <p className="mt-1 text-xs text-slate-500">
@@ -598,212 +472,28 @@ const CreateMOMPage = () => {
           </div>
 
           {/* Agenda Items */}
-          <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+          <div className="rounded-2xl border border-slate-200/60 bg-white/95 shadow-sm backdrop-blur-sm transition-shadow duration-200 hover:shadow-md dark:border-slate-700/60 dark:bg-slate-800/60 p-6">
             <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
               Agenda Items *
             </h2>
-            <div className="space-y-4">
-              {/* Add New Agenda Item */}
-              <div className="rounded-md border border-slate-200 p-4 dark:border-slate-700">
-                <div className="space-y-3">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <input
-                      type="text"
-                      placeholder="Agenda Item Title *"
-                      value={newAgendaItem.title || ''}
-                      onChange={(e) => setNewAgendaItem({ ...newAgendaItem, title: e.target.value })}
-                      className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
-                    />
-                    <select
-                      value={newAgendaItem.category || 'discussion'}
-                      onChange={(e) => setNewAgendaItem({ ...newAgendaItem, category: e.target.value as any })}
-                      className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
-                    >
-                      <option value="discussion">Discussion</option>
-                      <option value="decision">Decision</option>
-                      <option value="action_item">Action Item</option>
-                      <option value="information">Information</option>
-                    </select>
-                  </div>
-                  <textarea
-                    placeholder="Description"
-                    value={newAgendaItem.description || ''}
-                    onChange={(e) => setNewAgendaItem({ ...newAgendaItem, description: e.target.value })}
-                    rows={2}
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
-                  />
-                  <div className="flex items-center gap-4">
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={newAgendaItem.actionRequired || false}
-                        onChange={(e) => setNewAgendaItem({ ...newAgendaItem, actionRequired: e.target.checked })}
-                        className="rounded border-slate-300"
-                      />
-                      <span className="text-sm text-slate-700 dark:text-slate-300">Action Required</span>
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={newAgendaItem.autoCreateTask !== false}
-                        onChange={(e) => setNewAgendaItem({ ...newAgendaItem, autoCreateTask: e.target.checked })}
-                        className="rounded border-slate-300"
-                        disabled={!newAgendaItem.actionRequired}
-                      />
-                      <span className="text-sm text-slate-700 dark:text-slate-300">Auto-create Task</span>
-                    </label>
-                  </div>
-                  {newAgendaItem.actionRequired && (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                      <select
-                        value={newAgendaItem.assignedToId || ''}
-                        onChange={(e) => setNewAgendaItem({ ...newAgendaItem, assignedToId: e.target.value || undefined })}
-                        className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
-                      >
-                        <option value="">Assign To</option>
-                        {users.map((user) => (
-                          <option key={user.id} value={user.id}>
-                            {user.name}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="date"
-                        value={newAgendaItem.dueDate || ''}
-                        onChange={(e) => setNewAgendaItem({ ...newAgendaItem, dueDate: e.target.value || undefined })}
-                        className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
-                        placeholder="Due Date"
-                      />
-                      <select
-                        value={newAgendaItem.priority || ''}
-                        onChange={(e) => setNewAgendaItem({ ...newAgendaItem, priority: e.target.value as any || undefined })}
-                        className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
-                      >
-                        <option value="">Priority</option>
-                        <option value="low">Low</option>
-                        <option value="medium">Medium</option>
-                        <option value="high">High</option>
-                        <option value="urgent">Urgent</option>
-                      </select>
-                    </div>
-                  )}
-                  {(newAgendaItem.category === 'decision' || newAgendaItem.category === 'action_item') && (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <input
-                        type="text"
-                        placeholder="Decision (if applicable)"
-                        value={newAgendaItem.decision || ''}
-                        onChange={(e) => setNewAgendaItem({ ...newAgendaItem, decision: e.target.value || undefined })}
-                        className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
-                      />
-                      <select
-                        value={newAgendaItem.decisionMakerId || ''}
-                        onChange={(e) => setNewAgendaItem({ ...newAgendaItem, decisionMakerId: e.target.value || undefined })}
-                        className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
-                      >
-                        <option value="">Decision Maker</option>
-                        {users.map((user) => (
-                          <option key={user.id} value={user.id}>
-                            {user.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={addAgendaItem}
-                    className="w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700"
-                  >
-                    Add Agenda Item
-                  </button>
-                </div>
-              </div>
-
-              {/* Existing Agenda Items */}
-              {agendaItems.length > 0 && (
-                <div className="space-y-3">
-                  {agendaItems.map((item, index) => (
-                    <div key={index} className="rounded-md border border-slate-200 p-4 dark:border-slate-700">
-                      <div className="flex items-start justify-between">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-2">
-                            <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                              #{item.itemNumber} {item.title}
-                            </span>
-                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-                              {item.category}
-                            </span>
-                          </div>
-                          {item.description && (
-                            <p className="text-sm text-slate-600 dark:text-slate-400 mb-2">{item.description}</p>
-                          )}
-                          {item.actionRequired && (
-                            <div className="mt-2 space-y-1">
-                              {item.assignedToId && (
-                                <p className="text-xs text-slate-500">
-                                  Assignee: {users.find((u) => u.id === item.assignedToId)?.name}
-                                </p>
-                              )}
-                              {item.dueDate && (
-                                <p className="text-xs text-slate-500">Due: {item.dueDate}</p>
-                              )}
-                              {item.priority && (
-                                <p className="text-xs text-slate-500">Priority: {item.priority}</p>
-                              )}
-                              {item.autoCreateTask && (
-                                <p className="text-xs text-indigo-600">✓ Task will be created automatically</p>
-                              )}
-                            </div>
-                          )}
-                          {item.decision && (
-                            <p className="text-xs text-slate-500 mt-2">
-                              Decision: {item.decision}
-                              {item.decisionMakerId && ` (by ${users.find((u) => u.id === item.decisionMakerId)?.name})`}
-                            </p>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => removeAgendaItem(index)}
-                          className="ml-4 text-red-600 hover:text-red-700"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Additional Notes */}
-          <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
-              Additional Notes
-            </h2>
-            <textarea
-              name="notes"
-              value={formData.notes}
-              onChange={handleInputChange}
-              rows={4}
-              className="w-full rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
-              placeholder="Any additional observations or context..."
+            <AgendaItemsTable
+              items={agendaItems}
+              onItemsChange={setAgendaItems}
+              users={users}
             />
           </div>
 
-          {/* Conclusion */}
-          <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+          {/* Conclusion & Next Steps */}
+          <div className="rounded-2xl border border-slate-200/60 bg-white/95 shadow-sm backdrop-blur-sm transition-shadow duration-200 hover:shadow-md dark:border-slate-700/60 dark:bg-slate-800/60 p-6">
             <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
-              Conclusion
+              Conclusion & Next Steps
             </h2>
             <textarea
               name="conclusion"
               value={formData.conclusion}
               onChange={handleInputChange}
               rows={4}
-              className="w-full rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"
+              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
               placeholder="Meeting conclusion and next steps..."
             />
           </div>

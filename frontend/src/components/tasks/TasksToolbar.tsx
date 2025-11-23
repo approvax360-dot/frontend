@@ -47,10 +47,10 @@ const FilterChip = ({ label, onRemove }: { label: string; onRemove: () => void }
   <button
     type="button"
     onClick={onRemove}
-    className="inline-flex items-center gap-2 rounded-full border border-slate-600/60 bg-slate-800/60 px-3 py-1 text-xs font-medium text-slate-200 shadow-sm shadow-slate-900/40 transition hover:border-cyan-400 hover:text-cyan-200 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+    className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-slate-600/60 bg-white dark:bg-slate-800/60 px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 shadow-sm shadow-slate-900/40 transition hover:border-cyan-500 dark:hover:border-cyan-400 hover:text-cyan-600 dark:hover:text-cyan-200 focus:outline-none focus:ring-2 focus:ring-cyan-400"
   >
     {label}
-    <span className="text-slate-400">✕</span>
+    <span className="text-slate-500 dark:text-slate-400">✕</span>
   </button>
 );
 
@@ -70,15 +70,15 @@ const FilterButton = ({
   <button
     type="button"
     onClick={onClick}
-    className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-2 focus:ring-offset-slate-900 ${
+    className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-slate-900 ${
       active
-        ? 'border-cyan-500/60 bg-cyan-500/10 text-cyan-200'
-        : 'border-slate-700 bg-slate-800/60 text-slate-300 hover:border-slate-500 hover:bg-slate-800/80'
+        ? 'border-cyan-500/60 dark:border-cyan-500/60 bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-200'
+        : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800/80'
     }`}
   >
     <span>{label}</span>
     {count > 0 && (
-      <span className="rounded-full bg-cyan-500/30 px-2 py-0.5 text-xs text-cyan-100">{count}</span>
+      <span className="rounded-full bg-cyan-100 dark:bg-cyan-500/30 px-2 py-0.5 text-xs text-cyan-700 dark:text-cyan-100">{count}</span>
     )}
     <DropdownCaret open={open} />
   </button>
@@ -197,17 +197,17 @@ const TasksToolbar = ({
     <div className="space-y-3 px-4 py-4 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-1 flex-wrap items-center gap-3">
-          <div className="relative min-w-[220px] flex-1 overflow-hidden rounded-xl border border-slate-700 bg-slate-800/70">
+          <div className="relative min-w-[220px] flex-1 overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/70">
             <input
               ref={searchRef}
               type="text"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               placeholder="Search tasks, assignees, keywords…"
-              className="w-full bg-transparent px-10 pr-3 py-2 text-sm text-slate-100 placeholder:text-slate-400 focus:outline-none"
+              className="w-full bg-transparent px-10 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none"
             />
             <svg
-              className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+              className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -239,20 +239,20 @@ const TasksToolbar = ({
                     className="fixed inset-0 z-20"
                     onClick={() => setStatusOpen(false)}
                   />
-                  <div className="absolute left-0 top-full z-30 mt-2 w-64 rounded-2xl border border-slate-700 bg-slate-900/95 p-3 shadow-2xl shadow-cyan-900/40 backdrop-blur">
-                    <p className="mb-2 px-1 text-[11px] uppercase tracking-wide text-slate-500">
+                  <div className="absolute left-0 top-full z-30 mt-2 w-64 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-3 shadow-2xl shadow-cyan-900/40 backdrop-blur">
+                    <p className="mb-2 px-1 text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-500">
                       Filter by status
                     </p>
                     <div className="space-y-1.5">
                       {Object.entries(STATUS_META).map(([value, meta]) => (
                         <label
                           key={value}
-                          className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-200 transition hover:bg-slate-800/80"
+                          className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80"
                         >
                           <span>{meta.label}</span>
                           <input
                             type="checkbox"
-                            className="h-4 w-4 rounded border-slate-600 bg-slate-800 text-cyan-400 focus:ring-cyan-400"
+                            className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
                             checked={selectedStatuses.includes(value)}
                             onChange={() => toggleStatus(value)}
                           />
@@ -282,20 +282,20 @@ const TasksToolbar = ({
                     className="fixed inset-0 z-20"
                     onClick={() => setAssigneeOpen(false)}
                   />
-                  <div className="absolute left-0 top-full z-30 mt-2 w-72 max-h-72 overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900/95 p-3 shadow-2xl shadow-cyan-900/40 backdrop-blur">
-                    <p className="mb-2 px-1 text-[11px] uppercase tracking-wide text-slate-500">
+                  <div className="absolute left-0 top-full z-30 mt-2 w-72 max-h-72 overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-3 shadow-2xl shadow-cyan-900/40 backdrop-blur">
+                    <p className="mb-2 px-1 text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-500">
                       Filter by assignee
                     </p>
                     <div className="space-y-1.5">
                       {users.map((option) => (
                         <label
                           key={option.id}
-                          className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-200 transition hover:bg-slate-800/80"
+                          className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80"
                         >
                           <span>{option.name}</span>
                           <input
                             type="checkbox"
-                            className="h-4 w-4 rounded border-slate-600 bg-slate-800 text-cyan-400 focus:ring-cyan-400"
+                            className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
                             checked={selectedAssignees.includes(option.id)}
                             onChange={() => toggleAssignee(option.id)}
                           />
@@ -325,15 +325,15 @@ const TasksToolbar = ({
                     className="fixed inset-0 z-20"
                     onClick={() => setFlagOpen(false)}
                   />
-                  <div className="absolute left-0 top-full z-30 mt-2 w-64 rounded-2xl border border-slate-700 bg-slate-900/95 p-3 shadow-2xl shadow-cyan-900/40 backdrop-blur">
-                    <p className="mb-2 px-1 text-[11px] uppercase tracking-wide text-slate-500">
+                  <div className="absolute left-0 top-full z-30 mt-2 w-64 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-3 shadow-2xl shadow-cyan-900/40 backdrop-blur">
+                    <p className="mb-2 px-1 text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-500">
                       Filter by flag
                     </p>
                     <div className="space-y-1.5">
                       {TASK_FLAGS.map((flag) => (
                         <label
                           key={flag}
-                          className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-200 transition hover:bg-slate-800/80"
+                          className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80"
                         >
                           <span className="flex items-center gap-2">
                             <span>{FLAG_META[flag].icon}</span>
@@ -341,7 +341,7 @@ const TasksToolbar = ({
                           </span>
                           <input
                             type="checkbox"
-                            className="h-4 w-4 rounded border-slate-600 bg-slate-800 text-cyan-400 focus:ring-cyan-400"
+                            className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
                             checked={selectedFlags.includes(flag)}
                             onChange={() => toggleFlag(flag)}
                           />
@@ -369,13 +369,13 @@ const TasksToolbar = ({
                   onChange={(date) => setStartDateRange(date ? date.toISOString().split('T')[0] : null, startDateTo)}
                   placeholder="From"
                 />
-                <span className="absolute -top-6 left-0 hidden group-hover:block bg-slate-900 text-xs text-slate-300 px-2 py-1 rounded whitespace-nowrap z-50">
+                <span className="absolute -top-6 left-0 hidden group-hover:block bg-slate-900 dark:bg-slate-800 text-xs text-slate-300 dark:text-slate-200 px-2 py-1 rounded whitespace-nowrap z-50">
                   Start Date
                 </span>
               </div>
               
               {/* Arrow indicator */}
-              <svg className="h-4 w-4 text-slate-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="h-4 w-4 text-slate-400 dark:text-slate-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
               </svg>
               
@@ -393,7 +393,7 @@ const TasksToolbar = ({
                   onChange={(date) => setDueDateRange(dueDateFrom, date ? date.toISOString().split('T')[0] : null)}
                   placeholder="To"
                 />
-                <span className="absolute -top-6 left-0 hidden group-hover:block bg-slate-900 text-xs text-slate-300 px-2 py-1 rounded whitespace-nowrap z-50">
+                <span className="absolute -top-6 left-0 hidden group-hover:block bg-slate-900 dark:bg-slate-800 text-xs text-slate-300 dark:text-slate-200 px-2 py-1 rounded whitespace-nowrap z-50">
                   End Date
                 </span>
               </div>
@@ -441,7 +441,7 @@ const TasksToolbar = ({
           {showColumnsButton && (
             <button
               type="button"
-              className="rounded-xl border border-slate-700 bg-slate-800/70 px-3 py-2 text-sm font-medium text-slate-200 transition hover:border-cyan-500 hover:text-cyan-200 focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-2 focus:ring-offset-slate-900"
+              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/70 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 transition hover:border-cyan-500 dark:hover:border-cyan-500 hover:text-cyan-600 dark:hover:text-cyan-200 focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-slate-900"
             >
               Columns
             </button>
@@ -462,7 +462,7 @@ const TasksToolbar = ({
               setAssigneeOpen(false);
               setFlagOpen(false);
             }}
-            className="inline-flex items-center gap-2 rounded-full border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition hover:border-cyan-400 hover:bg-cyan-500/20 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+            className="inline-flex items-center gap-2 rounded-full border border-cyan-500/40 dark:border-cyan-500/40 bg-cyan-50 dark:bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-700 dark:text-cyan-200 transition hover:border-cyan-400 dark:hover:border-cyan-400 hover:bg-cyan-100 dark:hover:bg-cyan-500/20 focus:outline-none focus:ring-2 focus:ring-cyan-400"
           >
             Clear all
           </button>

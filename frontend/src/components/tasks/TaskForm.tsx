@@ -118,6 +118,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         ends: 'never' as RecurrenceEnds,
         endDate: null as Date | null,
         occurrences: 10,
+        durationDays: undefined as number | undefined, // Task completion duration in days
       });
 
       const isMobile = useMemo(() => {
@@ -317,6 +318,15 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             ? recurrence.endDate.toISOString().split('T')[0]
             : undefined;
     
+        // Calculate durationDays from startDate and dueDate if not explicitly set
+        let durationDays = recurrence.durationDays;
+        if (!durationDays && formData.startDate && formData.dueDate) {
+          const start = new Date(formData.startDate);
+          const due = new Date(formData.dueDate);
+          const diffTime = due.getTime() - start.getTime();
+          durationDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+        }
+    
         const rule = {
           interval: recurrence.interval,
           weekdays: recurrence.type === 'weekly' ? recurrence.weekdays : undefined,
@@ -324,6 +334,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
           ends: recurrence.ends,
           endDate,
           occurrences: recurrence.ends === 'after' ? recurrence.occurrences : undefined,
+          durationDays: durationDays && durationDays > 0 ? durationDays : undefined,
         };
     
         return JSON.stringify(rule);
@@ -586,33 +597,67 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                     </div>
                     {recurrence.type !== 'none' && (
                       <>
-                        <div>
-                          <label className="block text-sm font-medium text-slate-600 dark:text-slate-300">
-                            Repeat every
-                          </label>
-                          <div className="mt-1 flex items-center gap-2">
-                            <input
-                              type="number"
-                              min={1}
-                              max={30}
-                              value={recurrence.interval}
-                              onChange={(event) =>
-                                setRecurrence((prev) => ({
-                                  ...prev,
-                                  interval: Number(event.target.value) || 1,
-                                }))
-                              }
-                              className="w-20 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                            />
-                            <span className="text-sm text-slate-600 dark:text-slate-300">
-                              {recurrence.type === 'daily'
-                                ? 'day(s)'
-                                : recurrence.type === 'weekly'
-                                ? 'week(s)'
-                                : 'month(s)'}
-                            </span>
+                        {/* Repeat every and Task Completion Duration in same row */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-sm font-medium text-slate-600 dark:text-slate-300">
+                              Repeat every
+                            </label>
+                            <div className="mt-1 flex items-center gap-2">
+                              <input
+                                type="number"
+                                min={1}
+                                max={30}
+                                value={recurrence.interval}
+                                onChange={(event) =>
+                                  setRecurrence((prev) => ({
+                                    ...prev,
+                                    interval: Number(event.target.value) || 1,
+                                  }))
+                                }
+                                className="w-20 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                              />
+                              <span className="text-sm text-slate-600 dark:text-slate-300">
+                                {recurrence.type === 'daily'
+                                  ? 'day(s)'
+                                  : recurrence.type === 'weekly'
+                                  ? 'week(s)'
+                                  : 'month(s)'}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Task Completion Duration for Recurring Tasks */}
+                          <div>
+                            <label className="block text-sm font-medium text-slate-600 dark:text-slate-300">
+                              Task Completion Duration
+                            </label>
+                            <div className="mt-1 flex items-center gap-2">
+                              <input
+                                type="number"
+                                min={1}
+                                max={365}
+                                value={recurrence.durationDays || ''}
+                                onChange={(event) => {
+                                  const value = event.target.value;
+                                  setRecurrence((prev) => ({
+                                    ...prev,
+                                    durationDays: value ? Math.max(Number(value) || 1, 1) : undefined,
+                                  }));
+                                }}
+                                placeholder="Auto"
+                                className="w-24 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                              />
+                              <span className="text-sm text-slate-600 dark:text-slate-300">
+                                day(s)
+                              </span>
+                            </div>
                           </div>
                         </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                          Duration: How long should each recurring task take to complete? If not specified, duration will be calculated from start and due dates.
+                        </p>
+
                         {recurrence.type === 'weekly' && (
                           <div>
                             <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
@@ -659,6 +704,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                             />
                           </div>
                         )}
+
                         <div>
                           <label className="block text-sm font-medium text-slate-600 dark:text-slate-300 mb-2">
                             Recurrence ends
