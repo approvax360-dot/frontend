@@ -941,11 +941,16 @@ export const forwardTask = async (req: AuthRequest, res: Response): Promise<void
     // Send notification to new assignee
     try {
       const io = req.app.get('io');
+      // Fetch user name from database for notification
+      const fromUser = await prisma.user.findUnique({
+        where: { id: req.user!.userId },
+        select: { name: true, email: true },
+      });
       await notifyTaskForwarded(
         toUserId,
         id,
         updatedTask.title,
-        req.user!.name || req.user!.email || 'Someone',
+        fromUser?.name || fromUser?.email || 'Someone',
         io
       );
     } catch (error) {

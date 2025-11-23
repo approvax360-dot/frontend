@@ -7,83 +7,99 @@ export const getOrCreateDirectConversation = async (
   userId1: string,
   userId2: string
 ) => {
-  // Check if direct conversation already exists
-  const existingConversation = await prisma.conversation.findFirst({
-    where: {
-      type: 'direct',
-      participants: {
-        every: {
-          userId: {
-            in: [userId1, userId2],
-          },
+  try {
+    // Check if direct conversation already exists
+    // Use a more reliable query: find conversations where user is participant, then filter
+    const user1Conversations = await prisma.conversationParticipant.findMany({
+      where: {
+        userId: userId1,
+        conversation: {
+          type: 'direct',
         },
       },
-    },
-    include: {
-      participants: {
-        include: {
-          user: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
+      include: {
+        conversation: {
+          include: {
+            participants: {
+              include: {
+                user: {
+                  select: {
+                    id: true,
+                    name: true,
+                    email: true,
+                  },
+                },
+              },
+            },
+            createdBy: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
             },
           },
         },
       },
-      createdBy: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-        },
-      },
-    },
-  });
+    });
 
-  // Verify it has exactly 2 participants
-  if (existingConversation && existingConversation.participants.length === 2) {
-    const participantIds = existingConversation.participants.map((p) => p.userId);
-    if (participantIds.includes(userId1) && participantIds.includes(userId2)) {
-      return existingConversation;
+    // Check if any of these conversations also has userId2 as participant
+    for (const participant of user1Conversations) {
+      const conversation = participant.conversation;
+      if (conversation.participants.length === 2) {
+        const participantIds = conversation.participants.map((p) => p.userId);
+        if (participantIds.includes(userId1) && participantIds.includes(userId2)) {
+          return conversation;
+        }
+      }
     }
-  }
 
-  // Create new direct conversation
-  const conversation = await prisma.conversation.create({
-    data: {
-      type: 'direct',
-      createdById: userId1,
-      participants: {
-        create: [
-          { userId: userId1, role: 'member' },
-          { userId: userId2, role: 'member' },
-        ],
+    // Create new direct conversation
+    const conversation = await prisma.conversation.create({
+      data: {
+        type: 'direct',
+        createdById: userId1,
+        participants: {
+          create: [
+            { userId: userId1, role: 'member' },
+            { userId: userId2, role: 'member' },
+          ],
+        },
       },
-    },
-    include: {
-      participants: {
-        include: {
-          user: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
+      include: {
+        participants: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
             },
           },
         },
-      },
-      createdBy: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
+        createdBy: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
         },
       },
-    },
-  });
+    });
 
-  return conversation;
+    return conversation;
+  } catch (error: any) {
+    console.error('getOrCreateDirectConversation error:', error);
+    console.error('Error details:', {
+      userId1,
+      userId2,
+      message: error.message,
+      code: error.code,
+      meta: error.meta,
+    });
+    throw error; // Re-throw to be caught by controller
+  }
 };
 
 /**

@@ -83,9 +83,9 @@ export const getConversations = async (req: AuthRequest, res: Response): Promise
             ? formatMessageForSocket(conversation.messages[0])
             : null,
           participants: conversation.participants.map((p) => ({
-            id: p.user.id,
-            name: p.user.name,
-            email: p.user.email,
+            id: p.user?.id || 'unknown',
+            name: p.user?.name || 'Unknown User',
+            email: p.user?.email || '',
           })),
           unreadCount,
           muted: participant.muted,
@@ -122,6 +122,12 @@ export const createConversation = async (req: AuthRequest, res: Response): Promi
         return;
       }
 
+      // Prevent self-chat
+      if (userIds[0] === creatorId) {
+        res.status(400).json({ error: 'Cannot create conversation with yourself' });
+        return;
+      }
+
       const conversation = await getOrCreateDirectConversation(creatorId, userIds[0]);
       
       // Format response to match getConversations format
@@ -147,9 +153,9 @@ export const createConversation = async (req: AuthRequest, res: Response): Promi
         avatar: conversation.avatar,
         lastMessage: null,
         participants: conversation.participants.map((p) => ({
-          id: p.user.id,
-          name: p.user.name,
-          email: p.user.email,
+          id: p.user?.id || 'unknown',
+          name: p.user?.name || 'Unknown User',
+          email: p.user?.email || '',
         })),
         unreadCount,
         muted: currentParticipant?.muted || false,
@@ -208,7 +214,16 @@ export const createConversation = async (req: AuthRequest, res: Response): Promi
     res.status(201).json(conversation);
   } catch (error: any) {
     console.error('Create conversation error:', error);
-    res.status(500).json({ error: 'Failed to create conversation' });
+    console.error('Error details:', {
+      message: error.message,
+      code: error.code,
+      meta: error.meta,
+      stack: error.stack,
+    });
+    res.status(500).json({ 
+      error: 'Failed to create conversation', 
+      details: process.env.NODE_ENV === 'development' ? error.message : undefined 
+    });
   }
 };
 
