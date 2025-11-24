@@ -60,7 +60,7 @@ const UserTable: React.FC<UserTableProps> = ({ users, onEdit, onDelete, currentU
                       : 'bg-rose-900/50 text-rose-300'
                   }`}
                 >
-                  {user.active ? 'Active' : 'Inactive'}
+                  {user.active ? 'Active' : 'Discontinued'}
                 </span>
               </td>
               <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">

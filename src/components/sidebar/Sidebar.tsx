@@ -1,10 +1,23 @@
+import { useEffect } from 'react';
 import { useSidebarStore } from '../../stores/sidebarStore';
+import { useOrganizationStore } from '../../stores/organizationStore';
 import ModulesSection from './sections/ModulesSection';
 import QuickAccessSection from './sections/QuickAccessSection';
 import WorkspacesSection from './sections/WorkspacesSection';
 
 const Sidebar = () => {
   const { isCollapsed, toggleCollapse } = useSidebarStore();
+  const { currentOrganization, fetchOrganization } = useOrganizationStore();
+
+  // Fetch organization on mount
+  useEffect(() => {
+    if (!currentOrganization) {
+      fetchOrganization();
+    }
+  }, [currentOrganization, fetchOrganization]);
+
+  // Get organization name with fallback
+  const organizationName = currentOrganization?.name || 'TaskFlow';
 
   return (
     <div
@@ -15,13 +28,13 @@ const Sidebar = () => {
       {/* Header with collapse button */}
       <div className="flex items-center justify-between border-b border-slate-200 p-4 dark:border-slate-700">
         {!isCollapsed && (
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            TaskFlow
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate pr-2">
+            {organizationName}
           </h2>
         )}
         <button
           onClick={toggleCollapse}
-          className="rounded p-1 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          className="rounded p-1 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex-shrink-0"
           title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >

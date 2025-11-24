@@ -114,6 +114,35 @@ const api = {
   
   request: <T = any>(config: any) =>
     requestQueue.add(() => axiosInstance.request<T>(config)),
+  
+  // Export tasks to Excel
+  exportTasks: async (): Promise<Blob> => {
+    const response = await axiosInstance.get('/tasks/export', {
+      responseType: 'blob',
+    });
+    return response.data;
+  },
+  
+  // Import tasks from Excel
+  importTasks: async (file: File): Promise<any> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    
+    const response = await axiosInstance.post('/tasks/import', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+    return response.data;
+  },
+  
+  // Download task import template
+  downloadTaskTemplate: async (): Promise<Blob> => {
+    const response = await axiosInstance.get('/tasks/import/template', {
+      responseType: 'blob',
+    });
+    return response.data;
+  },
 };
 
 export default api;

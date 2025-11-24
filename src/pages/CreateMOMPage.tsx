@@ -15,6 +15,7 @@ interface User {
 interface Department {
   id: string;
   name: string;
+  isDiscontinued?: boolean;
 }
 
 interface AgendaItem {
@@ -349,11 +350,13 @@ const CreateMOMPage = () => {
                     className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
                   >
                     <option value="">No department</option>
-                    {departments.map((dept) => (
-                      <option key={dept.id} value={dept.id}>
-                        {dept.name}
-                      </option>
-                    ))}
+                    {departments
+                      .filter((dept) => !dept.isDiscontinued)
+                      .map((dept) => (
+                        <option key={dept.id} value={dept.id}>
+                          {dept.name}
+                        </option>
+                      ))}
                   </select>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Tag this document with a department for filtering</p>
                 </div>

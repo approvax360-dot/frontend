@@ -117,14 +117,17 @@ const WorkspacesSection = () => {
     }
   }, [fetchProjects, isExpanded, showArchived]);
 
-  // Refresh folders when showArchived changes
+  // Fetch folders when project is expanded
   useEffect(() => {
     if (isExpanded && expandedProjects.size > 0) {
       expandedProjects.forEach((projectId) => {
-        fetchProjectFolders(projectId);
+        if (!projectFolders[projectId]) {
+          fetchProjectFolders(projectId);
+        }
       });
     }
-  }, [showArchived]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isExpanded, expandedProjects, showArchived]);
 
   // Fetch folders for a project
   const fetchProjectFolders = async (projectId: string) => {
@@ -142,15 +145,19 @@ const WorkspacesSection = () => {
     }
   };
 
+
   // Toggle project expansion
-  const toggleProjectExpansion = (projectId: string) => {
+  const toggleProjectExpansion = (projectId: string, e?: React.MouseEvent) => {
+    if (e) {
+      e.stopPropagation();
+    }
     setExpandedProjects((prev) => {
       const newSet = new Set(prev);
       if (newSet.has(projectId)) {
         newSet.delete(projectId);
       } else {
         newSet.add(projectId);
-        // Fetch folders when expanding
+        // Fetch folders when expanding if not already loaded
         if (!projectFolders[projectId]) {
           fetchProjectFolders(projectId);
         }
@@ -172,6 +179,8 @@ const WorkspacesSection = () => {
   const handleFolderCreated = () => {
     if (folderModalProjectId) {
       fetchProjectFolders(folderModalProjectId);
+      // Ensure folders state is updated
+      setFolderModalProjectId(null);
     }
   };
 
@@ -352,6 +361,18 @@ const WorkspacesSection = () => {
             </svg>
           ),
           onClick: () => handleDuplicateProject(contextMenu.itemId),
+        },
+        {
+          label: 'Add Folder',
+          icon: (
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+            </svg>
+          ),
+          onClick: () => {
+            handleCreateFolder(contextMenu.itemId);
+            closeContextMenu();
+          },
         },
         {
           label: 'Grant Access',
@@ -576,22 +597,42 @@ const WorkspacesSection = () => {
             {!loading &&
               !error &&
               filteredProjects.map((project) => {
-                const isProjectExpanded = expandedProjects.has(project.id);
                 const folders = projectFolders[project.id] || [];
-                const hasFolders = folders.length > 0;
                 const isProjectSelected = selectedProjectId === project.id;
 
                 return (
                   <div key={project.id} className="mb-1">
                     <div className="flex items-center gap-1">
                       <button
-                        onClick={() => selectProject(project.id)}
+                        onClick={() => {
+                          selectProject(project.id);
+                          // Toggle expansion when clicking project
+                          toggleProjectExpansion(project.id);
+                        }}
                         className={`flex-1 flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors ${
                           isProjectSelected && !selectedFolderId
                             ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400'
                             : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
                         } ${project.isArchived ? 'opacity-60' : ''}`}
                       >
+                        {/* Chevron icon for expand/collapse */}
+                        {folders.length > 0 && (
+                          <svg
+                            className={`h-3 w-3 flex-shrink-0 transition-transform ${
+                              expandedProjects.has(project.id) ? 'rotate-90' : ''
+                            }`}
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={2}
+                              d="M9 5l7 7-7 7"
+                            />
+                          </svg>
+                        )}
                         <div
                           className="h-2.5 w-2.5 flex-shrink-0 rounded-full"
                           style={{ backgroundColor: project.color || '#6366f1' }}
@@ -605,19 +646,14 @@ const WorkspacesSection = () => {
                           )}
                         </span>
                       </button>
-                      {hasFolders && (
+                      {isAdmin && (
                         <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleProjectExpansion(project.id);
-                          }}
+                          onClick={(e) => openContextMenu(e, 'project', project.id)}
                           className="flex-shrink-0 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 rounded transition-colors"
-                          title={isProjectExpanded ? 'Collapse folders' : 'Expand folders'}
+                          title="More options"
                         >
                           <svg
-                            className={`h-3 w-3 transition-transform ${
-                              isProjectExpanded ? 'rotate-90' : ''
-                            }`}
+                            className="h-3 w-3"
                             fill="none"
                             viewBox="0 0 24 24"
                             stroke="currentColor"
@@ -626,65 +662,20 @@ const WorkspacesSection = () => {
                               strokeLinecap="round"
                               strokeLinejoin="round"
                               strokeWidth={2}
-                              d="M9 5l7 7-7 7"
+                              d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z"
                             />
                           </svg>
                         </button>
                       )}
-                      {isAdmin && (
-                        <>
-                          <button
-                            onClick={(e) => handleCreateFolder(project.id, e)}
-                            className="flex-shrink-0 p-1 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 rounded transition-colors"
-                            title="Create folder"
-                          >
-                            <svg
-                              className="h-3 w-3"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M12 4v16m8-8H4"
-                              />
-                            </svg>
-                          </button>
-                          <button
-                            onClick={(e) => openContextMenu(e, 'project', project.id)}
-                            className="flex-shrink-0 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 rounded transition-colors"
-                            title="More options"
-                          >
-                            <svg
-                              className="h-3 w-3"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z"
-                              />
-                            </svg>
-                          </button>
-                        </>
-                      )}
                     </div>
 
-                    {/* Folders list */}
-                    {isProjectExpanded && folders.length > 0 && (
+                    {/* Folders list - shown when project is expanded */}
+                    {expandedProjects.has(project.id) && folders.length > 0 && (
                       <div className="ml-4 mt-1 space-y-1 border-l-2 border-slate-200 pl-2 dark:border-slate-700">
                         {folders.map((folder) => {
                           const isFolderSelected = selectedFolderId === folder.id;
                           return (
-                            <div
-                              key={folder.id}
-                              className="flex items-center gap-1 group"
-                            >
+                            <div key={folder.id} className="flex items-center gap-1 group">
                               <button
                                 onClick={() => selectFolder(folder.id, project.id)}
                                 className={`flex-1 flex items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors ${
@@ -696,8 +687,7 @@ const WorkspacesSection = () => {
                                 <div
                                   className="h-2 w-2 flex-shrink-0 rounded-full"
                                   style={{
-                                    backgroundColor:
-                                      folder.color || project.color || '#6366f1',
+                                    backgroundColor: folder.color || project.color || '#6366f1',
                                   }}
                                 />
                                 <span className={`truncate ${folder.isArchived ? 'opacity-60' : ''}`}>
