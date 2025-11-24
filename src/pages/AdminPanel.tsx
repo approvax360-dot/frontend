@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import api from '../services/api';
 import StatCard from '../components/admin/StatCard';
 import UserTable from '../components/admin/UserTable';
 import UserFormModal from '../components/admin/UserFormModal';
@@ -25,6 +26,9 @@ const AdminPanel = () => {
   const [expandedSections, setExpandedSections] = useState<Set<string>>(
     new Set(['users', 'departments', 'roles', 'status', 'flags'])
   );
+  const [allowBackDatedEntries, setAllowBackDatedEntries] = useState(false);
+  const [settingsLoading, setSettingsLoading] = useState(false);
+  const [settingsSaving, setSettingsSaving] = useState(false);
 
   const toggleSection = (sectionId: string) => {
     setExpandedSections(prev => {
@@ -102,6 +106,44 @@ const AdminPanel = () => {
       alert('User deleted successfully!');
     } catch (err: any) {
       alert(err.response?.data?.error || 'Failed to delete user');
+    }
+  };
+
+  // Fetch organization settings on mount
+  useEffect(() => {
+    const fetchSettings = async () => {
+      try {
+        setSettingsLoading(true);
+        const response = await api.get('/organizations/current');
+        if (response.data?.organization?.settings) {
+          try {
+            const settings = JSON.parse(response.data.organization.settings);
+            setAllowBackDatedEntries(settings.allowBackDatedEntries === true);
+          } catch {
+            // Invalid JSON, use default
+          }
+        }
+      } catch (error) {
+        console.error('Failed to fetch organization settings:', error);
+      } finally {
+        setSettingsLoading(false);
+      }
+    };
+    fetchSettings();
+  }, []);
+
+  const handleToggleBackDatedEntries = async (checked: boolean) => {
+    try {
+      setSettingsSaving(true);
+      const currentSettings = { allowBackDatedEntries: checked };
+      await api.put('/organizations/settings', { settings: currentSettings });
+      setAllowBackDatedEntries(checked);
+      alert('Settings saved successfully!');
+    } catch (error: any) {
+      console.error('Failed to update settings:', error);
+      alert(error.response?.data?.error || 'Failed to save settings');
+    } finally {
+      setSettingsSaving(false);
     }
   };
 
@@ -254,7 +296,7 @@ const AdminPanel = () => {
         </div>
 
         {/* Department Manager & Role Manager - Collapsible */}
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-6">
           <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm">
             <button
               onClick={() => toggleSection('departments')}
@@ -302,6 +344,67 @@ const AdminPanel = () => {
               </div>
             )}
           </div>
+        </div>
+
+        {/* Task Settings - Collapsible */}
+        <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm">
+          <button
+            onClick={() => toggleSection('taskSettings')}
+            className="w-full px-6 py-4 border-b border-slate-700 flex justify-between items-center hover:bg-slate-700/30 transition"
+          >
+            <h2 className="text-xl font-semibold text-slate-100">Task Settings</h2>
+            <svg
+              className={`h-5 w-5 text-slate-400 transition-transform ${
+                expandedSections.has('taskSettings') ? 'rotate-90' : ''
+              }`}
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+          {expandedSections.has('taskSettings') && (
+            <div className="p-6">
+              {settingsLoading ? (
+                <div className="text-center py-4">
+                  <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-cyan-400 mx-auto"></div>
+                  <p className="mt-2 text-sm text-slate-400">Loading settings...</p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between p-4 rounded-lg bg-slate-700/30 border border-slate-600">
+                    <div className="flex-1">
+                      <label htmlFor="backDatedEntries" className="block text-sm font-medium text-slate-200 cursor-pointer">
+                        Allow Back-Dated Task Creation
+                      </label>
+                      <p className="mt-1 text-xs text-slate-400">
+                        When enabled, users can create tasks with start dates or due dates in the past. When disabled, only future dates are allowed.
+                      </p>
+                    </div>
+                    <div className="ml-4">
+                      <label className="relative inline-flex items-center cursor-pointer">
+                        <input
+                          type="checkbox"
+                          id="backDatedEntries"
+                          checked={allowBackDatedEntries}
+                          onChange={(e) => handleToggleBackDatedEntries(e.target.checked)}
+                          disabled={settingsSaving}
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-slate-600 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-cyan-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-cyan-500"></div>
+                      </label>
+                    </div>
+                  </div>
+                  {settingsSaving && (
+                    <div className="text-center py-2">
+                      <span className="text-xs text-cyan-400">Saving...</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

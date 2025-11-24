@@ -3,6 +3,7 @@ import { useFilterStore } from '../../stores/filterStore';
 import { TASK_FLAGS } from '../../types/task';
 import type { TaskFlag } from '../../types/task';
 import ModernCalendar from '../shared/ModernCalendar';
+import api from '../../services/api';
 
 interface TasksToolbarProps {
   users: Array<{ id: string; name: string; email: string }>;
@@ -84,6 +85,13 @@ const FilterButton = ({
   </button>
 );
 
+interface Flag {
+  id: string;
+  name: string;
+  color: string;
+  order: number;
+}
+
 const TasksToolbar = ({ 
   users, 
   showColumnsButton = false,
@@ -115,7 +123,31 @@ const TasksToolbar = ({
   const [statusOpen, setStatusOpen] = useState(false);
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const [flagOpen, setFlagOpen] = useState(false);
+  const [flags, setFlags] = useState<Flag[]>([]);
+  const [flagsLoading, setFlagsLoading] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
+
+  // Fetch flags from API
+  useEffect(() => {
+    const fetchFlags = async () => {
+      try {
+        setFlagsLoading(true);
+        const response = await api.get('/settings/flags');
+        const flagsData = Array.isArray(response.data) ? response.data : [];
+        // Sort by order
+        const sortedFlags = flagsData.sort((a: Flag, b: Flag) => (a.order || 0) - (b.order || 0));
+        setFlags(sortedFlags);
+      } catch (error) {
+        console.error('Failed to fetch flags:', error);
+        // Fallback to empty array if API fails
+        setFlags([]);
+      } finally {
+        setFlagsLoading(false);
+      }
+    };
+
+    fetchFlags();
+  }, []);
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -151,9 +183,17 @@ const TasksToolbar = ({
     });
 
     selectedFlags.forEach((flag) => {
+      // Find flag in fetched flags or use FLAG_META
+      const dbFlag = flags.find(f => {
+        const flagKey = Object.keys(FLAG_META).find(
+          (key) => FLAG_META[key as TaskFlag].label.toLowerCase() === f.name.toLowerCase()
+        );
+        return flagKey === flag || f.name === flag;
+      });
+      const flagLabel = dbFlag ? dbFlag.name : (FLAG_META[flag as TaskFlag]?.label || flag);
       chips.push({
         key: `flag-${flag}`,
-        label: `Flag: ${FLAG_META[flag].label}`,
+        label: `Flag: ${flagLabel}`,
         remove: () => toggleFlag(flag),
       });
     });
@@ -189,6 +229,7 @@ const TasksToolbar = ({
     toggleFlag,
     setStartDateRange,
     setDueDateRange,
+    flags,
   ]);
 
   const hasFilters = filterChips.length > 0;
@@ -330,23 +371,44 @@ const TasksToolbar = ({
                       Filter by flag
                     </p>
                     <div className="space-y-1.5">
-                      {TASK_FLAGS.map((flag) => (
-                        <label
-                          key={flag}
-                          className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80"
-                        >
-                          <span className="flex items-center gap-2">
-                            <span>{FLAG_META[flag].icon}</span>
-                            {FLAG_META[flag].label}
-                          </span>
-                          <input
-                            type="checkbox"
-                            className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
-                            checked={selectedFlags.includes(flag)}
-                            onChange={() => toggleFlag(flag)}
-                          />
-                        </label>
-                      ))}
+                      {flagsLoading ? (
+                        <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">Loading flags...</div>
+                      ) : flags.length === 0 ? (
+                        <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">No flags available</div>
+                      ) : (
+                        flags.map((flag) => {
+                          // Map flag name to TaskFlag enum if it matches, otherwise use name directly
+                          const flagKey = Object.keys(FLAG_META).find(
+                            (key) => FLAG_META[key as TaskFlag].label.toLowerCase() === flag.name.toLowerCase()
+                          ) as TaskFlag | undefined;
+                          
+                          // Use flag name as the identifier for filtering
+                          const flagIdentifier = flagKey || flag.name;
+                          const flagMeta = flagKey ? FLAG_META[flagKey] : { label: flag.name, icon: '•' };
+                          
+                          return (
+                            <label
+                              key={flag.id}
+                              className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80"
+                            >
+                              <span className="flex items-center gap-2">
+                                <span 
+                                  className="w-3 h-3 rounded-full"
+                                  style={{ backgroundColor: flag.color }}
+                                  title={flag.name}
+                                />
+                                {flagMeta.label}
+                              </span>
+                              <input
+                                type="checkbox"
+                                className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
+                                checked={selectedFlags.includes(flagIdentifier)}
+                                onChange={() => toggleFlag(flagIdentifier)}
+                              />
+                            </label>
+                          );
+                        })
+                      )}
                     </div>
                   </div>
                 </>

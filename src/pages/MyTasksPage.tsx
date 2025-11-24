@@ -63,6 +63,7 @@ const MyTasksPage: React.FC = () => {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [completingId, setCompletingId] = useState<string | null>(null);
   const [showQuickAdd, setShowQuickAdd] = useState(true);
+  const [justCompletedId, setJustCompletedId] = useState<string | null>(null);
 
   const fetchTasks = useCallback(async () => {
     try {
@@ -139,11 +140,30 @@ const MyTasksPage: React.FC = () => {
   const toggleComplete = async (task: PersonalTask) => {
     if (completingId) return;
     
+    const wasCompleted = task.completed;
     setCompletingId(task.id);
     try {
       const updatedTask = { ...task, completed: !task.completed };
       await api.put(`/personal-tasks/${task.id}`, { completed: updatedTask.completed });
-      setTasks(prev => prev.map(t => t.id === task.id ? updatedTask : t));
+      
+      // Show completion animation if task was just completed (not uncompleted)
+      if (!wasCompleted && updatedTask.completed) {
+        // Set animation state FIRST - this keeps task visible
+        setJustCompletedId(task.id);
+        
+        // Delay the task state update so animation shows first
+        // Keep task as "not completed" during animation so it stays visible
+        setTimeout(() => {
+          // Now update the task to completed state
+          setTasks(prev => prev.map(t => t.id === task.id ? updatedTask : t));
+          // Remove animation immediately after task state is updated
+          setJustCompletedId(null);
+        }, 2500); // Wait 2500ms before marking as completed (full animation duration)
+      } else {
+        // For uncompleting, just update the state immediately
+        setTasks(prev => prev.map(t => t.id === task.id ? updatedTask : t));
+      }
+      
       setTimeout(() => setCompletingId(null), 300);
     } catch (error: any) {
       console.error('Failed to update task:', error);
@@ -269,9 +289,12 @@ const MyTasksPage: React.FC = () => {
   const filteredTasks = useMemo(() => {
     return tasks
       .filter(task => {
-        // Status filter
-        if (filter === 'completed' && !task.completed) return false;
-        if (filter === 'upcoming' && task.completed) return false;
+        // Status filter - keep tasks with animation visible even if they don't match filter
+        const isAnimating = justCompletedId === task.id;
+        if (!isAnimating) {
+          if (filter === 'completed' && !task.completed) return false;
+          if (filter === 'upcoming' && task.completed) return false;
+        }
         
         // Category filter
         if (categoryFilter !== 'all' && task.category !== categoryFilter) return false;
@@ -308,7 +331,7 @@ const MyTasksPage: React.FC = () => {
         // Sort by created date (newest first)
         return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
       });
-  }, [tasks, filter, categoryFilter, priorityFilter, searchQuery]);
+  }, [tasks, filter, categoryFilter, priorityFilter, searchQuery, justCompletedId]);
 
   const upcomingCount = tasks.filter(t => !t.completed).length;
   const completedCount = tasks.filter(t => t.completed).length;
@@ -326,7 +349,7 @@ const MyTasksPage: React.FC = () => {
   }, [tasks]);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-900 to-slate-800 text-slate-100">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-100 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800 text-slate-900 dark:text-slate-100">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
         {/* Header with Stats */}
         <header className="mb-8">
@@ -335,26 +358,26 @@ const MyTasksPage: React.FC = () => {
               <h1 className="text-4xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-blue-400 to-indigo-400 mb-2">
                 My Tasks
               </h1>
-              <p className="text-slate-400">Your personal productivity hub</p>
+              <p className="text-slate-600 dark:text-slate-400">Your personal productivity hub</p>
             </div>
             
             {/* Stats Cards */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="bg-slate-800/60 backdrop-blur-sm rounded-xl border border-slate-700/50 p-3">
-                <div className="text-2xl font-bold text-cyan-400">{upcomingCount}</div>
-                <div className="text-xs text-slate-400 mt-1">Upcoming</div>
+              <div className="bg-white/80 dark:bg-slate-800/60 backdrop-blur-sm rounded-xl border border-slate-200 dark:border-slate-700/50 p-3 shadow-sm dark:shadow-none">
+                <div className="text-2xl font-bold text-cyan-600 dark:text-cyan-400">{upcomingCount}</div>
+                <div className="text-xs text-slate-600 dark:text-slate-400 mt-1">Upcoming</div>
               </div>
-              <div className="bg-slate-800/60 backdrop-blur-sm rounded-xl border border-slate-700/50 p-3">
-                <div className="text-2xl font-bold text-emerald-400">{completedCount}</div>
-                <div className="text-xs text-slate-400 mt-1">Done</div>
+              <div className="bg-white/80 dark:bg-slate-800/60 backdrop-blur-sm rounded-xl border border-slate-200 dark:border-slate-700/50 p-3 shadow-sm dark:shadow-none">
+                <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{completedCount}</div>
+                <div className="text-xs text-slate-600 dark:text-slate-400 mt-1">Done</div>
               </div>
-              <div className="bg-slate-800/60 backdrop-blur-sm rounded-xl border border-slate-700/50 p-3">
-                <div className="text-2xl font-bold text-amber-400">{overdueCount}</div>
-                <div className="text-xs text-slate-400 mt-1">Overdue</div>
+              <div className="bg-white/80 dark:bg-slate-800/60 backdrop-blur-sm rounded-xl border border-slate-200 dark:border-slate-700/50 p-3 shadow-sm dark:shadow-none">
+                <div className="text-2xl font-bold text-amber-600 dark:text-amber-400">{overdueCount}</div>
+                <div className="text-xs text-slate-600 dark:text-slate-400 mt-1">Overdue</div>
               </div>
-              <div className="bg-slate-800/60 backdrop-blur-sm rounded-xl border border-slate-700/50 p-3">
-                <div className="text-2xl font-bold text-indigo-400">{completionRate}%</div>
-                <div className="text-xs text-slate-400 mt-1">Complete</div>
+              <div className="bg-white/80 dark:bg-slate-800/60 backdrop-blur-sm rounded-xl border border-slate-200 dark:border-slate-700/50 p-3 shadow-sm dark:shadow-none">
+                <div className="text-2xl font-bold text-indigo-600 dark:text-indigo-400">{completionRate}%</div>
+                <div className="text-xs text-slate-600 dark:text-slate-400 mt-1">Complete</div>
               </div>
             </div>
           </div>
@@ -362,11 +385,11 @@ const MyTasksPage: React.FC = () => {
           {/* Progress Bar */}
           {totalCount > 0 && (
             <div className="mb-6">
-              <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+              <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 mb-2">
                 <span>Progress</span>
                 <span>{completedCount} of {totalCount} tasks completed</span>
               </div>
-              <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div className="h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-500 transition-all duration-500 ease-out"
                   style={{ width: `${completionRate}%` }}
@@ -377,7 +400,7 @@ const MyTasksPage: React.FC = () => {
         </header>
 
         {/* Quick Add Form */}
-        <form onSubmit={handleCreateTask} className="mb-8 bg-gradient-to-r from-slate-800/80 to-slate-800/60 backdrop-blur-sm rounded-2xl border border-slate-700/50 p-5 shadow-xl shadow-cyan-500/5">
+        <form onSubmit={handleCreateTask} className="mb-8 bg-gradient-to-r from-white/90 to-slate-50/90 dark:from-slate-800/80 dark:to-slate-800/60 backdrop-blur-sm rounded-2xl border border-slate-200 dark:border-slate-700/50 p-5 shadow-lg dark:shadow-xl shadow-cyan-500/10 dark:shadow-cyan-500/5">
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row gap-3">
               <div className="flex-1">
@@ -386,14 +409,14 @@ const MyTasksPage: React.FC = () => {
                   value={newTaskTitle}
                   onChange={(e) => setNewTaskTitle(e.target.value)}
                   placeholder="What needs to be done?"
-                  className="w-full bg-slate-900/50 border border-slate-600/50 rounded-xl py-3 px-4 text-slate-100 placeholder:text-slate-500 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none transition-all"
+                  className="w-full bg-white dark:bg-slate-900/50 border border-slate-300 dark:border-slate-600/50 rounded-xl py-3 px-4 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none transition-all"
                 />
               </div>
               <div className="flex gap-2">
                 <select
                   value={newTaskCategory}
                   onChange={(e) => setNewTaskCategory(e.target.value as CategoryType)}
-                  className="bg-slate-900/50 border border-slate-600/50 rounded-xl px-4 py-3 text-slate-100 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none"
+                  className="bg-white dark:bg-slate-900/50 border border-slate-300 dark:border-slate-600/50 rounded-xl px-4 py-3 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none"
                 >
                   <option value="task">✓ Task</option>
                   <option value="reminder">🔔 Reminder</option>
@@ -403,7 +426,7 @@ const MyTasksPage: React.FC = () => {
                 <select
                   value={newTaskPriority}
                   onChange={(e) => setNewTaskPriority(e.target.value as PriorityType)}
-                  className="bg-slate-900/50 border border-slate-600/50 rounded-xl px-4 py-3 text-slate-100 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none"
+                  className="bg-white dark:bg-slate-900/50 border border-slate-300 dark:border-slate-600/50 rounded-xl px-4 py-3 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none"
                 >
                   <option value="low">Low</option>
                   <option value="medium">Medium</option>
@@ -419,11 +442,11 @@ const MyTasksPage: React.FC = () => {
                   onChange={(e) => setNewTaskContent(e.target.value)}
                   placeholder="Add notes or details (optional)"
                   rows={3}
-                  className="w-full bg-slate-900/50 border border-slate-600/50 rounded-xl py-2.5 px-4 text-slate-100 placeholder:text-slate-500 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none resize-none transition-all"
+                  className="w-full bg-white dark:bg-slate-900/50 border border-slate-300 dark:border-slate-600/50 rounded-xl py-2.5 px-4 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none resize-none transition-all"
                 />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs text-slate-400 mb-1.5">Due Date</label>
+                    <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1.5">Due Date</label>
                     <ModernCalendar
                       value={newTaskDueDate}
                       onChange={setNewTaskDueDate}
@@ -436,7 +459,7 @@ const MyTasksPage: React.FC = () => {
                       type="datetime-local"
                       value={newTaskReminderAt ? formatDate(newTaskReminderAt, "yyyy-MM-dd'T'HH:mm") : ''}
                       onChange={(e) => setNewTaskReminderAt(e.target.value ? parseISO(e.target.value) : null)}
-                      className="w-full bg-slate-900/50 border border-slate-600/50 rounded-xl py-2.5 px-4 text-slate-100 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none"
+                      className="w-full bg-white dark:bg-slate-900/50 border border-slate-300 dark:border-slate-600/50 rounded-xl py-2.5 px-4 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none"
                     />
                   </div>
                 </div>
@@ -447,7 +470,7 @@ const MyTasksPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowQuickAdd(!showQuickAdd)}
-                className="text-sm text-slate-400 hover:text-cyan-400 transition"
+                className="text-sm text-slate-600 dark:text-slate-400 hover:text-cyan-600 dark:hover:text-cyan-400 transition"
               >
                 {showQuickAdd ? '➕ More options' : '➖ Less options'}
               </button>
@@ -474,22 +497,22 @@ const MyTasksPage: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search tasks..."
-              className="w-full bg-slate-800/60 border border-slate-700/50 rounded-xl py-2.5 pl-10 pr-4 text-slate-100 placeholder:text-slate-500 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none"
+              className="w-full bg-white dark:bg-slate-800/60 border border-slate-300 dark:border-slate-700/50 rounded-xl py-2.5 pl-10 pr-4 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none"
             />
-            <svg className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 dark:text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
           </div>
           
           <div className="flex flex-wrap gap-2">
             {/* Status Filter */}
-            <div className="flex gap-2 bg-slate-800/40 backdrop-blur-sm rounded-xl p-1 border border-slate-700/50">
+            <div className="flex gap-2 bg-slate-100/80 dark:bg-slate-800/40 backdrop-blur-sm rounded-xl p-1 border border-slate-300 dark:border-slate-700/50">
               <button
                 onClick={() => setFilter('upcoming')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
                   filter === 'upcoming'
                     ? 'bg-gradient-to-r from-cyan-500/20 to-blue-500/20 text-cyan-400 border border-cyan-500/30'
-                    : 'text-slate-400 hover:text-slate-200'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
                 Upcoming
@@ -499,7 +522,7 @@ const MyTasksPage: React.FC = () => {
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
                   filter === 'completed'
                     ? 'bg-gradient-to-r from-emerald-500/20 to-green-500/20 text-emerald-400 border border-emerald-500/30'
-                    : 'text-slate-400 hover:text-slate-200'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
                 Completed
@@ -509,7 +532,7 @@ const MyTasksPage: React.FC = () => {
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
                   filter === 'all'
                     ? 'bg-gradient-to-r from-indigo-500/20 to-purple-500/20 text-indigo-400 border border-indigo-500/30'
-                    : 'text-slate-400 hover:text-slate-200'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
                 All
@@ -517,7 +540,7 @@ const MyTasksPage: React.FC = () => {
             </div>
             
             {/* Category Filter */}
-            <div className="flex gap-2 bg-slate-800/40 backdrop-blur-sm rounded-xl p-1 border border-slate-700/50">
+            <div className="flex gap-2 bg-slate-100/80 dark:bg-slate-800/40 backdrop-blur-sm rounded-xl p-1 border border-slate-300 dark:border-slate-700/50">
               {(['all', 'task', 'reminder', 'meeting', 'note'] as CategoryType[]).map(cat => (
                 <button
                   key={cat}
@@ -525,7 +548,7 @@ const MyTasksPage: React.FC = () => {
                   className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
                     categoryFilter === cat
                       ? 'bg-slate-700/50 text-cyan-400 border border-cyan-500/30'
-                      : 'text-slate-400 hover:text-slate-200'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
                   {cat === 'all' ? 'All' : `${CATEGORY_ICONS[cat]} ${cat}`}
@@ -534,7 +557,7 @@ const MyTasksPage: React.FC = () => {
             </div>
             
             {/* Priority Filter */}
-            <div className="flex gap-2 bg-slate-800/40 backdrop-blur-sm rounded-xl p-1 border border-slate-700/50">
+            <div className="flex gap-2 bg-slate-100/80 dark:bg-slate-800/40 backdrop-blur-sm rounded-xl p-1 border border-slate-300 dark:border-slate-700/50">
               {(['all', 'low', 'medium', 'high'] as PriorityType[]).map(pri => (
                 <button
                   key={pri}
@@ -542,7 +565,7 @@ const MyTasksPage: React.FC = () => {
                   className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
                     priorityFilter === pri
                       ? 'bg-slate-700/50 text-cyan-400 border border-cyan-500/30'
-                      : 'text-slate-400 hover:text-slate-200'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
                   {pri === 'all' ? 'All' : pri.charAt(0).toUpperCase() + pri.slice(1)}
@@ -555,20 +578,20 @@ const MyTasksPage: React.FC = () => {
         {/* Task List */}
         {loading ? (
           <div className="text-center py-16">
-            <div className="inline-block animate-spin rounded-full h-10 w-10 border-4 border-slate-700 border-t-cyan-400"></div>
-            <p className="mt-4 text-slate-400">Loading your tasks...</p>
+            <div className="inline-block animate-spin rounded-full h-10 w-10 border-4 border-slate-300 dark:border-slate-700 border-t-cyan-500 dark:border-t-cyan-400"></div>
+            <p className="mt-4 text-slate-600 dark:text-slate-400">Loading your tasks...</p>
           </div>
         ) : filteredTasks.length === 0 ? (
-          <div className="text-center py-16 bg-gradient-to-br from-slate-800/40 to-slate-800/20 rounded-2xl border border-slate-700/50 backdrop-blur-sm">
+          <div className="text-center py-16 bg-gradient-to-br from-slate-100/80 to-white/80 dark:from-slate-800/40 dark:to-slate-800/20 rounded-2xl border border-slate-200 dark:border-slate-700/50 backdrop-blur-sm">
             <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-gradient-to-br from-cyan-500/20 to-blue-500/20 mb-4">
-              <svg className="h-10 w-10 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="h-10 w-10 text-cyan-600 dark:text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             </div>
-            <h3 className="text-xl font-semibold text-slate-200 mb-2">
+            <h3 className="text-xl font-semibold text-slate-800 dark:text-slate-200 mb-2">
               {filter === 'completed' ? 'No completed tasks yet' : filter === 'upcoming' ? 'All caught up! 🎉' : 'No tasks found'}
             </h3>
-            <p className="text-slate-400 max-w-sm mx-auto">
+            <p className="text-slate-600 dark:text-slate-400 max-w-sm mx-auto">
               {searchQuery ? 'Try adjusting your search or filters' : 'Add your first task above to get started'}
             </p>
           </div>
@@ -577,11 +600,13 @@ const MyTasksPage: React.FC = () => {
             {filteredTasks.map((task, index) => (
               <div
                 key={task.id}
-                className={`bg-gradient-to-br from-slate-800/80 to-slate-800/60 backdrop-blur-sm rounded-xl border ${
+                className={`bg-gradient-to-br from-white/90 to-slate-50/90 dark:from-slate-800/80 dark:to-slate-800/60 backdrop-blur-sm rounded-xl border ${
                   task.completed
-                    ? 'border-slate-700/50 opacity-75'
-                    : 'border-slate-700/50 hover:border-cyan-500/30 hover:shadow-lg hover:shadow-cyan-500/5'
-                } transition-all duration-300`}
+                    ? 'border-slate-200 dark:border-slate-700/50 opacity-75'
+                    : 'border-slate-200 dark:border-slate-700/50 hover:border-cyan-500/30 hover:shadow-lg hover:shadow-cyan-500/10 dark:hover:shadow-cyan-500/5'
+                } transition-all duration-300 ${
+                  justCompletedId === task.id ? 'ring-2 ring-emerald-400 ring-offset-2 scale-[1.02] shadow-lg shadow-emerald-500/20 animate-pulse' : ''
+                }`}
                 style={{ animationDelay: `${index * 50}ms` }}
               >
                 {editingId === task.id ? (
@@ -590,7 +615,7 @@ const MyTasksPage: React.FC = () => {
                       type="text"
                       value={editTitle}
                       onChange={(e) => setEditTitle(e.target.value)}
-                      className="w-full bg-slate-900/70 border border-slate-600 rounded-xl py-2.5 px-4 text-slate-100 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none transition-all"
+                      className="w-full bg-white dark:bg-slate-900/70 border border-slate-300 dark:border-slate-600 rounded-xl py-2.5 px-4 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none transition-all"
                       placeholder="Task title"
                       autoFocus
                     />
@@ -605,7 +630,7 @@ const MyTasksPage: React.FC = () => {
                       <select
                         value={editCategory}
                         onChange={(e) => setEditCategory(e.target.value as CategoryType)}
-                        className="bg-slate-900/70 border border-slate-600 rounded-xl px-3 py-2 text-slate-100 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none"
+                        className="bg-white dark:bg-slate-900/70 border border-slate-300 dark:border-slate-600 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none"
                       >
                         <option value="task">✓ Task</option>
                         <option value="reminder">🔔 Reminder</option>
@@ -615,7 +640,7 @@ const MyTasksPage: React.FC = () => {
                       <select
                         value={editPriority}
                         onChange={(e) => setEditPriority(e.target.value as PriorityType)}
-                        className="bg-slate-900/70 border border-slate-600 rounded-xl px-3 py-2 text-slate-100 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none"
+                        className="bg-white dark:bg-slate-900/70 border border-slate-300 dark:border-slate-600 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 outline-none"
                       >
                         <option value="low">Low</option>
                         <option value="medium">Medium</option>
@@ -636,7 +661,7 @@ const MyTasksPage: React.FC = () => {
                     <div className="flex gap-2 justify-end">
                       <button
                         onClick={cancelEdit}
-                        className="px-4 py-2 text-sm text-slate-400 hover:text-slate-200 transition"
+                        className="px-4 py-2 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition"
                       >
                         Cancel
                       </button>
@@ -651,21 +676,46 @@ const MyTasksPage: React.FC = () => {
                 ) : (
                   <div className="p-5">
                     <div className="flex items-start gap-4">
-                      <button
-                        onClick={() => toggleComplete(task)}
-                        disabled={completingId === task.id}
-                        className={`mt-0.5 flex-shrink-0 h-6 w-6 rounded-lg border-2 transition-all duration-300 ${
-                          task.completed
-                            ? 'bg-gradient-to-br from-emerald-500 to-green-500 border-emerald-500 shadow-lg shadow-emerald-500/30'
-                            : 'border-slate-500 hover:border-cyan-400 hover:bg-cyan-500/10'
-                        } ${completingId === task.id ? 'animate-pulse' : ''}`}
-                      >
-                        {task.completed && (
-                          <svg className="h-full w-full text-white p-0.5" fill="currentColor" viewBox="0 0 20 20">
-                            <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
-                          </svg>
+                      <div className="relative">
+                        <button
+                          onClick={() => toggleComplete(task)}
+                          disabled={completingId === task.id}
+                          className={`mt-0.5 flex-shrink-0 h-6 w-6 rounded-lg border-2 transition-all duration-300 ${
+                            (task.completed || justCompletedId === task.id)
+                              ? 'bg-gradient-to-br from-emerald-500 to-green-500 border-emerald-500 shadow-lg shadow-emerald-500/30'
+                              : 'border-slate-400 dark:border-slate-500 hover:border-cyan-500 dark:hover:border-cyan-400 hover:bg-cyan-50 dark:hover:bg-cyan-500/10'
+                          } ${completingId === task.id ? 'animate-pulse' : ''} ${
+                            justCompletedId === task.id ? 'animate-bounce scale-110 ring-2 ring-emerald-400 ring-offset-2' : ''
+                          }`}
+                        >
+                          {(task.completed || justCompletedId === task.id) && (
+                            <svg className="h-full w-full text-white p-0.5" fill="currentColor" viewBox="0 0 20 20">
+                              <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                            </svg>
+                          )}
+                        </button>
+                        {justCompletedId === task.id && (
+                          <div className="absolute -top-10 left-1/2 transform -translate-x-1/2 pointer-events-none z-50">
+                            <div className="bg-emerald-500 text-white text-xs font-semibold px-3 py-1.5 rounded-full shadow-xl whitespace-nowrap animate-bounce">
+                              ✓ Completed!
+                            </div>
+                            {/* Confetti effect */}
+                            <div className="absolute inset-0 pointer-events-none">
+                              {[...Array(6)].map((_, i) => (
+                                <div
+                                  key={i}
+                                  className="absolute w-1.5 h-1.5 bg-emerald-400 rounded-full animate-ping"
+                                  style={{
+                                    left: `${50 + (i - 3) * 15}%`,
+                                    animationDelay: `${i * 0.1}s`,
+                                    animationDuration: '1s',
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          </div>
                         )}
-                      </button>
+                      </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex-1">
@@ -677,11 +727,11 @@ const MyTasksPage: React.FC = () => {
                                 {task.priority || 'medium'}
                               </span>
                             </div>
-                            <h3 className={`font-semibold text-lg ${task.completed ? 'line-through text-slate-500' : 'text-slate-100'}`}>
+                            <h3 className={`font-semibold text-lg ${task.completed ? 'line-through text-slate-500 dark:text-slate-500' : 'text-slate-900 dark:text-slate-100'}`}>
                               {task.title}
                             </h3>
                             {task.content && (
-                              <p className={`mt-2 text-sm leading-relaxed ${task.completed ? 'text-slate-600' : 'text-slate-400'}`}>
+                              <p className={`mt-2 text-sm leading-relaxed ${task.completed ? 'text-slate-500 dark:text-slate-600' : 'text-slate-600 dark:text-slate-400'}`}>
                                 {task.content}
                               </p>
                             )}
@@ -710,7 +760,7 @@ const MyTasksPage: React.FC = () => {
                             {!task.completed && (
                               <button
                                 onClick={() => startEdit(task)}
-                                className="p-2 text-slate-400 hover:text-cyan-400 hover:bg-cyan-500/10 rounded-lg transition-all"
+                                className="p-2 text-slate-600 dark:text-slate-400 hover:text-cyan-600 dark:hover:text-cyan-400 hover:bg-cyan-50 dark:hover:bg-cyan-500/10 rounded-lg transition-all"
                                 title="Edit task"
                               >
                                 <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -721,7 +771,7 @@ const MyTasksPage: React.FC = () => {
                             <button
                               onClick={() => handleDelete(task.id)}
                               disabled={deletingId === task.id}
-                              className={`p-2 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-all ${
+                              className={`p-2 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg transition-all ${
                                 deletingId === task.id ? 'animate-pulse' : ''
                               }`}
                               title="Delete task"

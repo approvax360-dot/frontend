@@ -7,8 +7,13 @@ interface ModernCalendarProps {
 }
 
 const ModernCalendar = ({ value, onChange, placeholder, minDate, maxDate }: ModernCalendarProps) => {
-  // Convert Date to YYYY-MM-DD format for native input
-  const dateValue = value ? value.toISOString().split('T')[0] : '';
+  // Convert Date to YYYY-MM-DD format for native input (using local timezone, not UTC)
+  const dateValue = value ? (() => {
+    const year = value.getFullYear();
+    const month = String(value.getMonth() + 1).padStart(2, '0');
+    const day = String(value.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  })() : '';
   
   // Convert YYYY-MM-DD string to Date object
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -22,9 +27,19 @@ const ModernCalendar = ({ value, onChange, placeholder, minDate, maxDate }: Mode
     }
   };
 
-  // Format min/max dates for native input
-  const minDateString = minDate ? minDate.toISOString().split('T')[0] : undefined;
-  const maxDateString = maxDate ? maxDate.toISOString().split('T')[0] : undefined;
+  // Format min/max dates for native input (using local timezone, not UTC)
+  const minDateString = minDate ? (() => {
+    const year = minDate.getFullYear();
+    const month = String(minDate.getMonth() + 1).padStart(2, '0');
+    const day = String(minDate.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  })() : undefined;
+  const maxDateString = maxDate ? (() => {
+    const year = maxDate.getFullYear();
+    const month = String(maxDate.getMonth() + 1).padStart(2, '0');
+    const day = String(maxDate.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  })() : undefined;
 
   return (
     <div className="relative">
