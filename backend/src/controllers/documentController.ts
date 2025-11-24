@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import prisma from '../database';
 import { createTaskFromActionItem } from '../services/documentService';
+import { buildOrganizationFilter, verifyOrganizationAccess } from '../utils/organizationFilter';
 
 // Get all documents by project and document type (projectId is optional)
 export const getDocumentsByProjectAndType = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -22,6 +23,14 @@ export const getDocumentsByProjectAndType = async (req: AuthRequest, res: Respon
       where.departmentId = departmentId;
     }
 
+    // Add organization filtering via project
+    const orgFilter = buildOrganizationFilter(req);
+    if (orgFilter.organizationId) {
+      where.project = {
+        organizationId: orgFilter.organizationId,
+      };
+    }
+
     const documents = await prisma.document.findMany({
       where,
       include: {
@@ -39,6 +48,7 @@ export const getDocumentsByProjectAndType = async (req: AuthRequest, res: Respon
             id: true,
             name: true,
             color: true,
+            organizationId: true,
           },
         },
         department: {
@@ -98,6 +108,7 @@ export const getDocumentsByFolder = async (req: AuthRequest, res: Response): Pro
             id: true,
             name: true,
             color: true,
+            organizationId: true,
           },
         },
         department: {
@@ -151,6 +162,7 @@ export const getDocumentById = async (req: AuthRequest, res: Response): Promise<
             id: true,
             name: true,
             color: true,
+            organizationId: true,
           },
         },
         folder: {
@@ -257,6 +269,13 @@ export const getDocumentById = async (req: AuthRequest, res: Response): Promise<
 
     if (!document) {
       res.status(404).json({ error: 'Document not found' });
+      return;
+    }
+
+    // Verify organization access via project
+    const hasAccess = await verifyOrganizationAccess(req, document.project?.organizationId || null);
+    if (!hasAccess) {
+      res.status(403).json({ error: 'Access denied: Document belongs to a different organization' });
       return;
     }
 

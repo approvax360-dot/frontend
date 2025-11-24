@@ -56,6 +56,19 @@ export const sidebarConfig = {
       ],
       roles: ['accounts', 'director', 'reception', 'admin'],
     },
+    {
+      id: 'admin',
+      name: 'Admin',
+      icon: '⚙️',
+      defaultPath: '/admin/dashboard',
+      defaultExpanded: false,
+      items: [
+        { name: 'Dashboard', path: '/admin/dashboard', icon: '📊', roles: ['admin'] },
+        { name: 'Admin Panel', path: '/admin/panel', icon: '👥', roles: ['admin'] },
+        { name: 'Templates', path: '/admin/templates', icon: '📝', roles: ['admin'] },
+      ],
+      roles: ['admin'],
+    },
   ] as Module[],
   
   quickAccess: {

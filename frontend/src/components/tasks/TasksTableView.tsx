@@ -207,6 +207,7 @@ type TitleCellProps = {
 
 const TitleCell = ({ task, canEdit, busy, justSaved, onSave }: TitleCellProps) => {
   const [value, setValue] = useState(task.title);
+  const [isFocused, setIsFocused] = useState(false);
 
   useEffect(() => {
     setValue(task.title);
@@ -220,6 +221,7 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave }: TitleCellProps) =
     } else {
       setValue(task.title);
     }
+    setIsFocused(false);
   };
 
   return (
@@ -228,6 +230,7 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave }: TitleCellProps) =
         <input
           value={value}
           onChange={(event) => setValue(event.target.value)}
+          onFocus={() => setIsFocused(true)}
           onBlur={handleCommit}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
@@ -240,7 +243,8 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave }: TitleCellProps) =
           }}
           disabled={!canEdit || busy}
           className={cn(
-            'w-full truncate rounded-md border border-transparent bg-transparent text-sm font-medium text-slate-900 dark:text-slate-100 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
+            'w-full rounded-md border border-transparent bg-transparent text-sm font-medium text-slate-900 dark:text-slate-100 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
+            !isFocused && 'truncate',
             (!canEdit || busy) && 'cursor-not-allowed opacity-70'
           )}
           placeholder="Task title"
@@ -487,12 +491,30 @@ const TasksTableView = () => {
         console.log('[TasksTableView] Loaded tasks:', tasksData.length, 'tasks');
         console.log('[TasksTableView] Tasks data:', tasksData);
         
-        const rows: TaskRow[] = tasksData.map((task: TaskRow) => ({
-          ...task,
-          canEdit:
-            user?.role === 'admin' ||
-            (task.assignee && task.assignee.id === user?.id),
-        }));
+        const rows: TaskRow[] = tasksData.map((task: any) => {
+          // Transform flag object to flag name if it's an object
+          let flagValue: TaskFlag | null = null;
+          if (task.flag) {
+            if (typeof task.flag === 'object' && task.flag.name) {
+              // Map flag name to TaskFlag enum
+              const flagName = task.flag.name;
+              const flagKey = Object.keys(FLAG_LABELS).find(
+                (key) => FLAG_LABELS[key as TaskFlag].toLowerCase() === flagName.toLowerCase()
+              ) as TaskFlag | undefined;
+              flagValue = flagKey || (flagName as TaskFlag);
+            } else if (typeof task.flag === 'string') {
+              flagValue = task.flag as TaskFlag;
+            }
+          }
+          
+          return {
+            ...task,
+            flag: flagValue,
+            canEdit:
+              user?.role === 'admin' ||
+              (task.assignee && task.assignee.id === user?.id),
+          };
+        });
         setTasks(rows);
         setUsers(usersData);
       } catch (error: any) {
@@ -613,7 +635,20 @@ const TasksTableView = () => {
         if (!assigneeId || !selectedAssignees.includes(assigneeId)) return false;
       }
       if (selectedFlags.length > 0) {
-        const flagKey = (task.flag ?? 'NONE') as TaskFlag;
+        // Handle both flag as string (TaskFlag enum) and flag as object
+        let flagKey: string = 'NONE';
+        if (task.flag) {
+          if (typeof task.flag === 'object' && (task.flag as any).name) {
+            // Map flag name to TaskFlag enum
+            const flagName = (task.flag as any).name;
+            const mappedKey = Object.keys(FLAG_LABELS).find(
+              (key) => FLAG_LABELS[key as TaskFlag].toLowerCase() === flagName.toLowerCase()
+            );
+            flagKey = mappedKey || flagName;
+          } else {
+            flagKey = task.flag as string;
+          }
+        }
         if (!selectedFlags.includes(flagKey)) return false;
       }
       if (startDateFrom && task.startDate && task.startDate < startDateFrom) return false;

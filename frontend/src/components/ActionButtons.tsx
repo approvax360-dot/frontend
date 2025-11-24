@@ -49,7 +49,7 @@ export default function ActionButtons({
   const primary = renderPrimary();
 
   return (
-    <section className="rounded-2xl p-6 bg-slate-800/60 backdrop-blur-sm border border-slate-700">
+    <section className="rounded-2xl p-6 bg-white dark:bg-slate-800/60 backdrop-blur-sm border border-slate-200 dark:border-slate-700">
       <div className="relative flex flex-wrap items-center gap-3">
         {primary && (
           <button
@@ -66,7 +66,7 @@ export default function ActionButtons({
             onClick={() => setMenuOpen((s) => !s)}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            className="px-4 py-2 rounded-lg border border-slate-600 text-slate-200 transition-colors hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-600"
+            className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 transition-colors hover:bg-slate-50 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-600"
           >
             More actions
           </button>
@@ -75,38 +75,38 @@ export default function ActionButtons({
               <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
               <div
                 role="menu"
-                className="absolute z-20 mt-2 min-w-[220px] rounded-md border border-slate-600 bg-slate-900 p-1 shadow-xl"
+                className="absolute z-20 mt-2 min-w-[220px] rounded-md border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 p-1 shadow-xl"
               >
                 {task.status === 'in_progress' && (
                   <>
-                    <div className="px-3 py-2 text-xs uppercase tracking-wide text-slate-500">
+                    <div className="px-3 py-2 text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
                       Assignee actions
                     </div>
                     <button
                       onClick={() => { setMenuOpen(false); onForward(); }}
-                      className="inline-flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-slate-200 transition hover:bg-slate-700"
+                      className="inline-flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-700"
                     >
                       <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
                       Forward…
                     </button>
                     <button
                       onClick={() => { setMenuOpen(false); onBackToOpen(); }}
-                      className="inline-flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-slate-200 transition hover:bg-slate-700"
+                      className="inline-flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-700"
                     >
-                      <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-slate-400 dark:bg-slate-300" />
                       Mark Back to Open
                     </button>
                   </>
                 )}
                 {task.status === 'pending_approval' && (
                   <>
-                    <div className="px-3 py-2 text-xs uppercase tracking-wide text-slate-500">
+                    <div className="px-3 py-2 text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
                       Approver actions
                     </div>
                     <button
                       onClick={() => { setMenuOpen(false); onReject(); }}
                       disabled={!canApprove || rejectBusy}
-                      className={`inline-flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-slate-900 transition hover:bg-amber-500/80 ${!canApprove || rejectBusy ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      className={`inline-flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-slate-900 dark:text-slate-200 transition hover:bg-amber-100 dark:hover:bg-amber-500/20 ${!canApprove || rejectBusy ? 'opacity-50 cursor-not-allowed' : ''}`}
                       style={{ backgroundColor: 'rgba(245, 158, 11, 0.2)' }}
                       title={!canApprove ? 'This task is not in your approval bucket' : ''}
                     >
@@ -117,12 +117,12 @@ export default function ActionButtons({
                 )}
                 {task.status === 'open' && (
                   <>
-                    <div className="px-3 py-2 text-xs uppercase tracking-wide text-slate-500">
+                    <div className="px-3 py-2 text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
                       Available actions
                     </div>
                     <button
                       onClick={() => { setMenuOpen(false); onForward(); }}
-                      className="inline-flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-slate-200 transition hover:bg-slate-700"
+                      className="inline-flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-700"
                     >
                       <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
                       Forward…

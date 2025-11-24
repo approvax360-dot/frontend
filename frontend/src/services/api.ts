@@ -1,11 +1,11 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { requestQueue } from '../utils/requestQueue';
 
-// Use Render backend URL in production, local proxy in development
+// Use hosted backend URL in production, local proxy in development
 const API_BASE_URL = import.meta.env.VITE_API_URL || 
   (import.meta.env.MODE === 'development' 
     ? 'http://localhost:3001/api' 
-    : 'https://taskflow-backend-wffe.onrender.com/api');
+    : 'https://api.approvax360.cloud/api');
 
 console.log('[API Config] Mode:', import.meta.env.MODE);
 console.log('[API Config] Base URL:', API_BASE_URL);
@@ -114,6 +114,35 @@ const api = {
   
   request: <T = any>(config: any) =>
     requestQueue.add(() => axiosInstance.request<T>(config)),
+  
+  // Export tasks to Excel
+  exportTasks: async (): Promise<Blob> => {
+    const response = await axiosInstance.get('/tasks/export', {
+      responseType: 'blob',
+    });
+    return response.data;
+  },
+  
+  // Import tasks from Excel
+  importTasks: async (file: File): Promise<any> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    
+    const response = await axiosInstance.post('/tasks/import', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+    return response.data;
+  },
+  
+  // Download task import template
+  downloadTaskTemplate: async (): Promise<Blob> => {
+    const response = await axiosInstance.get('/tasks/import/template', {
+      responseType: 'blob',
+    });
+    return response.data;
+  },
 };
 
 export default api;

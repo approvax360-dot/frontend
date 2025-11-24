@@ -13,6 +13,7 @@ import TaskDetailNew from '../pages/TaskDetailNew';
 import TaskCreateNew from '../pages/TaskCreateNew';
 import TaskEdit from '../pages/TaskEdit';
 import AdminPanel from '../pages/AdminPanel';
+import AdminDashboard from '../pages/AdminDashboard';
 import TestLogin from '../pages/TestLogin';
 import ReceptionDashboard from '../pages/Reception/ReceptionDashboard';
 import ChequeCreate from '../pages/Cheques/ChequeCreate';
@@ -103,7 +104,23 @@ const EagleEyeApp = () => {
             }
           />
           <Route
+            path="/admin/dashboard"
+            element={
+              <AdminRoute>
+                <AdminDashboard />
+              </AdminRoute>
+            }
+          />
+          <Route
             path="/admin"
+            element={
+              <AdminRoute>
+                <AdminPanel />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/panel"
             element={
               <AdminRoute>
                 <AdminPanel />

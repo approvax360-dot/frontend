@@ -34,13 +34,28 @@ const ProjectsSidebar = () => {
   const [folderModalProjectId, setFolderModalProjectId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(new Set());
   const [projectFolders, setProjectFolders] = useState<Record<string, TaskFolder[]>>({});
+  const [openMenuProjectId, setOpenMenuProjectId] = useState<string | null>(null);
 
   // Fetch projects on mount
   useEffect(() => {
     fetchProjects();
   }, [fetchProjects]);
+
+  // Fetch folders for all projects when projects are loaded
+  useEffect(() => {
+    if (projects.length > 0) {
+      const fetchAllFolders = async () => {
+        for (const project of projects) {
+          if (project.id !== 'all' && !projectFolders[project.id]) {
+            await fetchProjectFolders(project.id);
+          }
+        }
+      };
+      fetchAllFolders();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projects.length]);
 
   // Fetch folders for a project
   const fetchProjectFolders = async (projectId: string) => {
@@ -55,22 +70,19 @@ const ProjectsSidebar = () => {
     }
   };
 
-  // Toggle project expansion
-  const toggleProjectExpansion = (projectId: string) => {
-    setExpandedProjects(prev => {
-      const newSet = new Set(prev);
-      if (newSet.has(projectId)) {
-        newSet.delete(projectId);
-      } else {
-        newSet.add(projectId);
-        // Fetch folders when expanding
-        if (!projectFolders[projectId]) {
-          fetchProjectFolders(projectId);
-        }
+  // Close menu when clicking outside
+  useEffect(() => {
+    const handleClickOutside = () => {
+      if (openMenuProjectId) {
+        setOpenMenuProjectId(null);
       }
-      return newSet;
-    });
-  };
+    };
+    
+    if (openMenuProjectId) {
+      document.addEventListener('click', handleClickOutside);
+      return () => document.removeEventListener('click', handleClickOutside);
+    }
+  }, [openMenuProjectId]);
 
   // Handle folder creation
   const handleCreateFolder = (projectId: string, e?: React.MouseEvent) => {
@@ -258,16 +270,17 @@ const ProjectsSidebar = () => {
               )}
               
               {!loading && !error && filteredProjects.map((project) => {
-                const isExpanded = expandedProjects.has(project.id);
                 const folders = projectFolders[project.id] || [];
-                const hasFolders = folders.length > 0;
                 const isProjectSelected = selectedProjectId === project.id;
 
                 return (
                   <div key={project.id} className="mb-1">
                     <div className="flex items-center gap-1">
                       <button
-                        onClick={() => selectProject(project.id)}
+                        onClick={() => {
+                          selectProject(project.id);
+                          setOpenMenuProjectId(null);
+                        }}
                         className={`flex-1 flex items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors ${
                           isProjectSelected && !selectedFolderId
                             ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400'
@@ -282,62 +295,79 @@ const ProjectsSidebar = () => {
                           {project.name}
                         </span>
                       </button>
-                      {hasFolders && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleProjectExpansion(project.id);
-                          }}
-                          className="flex-shrink-0 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 rounded transition-colors"
-                          title={isExpanded ? 'Collapse folders' : 'Expand folders'}
-                        >
-                          <svg
-                            className={`h-4 w-4 transition-transform ${isExpanded ? 'rotate-90' : ''}`}
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                          >
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                          </svg>
-                        </button>
-                      )}
                       {isAdmin && (
-                        <button
-                          onClick={(e) => handleCreateFolder(project.id, e)}
-                          className="flex-shrink-0 p-1 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 rounded transition-colors"
-                          title="Create folder"
-                        >
-                          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                          </svg>
-                        </button>
+                        <div className="relative">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenMenuProjectId(openMenuProjectId === project.id ? null : project.id);
+                            }}
+                            className="flex-shrink-0 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 rounded transition-colors"
+                            title="Project options"
+                          >
+                            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
+                            </svg>
+                          </button>
+                          
+                          {/* Dropdown Menu */}
+                          {openMenuProjectId === project.id && (
+                            <div className="absolute right-0 top-8 z-50 w-48 rounded-md border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-800">
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleCreateFolder(project.id, e);
+                                  setOpenMenuProjectId(null);
+                                }}
+                                className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+                              >
+                                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                                </svg>
+                                <span>Add Folder</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       )}
                     </div>
                     
-                    {/* Folders list */}
-                    {isExpanded && folders.length > 0 && (
-                      <div className="ml-6 mt-1 space-y-1 border-l-2 border-slate-200 pl-3 dark:border-slate-700">
-                        {folders.map((folder) => {
-                          const isFolderSelected = selectedFolderId === folder.id;
-                          return (
-                            <button
-                              key={folder.id}
-                              onClick={() => selectFolder(folder.id, project.id)}
-                              className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors ${
-                                isFolderSelected
-                                  ? 'bg-indigo-100 text-indigo-700 font-medium dark:bg-indigo-900/40 dark:text-indigo-400'
-                                  : 'text-slate-600 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800'
-                              }`}
-                            >
-                              <div
-                                className="h-2 w-2 flex-shrink-0 rounded-full"
-                                style={{ backgroundColor: folder.color || project.color || '#6366f1' }}
-                              />
-                              <span className="truncate">{folder.name}</span>
-                            </button>
-                          );
-                        })}
+                    {/* Folders dropdown - always visible when folders exist */}
+                    {folders.length > 0 ? (
+                      <div className="ml-6 mt-1 border-l-2 border-slate-200 pl-3 dark:border-slate-700">
+                        <select
+                          value={selectedFolderId || ''}
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              selectFolder(e.target.value, project.id);
+                            } else {
+                              selectProject(project.id);
+                            }
+                          }}
+                          className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <option value="">Select a folder...</option>
+                          {folders.map((folder) => (
+                            <option key={folder.id} value={folder.id}>
+                              {folder.name}
+                            </option>
+                          ))}
+                        </select>
                       </div>
+                    ) : (
+                      // Show dropdown even when no folders to indicate it's available
+                      isAdmin && (
+                        <div className="ml-6 mt-1 border-l-2 border-slate-200 pl-3 dark:border-slate-700">
+                          <select
+                            value=""
+                            disabled
+                            className="w-full rounded-md border border-slate-300 bg-slate-50 px-2 py-1.5 text-xs text-slate-400 dark:border-slate-600 dark:bg-slate-800/50 dark:text-slate-500"
+                          >
+                            <option value="">No folders yet</option>
+                          </select>
+                        </div>
+                      )
                     )}
                   </div>
                 );

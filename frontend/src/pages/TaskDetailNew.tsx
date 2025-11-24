@@ -87,13 +87,13 @@ const SectionCard = ({
 }) => (
   <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
     <header className="flex items-center justify-between border-b border-slate-100 px-3 py-2 sm:px-6 sm:py-4 dark:border-slate-700">
-      <div>
-        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+      <div className="flex-1 min-w-0">
+        <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100 truncate">{title}</h2>
         {subtitle && (
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>
         )}
       </div>
-      {right ? <div className="ml-4 flex items-center gap-2">{right}</div> : null}
+      {right ? <div className="ml-4 flex items-center gap-2 flex-shrink-0">{right}</div> : null}
     </header>
     <div className="px-3 py-3 sm:px-6 sm:py-6">{children}</div>
   </section>
@@ -227,7 +227,7 @@ const resolveAttachmentUrl = (filepath: string) => {
   const apiBase = import.meta.env.VITE_API_URL || 
     (import.meta.env.MODE === 'development' 
       ? 'http://localhost:3001/api' 
-      : 'https://taskflow-backend-wffe.onrender.com/api');
+      : 'https://api.approvax360.cloud/api');
   const base = apiBase.replace(/\/$/, '');
   const baseWithoutApi = base.replace(/\/api$/, '');
   const normalizedPath = filepath.startsWith('/') ? filepath : `/${filepath}`;
@@ -576,16 +576,44 @@ const TaskDetailNew = () => {
     <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 py-2 sm:px-6 sm:py-3">
-          <div>
-            <button
-              onClick={() => navigate(-1)}
-              className="text-xs uppercase tracking-wide text-slate-400 transition hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
-            >
-              ← Back
-            </button>
-            <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-              {task?.title || 'Loading task...'}
-            </h1>
+          <div className="flex-1 min-w-0">
+            {/* Breadcrumb */}
+            <nav className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
+              <button
+                onClick={() => navigate('/workspace')}
+                className="hover:text-slate-900 dark:hover:text-slate-200 transition font-medium"
+              >
+                Tasks
+              </button>
+              {task?.project && (
+                <>
+                  <span className="text-slate-400 dark:text-slate-500">/</span>
+                  <button
+                    onClick={() => navigate(`/workspace?project=${task.project?.id}`)}
+                    className="hover:text-slate-900 dark:hover:text-slate-200 transition truncate max-w-[150px] font-medium"
+                    title={task.project.name}
+                  >
+                    {task.project.name}
+                  </button>
+                </>
+              )}
+              {task?.folder && (
+                <>
+                  <span className="text-slate-400 dark:text-slate-500">/</span>
+                  <button
+                    onClick={() => navigate(`/workspace?project=${task.project?.id}&folder=${task.folder?.id}`)}
+                    className="hover:text-slate-900 dark:hover:text-slate-200 transition truncate max-w-[150px] font-medium"
+                    title={task.folder.name}
+                  >
+                    {task.folder.name}
+                  </button>
+                </>
+              )}
+              <span className="text-slate-400 dark:text-slate-500">/</span>
+              <span className="text-lg text-slate-900 dark:text-slate-100 font-semibold truncate" title={task?.title}>
+                {task?.title || 'Loading...'}
+              </span>
+            </nav>
           </div>
           <div className="flex items-center gap-2" />
         </div>
@@ -623,7 +651,7 @@ const TaskDetailNew = () => {
         {( !isMobile || mobileTab === 'comments') && (
         <div className="col-span-12 md:col-span-8 flex min-w-0 flex-col gap-3 sm:gap-6 pb-24 lg:pb-0">
           <SectionCard
-            title="Overview"
+            title={task?.title || 'Loading task...'}
             right={
               <div className="flex items-center gap-2">
                 {canEdit ? (
@@ -657,11 +685,11 @@ const TaskDetailNew = () => {
                     {statusMenuOpen && (
                       <>
                         <div className="fixed inset-0 z-40" onClick={() => setStatusMenuOpen(false)} />
-                        <div className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-slate-700 bg-slate-900/95 shadow-2xl backdrop-blur">
-                          <div className="px-4 py-2 text-[11px] uppercase tracking-wide text-slate-400">
+                        <div className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 shadow-2xl backdrop-blur">
+                          <div className="px-4 py-2 text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                             Update status
                           </div>
-                          <div className="divide-y divide-slate-800/60">
+                          <div className="divide-y divide-slate-200 dark:divide-slate-800/60">
                             {STATUS_OPTIONS.map((option) => {
                               const active = option.value === task.status;
                               return (
@@ -671,7 +699,9 @@ const TaskDetailNew = () => {
                                   disabled={statusBusy}
                                   onClick={() => handleInlineStatusChange(option.value)}
                                   className={`flex w-full items-start gap-3 px-4 py-3 text-left transition ${
-                                    active ? 'bg-slate-800/80 text-slate-100' : 'text-slate-300 hover:bg-slate-800/60'
+                                    active 
+                                      ? 'bg-indigo-50 text-indigo-900 dark:bg-slate-800/80 dark:text-slate-100' 
+                                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                                   } ${statusBusy ? 'cursor-wait opacity-70' : ''}`}
                                 >
                                   <span
@@ -683,10 +713,10 @@ const TaskDetailNew = () => {
                                   <div className="flex flex-1 flex-col">
                                     <span className="text-sm font-medium leading-tight">{option.label}</span>
                                     {option.description && (
-                                      <span className="text-xs text-slate-400">{option.description}</span>
+                                      <span className="text-xs text-slate-500 dark:text-slate-400">{option.description}</span>
                                     )}
                                   </div>
-                                  {active && <CheckCircleIcon className="h-4 w-4 text-cyan-400" />}
+                                  {active && <CheckCircleIcon className="h-4 w-4 text-indigo-600 dark:text-cyan-400" />}
                                 </button>
                               );
                             })}
@@ -714,16 +744,21 @@ const TaskDetailNew = () => {
                   </span>
                 )}
 
-                <Badge variant={task.approvalStatus ?? 'none'} />
+                {task.approvalStatus && task.approvalStatus !== 'none' && (
+                  <Badge variant={task.approvalStatus} />
+                )}
                 {canEdit && (
                   <button
                     onClick={() => {
                       setStatusMenuOpen(false);
                       navigate(`/tasks/${id}/edit`);
                     }}
-                    className="rounded-md border border-violet-600 px-3 py-1 text-sm font-semibold text-violet-200 transition-colors duration-200 hover:bg-violet-600/10 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-violet-600"
+                    className="inline-flex items-center gap-3 rounded-full px-3.5 py-1.5 text-xs font-semibold shadow-sm ring-1 ring-slate-900/10 transition focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-cyan-400 dark:ring-white/10 bg-violet-600/10 text-violet-600 dark:bg-violet-600/20 dark:text-violet-300 hover:-translate-y-[1px] hover:shadow-lg"
                   >
-                    Edit
+                    <div className="flex flex-col items-start text-left leading-tight">
+                      <span className="text-[10px] uppercase tracking-wide opacity-70">Action</span>
+                      <span className="text-sm font-semibold leading-tight">Edit</span>
+                    </div>
                   </button>
                 )}
               </div>
@@ -931,7 +966,7 @@ const TaskDetailNew = () => {
                     onChangeComment={setComment}
                     onSubmit={handleAddComment}
                     isSubmitting={commentBusy}
-                    headerExtras={<Badge variant={task.approvalStatus ?? 'none'} />}
+                    headerExtras={task.approvalStatus && task.approvalStatus !== 'none' ? <Badge variant={task.approvalStatus} /> : undefined}
                   />
                 </section>
               )}
@@ -960,19 +995,19 @@ const TaskDetailNew = () => {
 
       {showForward && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-800 p-6 shadow-2xl">
-            <h3 className="text-lg font-semibold text-slate-100">Forward Task</h3>
-            <p className="mt-1 text-sm text-slate-400">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-2xl">
+            <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Forward Task</h3>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
               Send this task to another teammate and build the forward path.
             </p>
             <div className="mt-4 space-y-3">
-              <label className="block text-sm font-medium text-slate-300">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                 Select teammate
               </label>
               <select
                 value={forwardUserId}
                 onChange={(event) => setForwardUserId(event.target.value)}
-                className="w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-600"
               >
                 <option value="">Select teammate…</option>
                 {users
@@ -991,7 +1026,7 @@ const TaskDetailNew = () => {
                   setShowForward(false);
                   setForwardUserId('');
                 }}
-                className="rounded-md border border-slate-600 px-4 py-2 text-sm text-slate-200 transition hover:bg-slate-700"
+                className="rounded-md border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-50 dark:hover:bg-slate-700"
               >
                 Cancel
               </button>

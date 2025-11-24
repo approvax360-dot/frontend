@@ -14,6 +14,7 @@ interface Department {
     id: string;
     name: string;
   }[];
+  isDiscontinued?: boolean;
   _count?: {
     users: number;
     tasks: number;
@@ -27,7 +28,7 @@ const DepartmentManager = () => {
   const [error, setError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [editingDept, setEditingDept] = useState<Department | null>(null);
-  const [formData, setFormData] = useState({ name: '', parentId: '' });
+  const [formData, setFormData] = useState({ name: '', parentId: '', isDiscontinued: false });
 
   useEffect(() => {
     fetchDepartments();
@@ -56,16 +57,18 @@ const DepartmentManager = () => {
         await api.put(`/departments/${editingDept.id}`, {
           name: formData.name,
           parentId: formData.parentId || null,
+          isDiscontinued: formData.isDiscontinued,
         });
       } else {
         await api.post('/departments', {
           name: formData.name,
           parentId: formData.parentId || null,
+          isDiscontinued: formData.isDiscontinued,
         });
       }
       setShowModal(false);
       setEditingDept(null);
-      setFormData({ name: '', parentId: '' });
+      setFormData({ name: '', parentId: '', isDiscontinued: false });
       fetchDepartments();
     } catch (err: any) {
       const errorMessage = err.response?.data?.error || 'Failed to save department';
@@ -80,6 +83,7 @@ const DepartmentManager = () => {
     setFormData({
       name: dept.name,
       parentId: dept.parentId || '',
+      isDiscontinued: dept.isDiscontinued || false,
     });
     setShowModal(true);
   };
@@ -114,7 +118,7 @@ const DepartmentManager = () => {
     }
   };
 
-  const topLevelDepartments = departments.filter((d) => !d.parentId);
+  const topLevelDepartments = departments.filter((d) => !d.parentId && !d.isDiscontinued);
   const getChildDepartments = (parentId: string) =>
     departments.filter((d) => d.parentId === parentId);
 
@@ -125,7 +129,7 @@ const DepartmentManager = () => {
         <button
           onClick={() => {
             setEditingDept(null);
-            setFormData({ name: '', parentId: '' });
+            setFormData({ name: '', parentId: '', isDiscontinued: false });
             setShowModal(true);
           }}
           className="bg-cyan-500 hover:bg-cyan-600 text-white px-4 py-2 rounded-md font-medium transition text-sm"
@@ -193,13 +197,24 @@ const DepartmentManager = () => {
                   >
                     <option value="">None (Top Level)</option>
                     {departments
-                      .filter((d) => !editingDept || d.id !== editingDept.id)
+                      .filter((d) => (!editingDept || d.id !== editingDept.id) && !d.isDiscontinued)
                       .map((d) => (
                         <option key={d.id} value={d.id}>
                           {d.name}
                         </option>
                       ))}
                   </select>
+                </div>
+                <div className="flex items-center">
+                  <input
+                    type="checkbox"
+                    checked={formData.isDiscontinued}
+                    onChange={(e) => setFormData({ ...formData, isDiscontinued: e.target.checked })}
+                    className="h-4 w-4 text-rose-600 bg-slate-700 border-slate-600 rounded focus:ring-rose-500"
+                  />
+                  <label className="ml-2 block text-sm text-slate-300">
+                    Discontinue Department
+                  </label>
                 </div>
               </div>
               <div className="mt-6 flex gap-3">
@@ -208,7 +223,7 @@ const DepartmentManager = () => {
                   onClick={() => {
                     setShowModal(false);
                     setEditingDept(null);
-                    setFormData({ name: '', parentId: '' });
+                    setFormData({ name: '', parentId: '', isDiscontinued: false });
                   }}
                   className="flex-1 rounded-md border border-slate-600 px-4 py-2 text-slate-300 hover:bg-slate-700"
                 >
@@ -259,7 +274,14 @@ const DepartmentItem = ({
             <span className="text-slate-400 text-xs">📁</span>
           )}
           <div>
-            <div className="text-slate-100 font-medium">{department.name}</div>
+            <div className="flex items-center gap-2">
+              <span className="text-slate-100 font-medium">{department.name}</span>
+              {department.isDiscontinued && (
+                <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-rose-900/50 text-rose-300">
+                  Discontinued
+                </span>
+              )}
+            </div>
             <div className="text-xs text-slate-400">
               {department._count?.users || 0} users • {department._count?.tasks || 0} tasks
               {(department._count?.children || 0) > 0 || hasChildren ? ` • ${(department._count?.children || 0) + (hasChildren ? children.length : 0)} sub-departments` : ''}

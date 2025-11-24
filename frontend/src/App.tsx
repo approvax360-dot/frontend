@@ -13,6 +13,7 @@ import TaskDetailNew from './pages/TaskDetailNew';
 import TaskEdit from './pages/TaskEdit';
 import AdminTemplates from './pages/AdminTemplates';
 import AdminPanel from './pages/AdminPanel';
+import AdminDashboard from './pages/AdminDashboard';
 import AdminSetup from './pages/AdminSetup';
 import TestLogin from './pages/TestLogin';
 import { isEagleEyeUIEnabled } from './lib/featureFlags';
@@ -129,6 +130,14 @@ function App() {
               element={
                 <AdminRoute>
                   <AdminPanel />
+                </AdminRoute>
+              }
+            />
+            <Route
+              path="/admin/dashboard"
+              element={
+                <AdminRoute>
+                  <AdminDashboard />
                 </AdminRoute>
               }
             />

@@ -13,6 +13,7 @@ interface FormData {
 interface Department {
   id: string;
   name: string;
+  isDiscontinued?: boolean;
 }
 
 interface UserFormModalProps {
@@ -122,11 +123,13 @@ const UserFormModal: React.FC<UserFormModalProps> = ({
                 disabled={loadingDepts}
               >
                 <option value="">No Department</option>
-                {departments.map((dept) => (
-                  <option key={dept.id} value={dept.id}>
-                    {dept.name}
-                  </option>
-                ))}
+                {departments
+                  .filter((dept) => !dept.isDiscontinued)
+                  .map((dept) => (
+                    <option key={dept.id} value={dept.id}>
+                      {dept.name}
+                    </option>
+                  ))}
               </select>
             </div>
             <div className="flex items-center">
@@ -137,7 +140,12 @@ const UserFormModal: React.FC<UserFormModalProps> = ({
                 onChange={onInputChange}
                 className="h-4 w-4 text-cyan-600 bg-slate-700 border-slate-600 rounded focus:ring-cyan-500"
               />
-              <label className="ml-2 block text-sm text-slate-300">Active</label>
+              <label className="ml-2 block text-sm text-slate-300">
+                {formData.active ? 'Active' : 'Discontinued'}
+              </label>
+              <span className="ml-2 text-xs text-slate-400">
+                (Uncheck to discontinue user)
+              </span>
             </div>
           </div>
           <div className="mt-6 flex justify-end space-x-3">

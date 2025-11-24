@@ -8,6 +8,8 @@ import {
   suspendOrganization,
   activateOrganization,
   updateOrganizationFeatures,
+  createOrganizationAdmin,
+  updateOrganizationAdmin,
 } from '../controllers/superAdminController';
 import {
   getSuperAdminAnalytics,
@@ -27,6 +29,10 @@ router.put('/organizations/:id', updateOrganization);
 router.post('/organizations/:id/suspend', suspendOrganization);
 router.post('/organizations/:id/activate', activateOrganization);
 router.put('/organizations/:id/features', updateOrganizationFeatures);
+
+// Admin user management
+router.post('/organizations/:id/admin-user', createOrganizationAdmin);
+router.put('/organizations/:id/admin-user', updateOrganizationAdmin);
 
 // Analytics routes
 router.get('/analytics', getSuperAdminAnalytics);

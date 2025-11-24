@@ -145,7 +145,9 @@ const DocumentDetailPage = () => {
       setDocument(response.data);
     } catch (error: any) {
       console.error('Failed to fetch document:', error);
-      showToast(error.response?.data?.error || 'Failed to load document', 'error');
+      console.error('Error response:', error.response?.data);
+      const errorMessage = error.response?.data?.details || error.response?.data?.error || 'Failed to load document';
+      showToast(errorMessage, 'error');
     } finally {
       setIsLoading(false);
     }

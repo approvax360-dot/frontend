@@ -234,7 +234,7 @@ const Timeline = ({ items }: TimelineProps) => {
   if (items.length === 0) {
     return (
       <div className="text-center py-8">
-        <svg className="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg className="mx-auto h-12 w-12 text-gray-400 dark:text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
         </svg>
         <h3 className="mt-2 text-sm font-medium text-gray-900 dark:text-gray-100">No activity yet</h3>
@@ -253,7 +253,7 @@ const Timeline = ({ items }: TimelineProps) => {
                 <div className="relative pb-8">
                   {itemIdx !== regularItems.length - 1 ? (
                     <span
-                      className="absolute top-8 left-4 -ml-px h-full w-0.5 bg-gray-200"
+                      className="absolute top-8 left-4 -ml-px h-full w-0.5 bg-gray-200 dark:bg-slate-700"
                       aria-hidden="true"
                     />
                   ) : null}
@@ -266,9 +266,21 @@ const Timeline = ({ items }: TimelineProps) => {
                         <p className={`text-sm font-medium ${getActionColor(item.action)}`}>
                           {item.type === 'comment' ? 'Comment' : item.action.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
                         </p>
-                        <p className="mt-1 text-sm text-gray-700 whitespace-pre-wrap break-words">
-                          {item.description}
-                        </p>
+                        {/* Only show textual description if there's no graphical From/To format */}
+                        {!(item.oldValue && item.newValue && (
+                          item.action === 'field_changed' || 
+                          item.action === 'title_changed' || 
+                          item.action === 'assignee_changed' || 
+                          item.action === 'due_date_changed' || 
+                          item.action === 'start_date_changed' || 
+                          item.action === 'description_changed' || 
+                          item.action === 'amount_changed' || 
+                          item.action === 'department_changed'
+                        )) && (
+                          <p className="mt-1 text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-words">
+                            {item.description}
+                          </p>
+                        )}
                         {/* Show old and new values if available for field changes */}
                         {item.oldValue && item.newValue && (
                           item.action === 'field_changed' || 
@@ -283,11 +295,15 @@ const Timeline = ({ items }: TimelineProps) => {
                           <div className="mt-2 text-xs bg-gray-50 border border-gray-200 rounded-md p-2 dark:bg-gray-800 dark:border-gray-700">
                             <div className="flex items-center space-x-2">
                               <span className="text-gray-500 dark:text-gray-400">From:</span>
-                              <span className="font-medium text-red-600 dark:text-red-400 line-through">{item.oldValue}</span>
+                              <span className="font-medium text-red-600 dark:text-red-400 line-through">
+                                {item.oldValue?.trim().replace(/[- ]+$/, '') || item.oldValue}
+                              </span>
                             </div>
                             <div className="flex items-center space-x-2 mt-1">
                               <span className="text-gray-500 dark:text-gray-400">To:</span>
-                              <span className="font-medium text-green-600 dark:text-green-400">{item.newValue}</span>
+                              <span className="font-medium text-green-600 dark:text-green-400">
+                                {item.newValue?.trim().replace(/[- ]+$/, '') || item.newValue}
+                              </span>
                             </div>
                           </div>
                         )}
@@ -298,14 +314,14 @@ const Timeline = ({ items }: TimelineProps) => {
                               <div className="w-6 h-6 rounded-full bg-indigo-600 flex items-center justify-center text-white text-xs font-semibold">
                                 {getUserInitials(item.user.name)}
                               </div>
-                              <span className="text-xs text-gray-500 font-medium">{item.user.name}</span>
+                              <span className="text-xs text-gray-500 dark:text-slate-400 font-medium">{item.user.name}</span>
                             </div>
                           )}
                           {!item.user && (
-                            <span className="text-xs text-gray-500 font-medium">System</span>
+                            <span className="text-xs text-gray-500 dark:text-slate-400 font-medium">System</span>
                           )}
-                          <span className="text-xs text-gray-400">•</span>
-                          <span className="text-xs text-gray-500">
+                          <span className="text-xs text-gray-400 dark:text-slate-500">•</span>
+                          <span className="text-xs text-gray-500 dark:text-slate-400">
                             {(() => {
                               try {
                                 // Backend uses 'timestamp', frontend might use 'createdAt'

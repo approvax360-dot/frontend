@@ -16,6 +16,17 @@ const OrganizationDetail = () => {
   const [usage, setUsage] = useState<OrganizationUsage | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  
+  // Admin user management state
+  const [adminUser, setAdminUser] = useState<{ id: string; name: string; email: string } | null>(null);
+  const [adminFormData, setAdminFormData] = useState({
+    name: '',
+    email: '',
+    password: '',
+  });
+  const [adminFormMode, setAdminFormMode] = useState<'create' | 'update'>('create');
+  const [adminFormLoading, setAdminFormLoading] = useState(false);
+  const [adminFormError, setAdminFormError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user?.isSuperAdmin) {
@@ -41,6 +52,22 @@ const OrganizationDetail = () => {
       setOrganization(orgResponse.data.organization);
       setFeatures(orgResponse.data.organization.organizationFeatures || []);
       setUsage(orgResponse.data.usage);
+      
+      // Find admin user if exists
+      const admin = orgResponse.data.organization.users?.find((u: any) => u.role === 'admin');
+      if (admin) {
+        setAdminUser({ id: admin.id, name: admin.name, email: admin.email });
+        setAdminFormMode('update');
+        setAdminFormData({
+          name: admin.name,
+          email: admin.email,
+          password: '',
+        });
+      } else {
+        setAdminUser(null);
+        setAdminFormMode('create');
+        setAdminFormData({ name: '', email: '', password: '' });
+      }
     } catch (error: any) {
       console.error('Failed to fetch organization:', error);
     } finally {
@@ -81,6 +108,40 @@ const OrganizationDetail = () => {
       fetchOrganizationData();
     } catch (error: any) {
       console.error('Failed to update status:', error);
+    }
+  };
+
+  const handleAdminUserSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminFormError(null);
+    setAdminFormLoading(true);
+
+    try {
+      if (adminFormMode === 'create') {
+        const response = await api.post(`/super-admin/organizations/${id}/admin-user`, {
+          name: adminFormData.name,
+          email: adminFormData.email,
+          password: adminFormData.password,
+        });
+        setAdminUser(response.data.user);
+        setAdminFormMode('update');
+        alert('Admin user created successfully!');
+      } else {
+        const response = await api.put(`/super-admin/organizations/${id}/admin-user`, {
+          name: adminFormData.name,
+          email: adminFormData.email,
+          password: adminFormData.password || undefined, // Only send password if provided
+        });
+        setAdminUser(response.data.user);
+        setAdminFormData({ ...adminFormData, password: '' }); // Clear password field
+        alert('Admin user updated successfully!');
+      }
+      fetchOrganizationData(); // Refresh to get updated data
+    } catch (error: any) {
+      setAdminFormError(error.response?.data?.error || 'Failed to save admin user');
+      console.error('Admin user error:', error);
+    } finally {
+      setAdminFormLoading(false);
     }
   };
 
@@ -345,12 +406,100 @@ const OrganizationDetail = () => {
           )}
 
           {activeTab === 'settings' && (
-            <div className="space-y-4">
-              <div>
-                <h2 className="text-lg font-semibold text-slate-100">Organization Settings</h2>
-                <p className="mt-1 text-sm text-slate-400">Configure organization preferences</p>
+            <div className="space-y-6">
+              {/* Admin User Management */}
+              <div className="rounded-lg border border-slate-700 bg-slate-800/60 p-6">
+                <div className="mb-4">
+                  <h2 className="text-lg font-semibold text-slate-100">Admin User Management</h2>
+                  <p className="mt-1 text-sm text-slate-400">
+                    {adminUser 
+                      ? 'Update admin user credentials for this organization'
+                      : 'Create an admin user for this organization'}
+                  </p>
+                </div>
+
+                {adminUser && (
+                  <div className="mb-4 rounded-lg bg-cyan-500/10 border border-cyan-500/20 p-3">
+                    <p className="text-sm text-cyan-400">
+                      <strong>Current Admin:</strong> {adminUser.name} ({adminUser.email})
+                    </p>
+                  </div>
+                )}
+
+                {adminFormError && (
+                  <div className="mb-4 rounded-lg bg-red-500/10 border border-red-500/20 p-3">
+                    <p className="text-sm text-red-400">{adminFormError}</p>
+                  </div>
+                )}
+
+                <form onSubmit={handleAdminUserSubmit} className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-slate-300 mb-2">
+                      Admin Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={adminFormData.name}
+                      onChange={(e) => setAdminFormData({ ...adminFormData, name: e.target.value })}
+                      className="w-full rounded-lg border border-slate-600 bg-slate-800/60 px-4 py-2 text-slate-100 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      placeholder="Enter admin name"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-slate-300 mb-2">
+                      Admin Email
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={adminFormData.email}
+                      onChange={(e) => setAdminFormData({ ...adminFormData, email: e.target.value })}
+                      className="w-full rounded-lg border border-slate-600 bg-slate-800/60 px-4 py-2 text-slate-100 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      placeholder="Enter admin email"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-slate-300 mb-2">
+                      Password {adminFormMode === 'update' && '(leave empty to keep current)'}
+                    </label>
+                    <input
+                      type="password"
+                      required={adminFormMode === 'create'}
+                      value={adminFormData.password}
+                      onChange={(e) => setAdminFormData({ ...adminFormData, password: e.target.value })}
+                      className="w-full rounded-lg border border-slate-600 bg-slate-800/60 px-4 py-2 text-slate-100 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      placeholder={adminFormMode === 'create' ? 'Enter password (min 6 characters)' : 'Enter new password (min 6 characters) or leave empty'}
+                      minLength={adminFormMode === 'create' ? 6 : 0}
+                    />
+                    {adminFormMode === 'update' && (
+                      <p className="mt-1 text-xs text-slate-500">
+                        Leave password empty if you don't want to change it
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={adminFormLoading}
+                    className="w-full rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-4 py-2 text-sm font-medium text-cyan-400 transition-all hover:border-cyan-500/50 hover:bg-cyan-500/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {adminFormLoading 
+                      ? 'Saving...' 
+                      : adminFormMode === 'create' 
+                        ? 'Create Admin User' 
+                        : 'Update Admin User'}
+                  </button>
+                </form>
               </div>
-              <div className="space-y-4">
+
+              {/* Organization Settings */}
+              <div>
+                <h2 className="text-lg font-semibold text-slate-100 mb-4">Organization Settings</h2>
+                <p className="mb-4 text-sm text-slate-400">Configure organization preferences</p>
+                <div className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium text-slate-300 mb-2">
                     Default Approval Type for New Tasks
@@ -396,6 +545,7 @@ const OrganizationDetail = () => {
                     defaultValue={organization.billingEmail || ''}
                     className="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800/60 px-4 py-2 text-slate-100 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
                   />
+                </div>
                 </div>
               </div>
             </div>
