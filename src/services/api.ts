@@ -1,11 +1,11 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { requestQueue } from '../utils/requestQueue';
 
-// Use Render backend URL in production, local proxy in development
+// Use hosted backend URL in production, local proxy in development
 const API_BASE_URL = import.meta.env.VITE_API_URL || 
   (import.meta.env.MODE === 'development' 
     ? 'http://localhost:3001/api' 
-    : 'https://taskflow-backend-wffe.onrender.com/api');
+    : 'https://api.approvax360.cloud/api');
 
 console.log('[API Config] Mode:', import.meta.env.MODE);
 console.log('[API Config] Base URL:', API_BASE_URL);
