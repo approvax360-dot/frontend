@@ -428,14 +428,14 @@ const CreateMOMPage = () => {
                     Duration (minutes)
                   </label>
                   <div className="flex items-center gap-2">
-                    <input
+                  <input
                       type="number"
-                      name="meetingDuration"
-                      value={formData.meetingDuration}
-                      onChange={handleInputChange}
+                    name="meetingDuration"
+                    value={formData.meetingDuration}
+                    onChange={handleInputChange}
                       min="1"
                       step="1"
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
                       placeholder="e.g., 120"
                     />
                     <span className="text-sm text-slate-500 dark:text-slate-400 whitespace-nowrap">

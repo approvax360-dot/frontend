@@ -508,11 +508,11 @@ const TasksTableView = () => {
           }
           
           return {
-            ...task,
+          ...task,
             flag: flagValue,
-            canEdit:
-              user?.role === 'admin' ||
-              (task.assignee && task.assignee.id === user?.id),
+          canEdit:
+            user?.role === 'admin' ||
+            (task.assignee && task.assignee.id === user?.id),
           };
         });
         setTasks(rows);

@@ -226,6 +226,15 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         const { name, value } = event.target;
         setFormData((prev) => {
             const next = { ...prev, [name]: value };
+            
+            // Auto-populate department when assignee is selected
+            if (name === 'assigneeId' && value) {
+                const selectedUser = users.find((u) => u.id === value);
+                if (selectedUser?.departmentId) {
+                    next.departmentId = selectedUser.departmentId;
+                }
+            }
+            
             if (name === 'departmentId') {
                 const present = users.find((candidate) => candidate.id === prev.assigneeId);
                 const departmentMatches = present?.departmentId === value || value === '';
@@ -343,6 +352,20 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
     const handleFormSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         
+        // Validation for required fields
+        if (!formData.projectId) {
+            alert('Project is required');
+            return;
+        }
+        if (!formData.assigneeId) {
+            alert('Assignee is required');
+            return;
+        }
+        if (!formData.dueDate) {
+            alert('Due date is required');
+            return;
+        }
+        
         const payload: any = {
             title: formData.title.trim(),
             description: formData.description.trim() || null,
@@ -380,7 +403,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         <form
             id="task-create-form"
             onSubmit={handleFormSubmit}
-            className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 overflow-y-auto px-4 py-6 sm:px-6 lg:flex-row"
+            className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 pt-[128px] py-6 sm:px-6 lg:flex-row"
         >
             <div className="flex min-w-0 flex-1 flex-col gap-6 pb-24 lg:pb-0">
                 <SectionCard title="Task Details" subtitle="Core information about this work item">
@@ -429,32 +452,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
               </div>
 
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="assigneeId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Assign To
-                  </label>
-                  <select
-                    id="assigneeId"
-                    name="assigneeId"
-                    value={formData.assigneeId}
-                    onChange={handleInputChange}
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400"
-                  >
-                    <option value="">Select teammate…</option>
-                    {filteredAssignees.length === 0 && formData.departmentId && (
-                      <option disabled value="">
-                        No users in selected department
-                      </option>
-                    )}
-                    {filteredAssignees.map((candidate) => (
-                      <option key={candidate.id} value={candidate.id}>
-                        {candidate.name} · {candidate.email}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
+                {/* Department first (swapped position) */}
+                <div className="relative z-50">
                   <label htmlFor="departmentId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                     Department
                   </label>
@@ -474,15 +473,43 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                   </select>
                 </div>
 
-                <div>
+                {/* Assign To second (swapped position) */}
+                <div className="relative z-50">
+                  <label htmlFor="assigneeId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+                    Assign To <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    id="assigneeId"
+                    name="assigneeId"
+                    value={formData.assigneeId}
+                    onChange={handleInputChange}
+                    required
+                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400"
+                  >
+                    <option value="">Select teammate…</option>
+                    {filteredAssignees.length === 0 && formData.departmentId && (
+                      <option disabled value="">
+                        No users in selected department
+                      </option>
+                    )}
+                    {filteredAssignees.map((candidate) => (
+                      <option key={candidate.id} value={candidate.id}>
+                        {candidate.name} · {candidate.email}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="relative z-50">
                   <label htmlFor="projectId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Project
+                    Project <span className="text-rose-500">*</span>
                   </label>
                   <select
                     id="projectId"
                     name="projectId"
                     value={formData.projectId}
                     onChange={handleInputChange}
+                    required
                     className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400"
                   >
                     <option value="">Select project…</option>
@@ -494,7 +521,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                   </select>
                 </div>
 
-                <div>
+                <div className="relative z-50">
                   <label htmlFor="folderId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                     Folder
                   </label>
@@ -559,12 +586,13 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                       <ModernCalendar
                         value={formData.dueDate}
                         onChange={(date) => setFormData(prev => ({...prev, dueDate: date}))}
-                        placeholder="Due date"
+                        placeholder="Due date *"
+                        required
                       />
                     </div>
                   </div>
                   <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-                    Optional. Due date must be after start date.
+                    Due date is required and must be after start date.
                   </p>
                 </div>
 
@@ -910,7 +938,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                             </p>
                           </div>
                         ) : (
-                          <div>
+                          <div className="relative z-50">
                             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
                               Choose Template <span className="text-rose-500">*</span>
                             </label>
@@ -1103,7 +1131,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
 
                                 {/* Approver Selection */}
                                 <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-start">
-                                  <div className="flex-1">
+                                  <div className="flex-1 relative z-50">
                                     <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400">
                                       Approver
                                     </label>
@@ -1204,7 +1232,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                 </label>
               </p>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                PDF, DOCX, XLSX, PNG, JPG up to 25 MB each
+                PDF, DOCX, XLSX, PNG, JPG up to 1 MB each
               </p>
               {attachmentsError && (
                 <p className="mt-2 text-xs text-red-600">{attachmentsError}</p>

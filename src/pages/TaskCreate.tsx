@@ -117,7 +117,7 @@ const TaskCreate = () => {
                   }}
                   className="mx-auto block text-sm text-slate-200"
                 />
-                <p className="mt-2 text-xs text-slate-500">PDF, DOCX, PNG up to 25MB each</p>
+                <p className="mt-2 text-xs text-slate-500">PDF, DOCX, PNG up to 1MB each</p>
               </div>
               {selectedFiles.length > 0 && (
                 <ul className="mt-3 space-y-1 text-sm text-slate-300">

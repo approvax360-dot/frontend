@@ -29,6 +29,7 @@ import SubscriptionManagement from '../pages/SuperAdmin/SubscriptionManagement';
 import SubscriptionPlans from '../pages/SuperAdmin/SubscriptionPlans';
 import ApprovalTemplates from '../pages/SuperAdmin/ApprovalTemplates';
 import AdminTemplates from '../pages/AdminTemplates';
+import ProfilePage from '../pages/Settings/ProfilePage';
 
 const PrivateRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated } = useAuth();
@@ -202,6 +203,7 @@ const EagleEyeApp = () => {
               </SuperAdminRoute>
             }
           />
+          <Route path="/settings/profile" element={<ProfilePage />} />
         </Route>
         <Route path="*" element={<Navigate to="/workspace" replace />} />
       </Routes>

@@ -41,8 +41,8 @@ const TaskCreateNew = () => {
   };
 
   return (
-    <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md shadow-sm dark:border-slate-800/80 dark:bg-slate-900/95">
+    <div className="flex min-h-full flex-col bg-slate-50 dark:bg-slate-900">
+      <header className="fixed top-[64px] left-0 lg:left-[256px] right-0 z-10 border-b border-slate-200/80 bg-white/95 backdrop-blur-md shadow-sm dark:border-slate-800/80 dark:bg-slate-900/95">
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
           <div>
             <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">

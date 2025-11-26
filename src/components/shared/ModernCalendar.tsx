@@ -4,9 +4,10 @@ interface ModernCalendarProps {
   placeholder?: string;
   minDate?: Date;
   maxDate?: Date;
+  required?: boolean;
 }
 
-const ModernCalendar = ({ value, onChange, placeholder, minDate, maxDate }: ModernCalendarProps) => {
+const ModernCalendar = ({ value, onChange, placeholder, minDate, maxDate, required }: ModernCalendarProps) => {
   // Convert Date to YYYY-MM-DD format for native input (using local timezone, not UTC)
   const dateValue = value ? (() => {
     const year = value.getFullYear();
@@ -59,6 +60,7 @@ const ModernCalendar = ({ value, onChange, placeholder, minDate, maxDate }: Mode
           min={minDateString}
           max={maxDateString}
           placeholder={placeholder}
+          required={required}
           className="w-auto min-w-[140px] rounded-lg border border-slate-300 bg-white px-2.5 py-2 pl-8 pr-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400"
         />
       </div>

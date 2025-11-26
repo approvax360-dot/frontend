@@ -573,8 +573,8 @@ const TaskDetailNew = () => {
   }
 
   return (
-    <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
+    <div className="flex min-h-full flex-col bg-slate-50 dark:bg-slate-900">
+      <header className="fixed top-[64px] left-0 lg:left-[256px] right-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 py-2 sm:px-6 sm:py-3">
           <div className="flex-1 min-w-0">
             {/* Breadcrumb */}
@@ -621,7 +621,7 @@ const TaskDetailNew = () => {
 
       {/* Mobile bottom tab bar */}
       {isMobile && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 p-2 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 p-2 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
           <div className="grid grid-cols-2 gap-2">
             <button
               onClick={() => setMobileTab('comments')}
@@ -647,102 +647,30 @@ const TaskDetailNew = () => {
         </div>
       )}
 
-      <main className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-12 gap-3 sm:gap-6 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6 ${isMobile ? 'pb-24' : ''}`}>
+      <main className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-12 gap-3 sm:gap-6 px-3 pt-[128px] py-4 sm:px-6 sm:py-6 ${isMobile ? 'pb-24' : ''}`}>
         {( !isMobile || mobileTab === 'comments') && (
         <div className="col-span-12 md:col-span-8 flex min-w-0 flex-col gap-3 sm:gap-6 pb-24 lg:pb-0">
           <SectionCard
             title={task?.title || 'Loading task...'}
             right={
               <div className="flex items-center gap-2">
-                {canEdit ? (
-                  <div className="relative">
-                    <button
-                      type="button"
-                      aria-haspopup="listbox"
-                      aria-expanded={statusMenuOpen}
-                      onClick={() => setStatusMenuOpen((open) => !open)}
-                      disabled={statusBusy}
-                      className={`${STATUS_PILL_BASE} ${statusBadgeStyles[task.status] ?? 'bg-slate-200 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200'} ${
-                        statusBusy ? 'cursor-wait opacity-70' : 'hover:-translate-y-[1px] hover:shadow-lg'
-                      }`}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={`h-2.5 w-2.5 flex-shrink-0 rounded-full ${statusAccentStyles[task.status] ?? 'bg-slate-400'}`}
-                      />
-                      <div className="flex flex-col items-start text-left leading-tight">
-                        <span className="text-[10px] uppercase tracking-wide opacity-70">Status</span>
-                        <span className="text-sm font-semibold leading-tight">{getStatusLabel(task.status)}</span>
-                      </div>
-                      {statusBusy ? (
-                        <Spinner className="opacity-80" />
-                      ) : (
-                        <ChevronDownIcon
-                          className={`h-4 w-4 transition-transform ${statusMenuOpen ? 'rotate-180 opacity-100' : 'opacity-80'}`}
-                        />
-                      )}
-                    </button>
-                    {statusMenuOpen && (
-                      <>
-                        <div className="fixed inset-0 z-40" onClick={() => setStatusMenuOpen(false)} />
-                        <div className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 shadow-2xl backdrop-blur">
-                          <div className="px-4 py-2 text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                            Update status
-                          </div>
-                          <div className="divide-y divide-slate-200 dark:divide-slate-800/60">
-                            {STATUS_OPTIONS.map((option) => {
-                              const active = option.value === task.status;
-                              return (
-                                <button
-                                  key={option.value}
-                                  type="button"
-                                  disabled={statusBusy}
-                                  onClick={() => handleInlineStatusChange(option.value)}
-                                  className={`flex w-full items-start gap-3 px-4 py-3 text-left transition ${
-                                    active 
-                                      ? 'bg-indigo-50 text-indigo-900 dark:bg-slate-800/80 dark:text-slate-100' 
-                                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                                  } ${statusBusy ? 'cursor-wait opacity-70' : ''}`}
-                                >
-                                  <span
-                                    aria-hidden="true"
-                                    className={`mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full ${
-                                      statusAccentStyles[option.value] ?? 'bg-slate-500'
-                                    }`}
-                                  />
-                                  <div className="flex flex-1 flex-col">
-                                    <span className="text-sm font-medium leading-tight">{option.label}</span>
-                                    {option.description && (
-                                      <span className="text-xs text-slate-500 dark:text-slate-400">{option.description}</span>
-                                    )}
-                                  </div>
-                                  {active && <CheckCircleIcon className="h-4 w-4 text-indigo-600 dark:text-cyan-400" />}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                ) : (
+                {/* Read-only status display (non-interactive) */}
+                <span
+                  className={`${STATUS_PILL_BASE} ${
+                    statusBadgeStyles[task.status] ?? 'bg-slate-200 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200'
+                  }`}
+                >
                   <span
-                    className={`${STATUS_PILL_BASE} ${
-                      statusBadgeStyles[task.status] ?? 'bg-slate-200 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200'
+                    aria-hidden="true"
+                    className={`h-2.5 w-2.5 flex-shrink-0 rounded-full ${
+                      statusAccentStyles[task.status] ?? 'bg-slate-400'
                     }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`h-2.5 w-2.5 flex-shrink-0 rounded-full ${
-                        statusAccentStyles[task.status] ?? 'bg-slate-400'
-                      }`}
-                    />
-                    <div className="flex flex-col leading-tight">
-                      <span className="text-[10px] uppercase tracking-wide opacity-70">Status</span>
-                      <span className="text-sm font-semibold leading-tight">{getStatusLabel(task.status)}</span>
-                    </div>
-                  </span>
-                )}
+                  />
+                  <div className="flex flex-col leading-tight">
+                    <span className="text-[10px] uppercase tracking-wide opacity-70">Status</span>
+                    <span className="text-sm font-semibold leading-tight">{getStatusLabel(task.status)}</span>
+                  </div>
+                </span>
 
                 {task.approvalStatus && task.approvalStatus !== 'none' && (
                   <Badge variant={task.approvalStatus} />
@@ -897,7 +825,7 @@ const TaskDetailNew = () => {
                 <span className="font-medium text-indigo-600 dark:text-indigo-300">
                   {uploadBusy ? 'Uploading…' : 'Drag & drop or click to upload'}
                 </span>
-                <span className="mt-1 text-xs">PDF, DOCX, XLSX, PNG up to 25MB</span>
+                <span className="mt-1 text-xs">PDF, DOCX, XLSX, PNG up to 1MB</span>
                 <input
                   type="file"
                   multiple
@@ -956,7 +884,7 @@ const TaskDetailNew = () => {
 
         <aside className="col-span-12 md:col-span-4">
           <div className="relative">
-            <div className={`${isMobile ? '' : 'sticky top-20'} z-10 space-y-3 sm:space-y-4`}>
+            <div className={`${isMobile ? '' : 'sticky top-[128px]'} z-20 space-y-3 sm:space-y-4`}>
               {(!isMobile || mobileTab === 'comments') && (
                 <section>
                   <CommentsPanel

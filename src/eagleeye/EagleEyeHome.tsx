@@ -174,7 +174,7 @@ const EagleEyeHome = () => {
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* Header with Breadcrumb, View Tabs and Actions */}
-      <div className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-900/95">
+      <div className="fixed top-[68px] left-0 lg:left-[256px] right-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-900/95">
         <div className="flex items-center justify-between px-4 py-3">
           {/* Breadcrumb on Left */}
           <nav className="flex items-center gap-2 flex-shrink-0" aria-label="Breadcrumb">
@@ -398,7 +398,7 @@ const EagleEyeHome = () => {
       />
 
       {/* Task List */}
-      <div className="flex-1 overflow-hidden">
+      <div className="flex-1 overflow-hidden pt-[60px]">
         {activeView === 'table' ? (
           <TasksTableView />
         ) : (
