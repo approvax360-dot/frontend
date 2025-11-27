@@ -579,12 +579,12 @@ const TaskDetailNew = () => {
           <div className="flex-1 min-w-0">
             {/* Breadcrumb */}
             <nav className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
-              <button
+            <button
                 onClick={() => navigate('/workspace')}
                 className="hover:text-slate-900 dark:hover:text-slate-200 transition font-medium"
-              >
+            >
                 Tasks
-              </button>
+            </button>
               {task?.project && (
                 <>
                   <span className="text-slate-400 dark:text-slate-500">/</span>
@@ -655,22 +655,22 @@ const TaskDetailNew = () => {
             right={
               <div className="flex items-center gap-2">
                 {/* Read-only status display (non-interactive) */}
-                <span
-                  className={`${STATUS_PILL_BASE} ${
-                    statusBadgeStyles[task.status] ?? 'bg-slate-200 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200'
-                  }`}
-                >
                   <span
-                    aria-hidden="true"
-                    className={`h-2.5 w-2.5 flex-shrink-0 rounded-full ${
-                      statusAccentStyles[task.status] ?? 'bg-slate-400'
+                    className={`${STATUS_PILL_BASE} ${
+                      statusBadgeStyles[task.status] ?? 'bg-slate-200 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200'
                     }`}
-                  />
-                  <div className="flex flex-col leading-tight">
-                    <span className="text-[10px] uppercase tracking-wide opacity-70">Status</span>
-                    <span className="text-sm font-semibold leading-tight">{getStatusLabel(task.status)}</span>
-                  </div>
-                </span>
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`h-2.5 w-2.5 flex-shrink-0 rounded-full ${
+                        statusAccentStyles[task.status] ?? 'bg-slate-400'
+                      }`}
+                    />
+                    <div className="flex flex-col leading-tight">
+                      <span className="text-[10px] uppercase tracking-wide opacity-70">Status</span>
+                      <span className="text-sm font-semibold leading-tight">{getStatusLabel(task.status)}</span>
+                    </div>
+                  </span>
 
                 {task.approvalStatus && task.approvalStatus !== 'none' && (
                   <Badge variant={task.approvalStatus} />
