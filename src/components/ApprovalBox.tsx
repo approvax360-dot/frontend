@@ -5,7 +5,7 @@ interface Approver {
   id: string;
   approverUserId: string;
   levelOrder: number;
-  status: 'pending' | 'approved' | 'rejected';
+  status: 'pending' | 'approved' | 'rejected' | 'changes_requested';
   approvedAt?: string | null;
   approver?: {
     id: string;
@@ -39,7 +39,7 @@ export default function ApprovalBox({
 
   const pendingApprovers = approvers.filter((a) => a.status === 'pending');
   const approvedCount = approvers.filter((a) => a.status === 'approved').length;
-  const rejectedCount = approvers.filter((a) => a.status === 'rejected').length;
+  const rejectedCount = approvers.filter((a) => a.status === 'rejected' || a.status === 'changes_requested').length;
   const sortedApprovers = [...approvers].sort((a, b) => a.levelOrder - b.levelOrder);
 
   return (
@@ -114,9 +114,10 @@ export default function ApprovalBox({
                     <span className={`capitalize ${
                       approver.status === 'approved' ? 'text-green-700 dark:text-green-400 print:text-black' :
                       approver.status === 'rejected' ? 'text-red-700 dark:text-red-400 print:text-black' :
+                      approver.status === 'changes_requested' ? 'text-blue-700 dark:text-blue-400 print:text-black' :
                       'text-slate-600 dark:text-slate-400 print:text-black'
                     }`}>
-                      {approver.status}
+                      {approver.status === 'changes_requested' ? 'changes requested' : approver.status}
                     </span>
                   </td>
                   <td className="px-3 py-2 text-sm text-slate-600 dark:text-slate-400 print:text-black">
@@ -147,9 +148,9 @@ export default function ApprovalBox({
             </button>
             <button
               onClick={onReject}
-              className="flex-1 rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 dark:border-red-700 dark:bg-slate-800 dark:text-red-400 dark:hover:bg-red-900/20"
+              className="flex-1 rounded-lg border border-blue-300 bg-white px-4 py-2 text-sm font-semibold text-blue-600 transition hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:border-blue-700 dark:bg-slate-800 dark:text-blue-400 dark:hover:bg-blue-900/20"
             >
-              Reject
+              Suggest Changes
             </button>
           </div>
         )}

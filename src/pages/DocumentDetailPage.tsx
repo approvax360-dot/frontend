@@ -246,7 +246,7 @@ const DocumentDetailPage = () => {
     return document?.approvers || [];
   }, [document]);
 
-  // Check if current user can approve
+  // Check if current user can approve (only if they have pending status, not changes_requested)
   const canApprove = useMemo(() => {
     if (!user || !approvers.length) return false;
     return approvers.some(
@@ -282,19 +282,19 @@ const DocumentDetailPage = () => {
   const handleReject = async () => {
     if (!id || !user || rejectBusy) return;
     
-    const reason = window.prompt('Reason for rejection (optional):');
+    const reason = window.prompt('Please describe the changes you would like (optional):');
     if (reason === null) return; // User cancelled
     
     try {
       setRejectBusy(true);
       await api.post(`/documents/${id}/approve`, { 
-        action: 'reject',
+        action: 'suggest_changes',
         comments: reason || undefined 
       });
       await fetchDocument();
-      showToast('Document rejected', 'info');
+      showToast('Changes suggested successfully', 'success');
     } catch (error: any) {
-      showToast(error.response?.data?.error || 'Failed to reject document', 'error');
+      showToast(error.response?.data?.error || 'Failed to suggest changes', 'error');
     } finally {
       setRejectBusy(false);
     }
@@ -303,7 +303,12 @@ const DocumentDetailPage = () => {
   const handleSubmit = async () => {
     if (!id || !isCreator || submitBusy) return;
     
-    if (!confirm('Submit this document for approval? All attendees will be notified.')) {
+    const isResubmit = document?.status === 'changes_requested';
+    const confirmMessage = isResubmit 
+      ? 'Resubmit this document for approval? All attendees will be notified again.'
+      : 'Submit this document for approval? All attendees will be notified.';
+    
+    if (!confirm(confirmMessage)) {
       return;
     }
     
@@ -312,7 +317,7 @@ const DocumentDetailPage = () => {
       const response = await api.post(`/documents/${id}/submit`);
       // Refresh document and timeline after submission
       await Promise.all([fetchDocument(), fetchTimeline()]);
-      showToast('Document submitted for approval! 📤', 'success');
+      showToast(isResubmit ? 'Document resubmitted for approval! 📤' : 'Document submitted for approval! 📤', 'success');
     } catch (error: any) {
       console.error('Submit error:', error);
       console.error('Error response:', error.response?.data);
@@ -370,6 +375,7 @@ const DocumentDetailPage = () => {
 
   const allApproved = approvers.length > 0 && approvers.every(a => a.status === 'approved');
   const hasRejections = approvers.some(a => a.status === 'rejected');
+  const hasChangesRequested = approvers.some(a => a.status === 'changes_requested') || document?.status === 'changes_requested';
 
   return (
     <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900 print:bg-white">
@@ -646,7 +652,7 @@ const DocumentDetailPage = () => {
                 id: a.id,
                 approverUserId: a.approverUserId,
                 levelOrder: a.levelOrder,
-                status: a.status === 'changes_requested' ? 'pending' : a.status as 'pending' | 'approved' | 'rejected',
+                status: a.status as 'pending' | 'approved' | 'rejected' | 'changes_requested',
                 approvedAt: a.actionAt || null,
                 approver: a.approver || null,
               }))}
@@ -679,7 +685,36 @@ const DocumentDetailPage = () => {
               </div>
             )}
 
-            {hasRejections && (
+            {hasChangesRequested && (
+              <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-900/20">
+                <div className="flex items-center gap-3">
+                  <svg className="h-6 w-6 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                  </svg>
+                  <div className="flex-1">
+                    <p className="text-sm font-semibold text-blue-900 dark:text-blue-300">
+                      Changes Requested
+                    </p>
+                    <p className="mt-1 text-xs text-blue-700 dark:text-blue-400">
+                      {document?.rejectionReason 
+                        ? `An attendee has requested changes: ${document.rejectionReason}`
+                        : 'An attendee has requested changes to this document. Please review and make the necessary updates, then resubmit for approval.'}
+                    </p>
+                    {isCreator && (
+                      <button
+                        onClick={handleSubmit}
+                        disabled={submitBusy}
+                        className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50"
+                      >
+                        {submitBusy ? 'Resubmitting...' : 'Resubmit for Approval'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {hasRejections && !hasChangesRequested && (
               <div className="rounded-2xl border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-900/20">
                 <div className="flex items-center gap-3">
                   <svg className="h-6 w-6 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
