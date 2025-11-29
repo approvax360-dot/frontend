@@ -29,6 +29,7 @@ import SubscriptionManagement from '../pages/SuperAdmin/SubscriptionManagement';
 import SubscriptionPlans from '../pages/SuperAdmin/SubscriptionPlans';
 import ApprovalTemplates from '../pages/SuperAdmin/ApprovalTemplates';
 import AdminTemplates from '../pages/AdminTemplates';
+import HolidayCalendar from '../pages/Admin/HolidayCalendar';
 import ProfilePage from '../pages/Settings/ProfilePage';
 
 const PrivateRoute = ({ children }: { children: ReactNode }) => {
@@ -133,6 +134,14 @@ const EagleEyeApp = () => {
             element={
               <AdminRoute>
                 <AdminTemplates />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/holiday-calendar"
+            element={
+              <AdminRoute>
+                <HolidayCalendar />
               </AdminRoute>
             }
           />

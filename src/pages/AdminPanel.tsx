@@ -175,8 +175,8 @@ const AdminPanel = () => {
           <h1 className="text-3xl font-bold text-slate-100">Admin Panel</h1>
           <p className="mt-2 text-slate-400">Manage users and system settings</p>
           
-          {/* Approval Templates Button */}
-          <div className="mt-4">
+          {/* Approval Templates & Holiday Calendar Buttons */}
+          <div className="mt-4 flex gap-3 flex-wrap">
             <Link
               to="/admin/templates"
               className="inline-flex items-center gap-2 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-4 py-2 text-sm font-medium text-cyan-400 transition-all hover:border-cyan-500/50 hover:bg-cyan-500/20"
@@ -185,6 +185,15 @@ const AdminPanel = () => {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
               </svg>
               Approval Templates
+            </Link>
+            <Link
+              to="/admin/holiday-calendar"
+              className="inline-flex items-center gap-2 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-4 py-2 text-sm font-medium text-cyan-400 transition-all hover:border-cyan-500/50 hover:bg-cyan-500/20"
+            >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+              Holiday Calendar
             </Link>
           </div>
         </div>

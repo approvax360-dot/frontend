@@ -379,6 +379,8 @@ const DueDateCell = ({ task, canEdit, busy, justSaved, onChange }: DueDateCellPr
     <div className="flex items-center gap-2">
       <div className={cn('flex-1', (!canEdit || busy) && 'pointer-events-none opacity-60')}>
         <ModernCalendar
+          id={`dueDate-${task.id}`}
+          name={`dueDate-${task.id}`}
           value={dateValue}
           onChange={(date) => {
             // Convert to date-only string (YYYY-MM-DD) to avoid timezone issues
@@ -392,6 +394,8 @@ const DueDateCell = ({ task, canEdit, busy, justSaved, onChange }: DueDateCellPr
             }
           }}
           placeholder="Due date"
+          excludeWeekends={true}
+          excludeHolidays={true}
         />
       </div>
       {busy && <SpinnerMini />}
@@ -421,6 +425,8 @@ const StartDateCell = ({ task, canEdit, busy, justSaved, onChange }: StartDateCe
     <div className="flex items-center gap-2">
       <div className={cn('flex-1', (!canEdit || busy) && 'pointer-events-none opacity-60')}>
         <ModernCalendar
+          id={`startDate-${task.id}`}
+          name={`startDate-${task.id}`}
           value={dateValue}
           onChange={(date) => {
             // Convert to date-only string (YYYY-MM-DD) to avoid timezone issues
@@ -434,6 +440,8 @@ const StartDateCell = ({ task, canEdit, busy, justSaved, onChange }: StartDateCe
             }
           }}
           placeholder="Start date"
+          excludeWeekends={true}
+          excludeHolidays={true}
         />
       </div>
       {busy && <SpinnerMini />}

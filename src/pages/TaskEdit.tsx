@@ -56,7 +56,29 @@ const TaskEdit = () => {
     projectId: '',
     folderId: '',
   });
-  const parseDateValue = (value: string) => (value ? new Date(`${value}T00:00:00`) : null);
+  // Parse date value from backend (YYYY-MM-DD string) to Date object at local midnight
+  const parseDateValue = (value: string) => {
+    if (!value) return null;
+    // If it's already YYYY-MM-DD format, create date at local midnight
+    if (value.match(/^\d{4}-\d{2}-\d{2}$/)) {
+      const [year, month, day] = value.split('-').map(Number);
+      return new Date(year, month - 1, day, 0, 0, 0, 0); // Local midnight, no timezone conversion
+    }
+    // If it's an ISO string from backend, extract date part
+    if (value.includes('T')) {
+      const datePart = value.split('T')[0];
+      const [year, month, day] = datePart.split('-').map(Number);
+      return new Date(year, month - 1, day, 0, 0, 0, 0); // Local midnight
+    }
+    // Fallback: try parsing as-is
+    const date = new Date(value);
+    if (isNaN(date.getTime())) return null;
+    // Extract date components and create at local midnight
+    const year = date.getFullYear();
+    const month = date.getMonth();
+    const day = date.getDate();
+    return new Date(year, month, day, 0, 0, 0, 0);
+  };
   const handleDateFieldChange = (field: 'startDate' | 'dueDate', date: Date | null) => {
     setFormData((prev) => ({
       ...prev,
@@ -90,8 +112,60 @@ const TaskEdit = () => {
         assigneeId: taskData.assigneeId || '',
         departmentId: taskData.departmentId || '',
         amount: taskData.amount ? taskData.amount.toString() : '',
-        startDate: taskData.startDate ? new Date(taskData.startDate).toISOString().split('T')[0] : '',
-        dueDate: taskData.dueDate ? new Date(taskData.dueDate).toISOString().split('T')[0] : '',
+        startDate: taskData.startDate ? (() => {
+          // Backend sends dates as ISO strings or Date objects
+          // Extract YYYY-MM-DD part without timezone conversion
+          const dateStr = typeof taskData.startDate === 'string' 
+            ? taskData.startDate 
+            : taskData.startDate instanceof Date 
+            ? taskData.startDate.toISOString() 
+            : String(taskData.startDate);
+          
+          // If it's already YYYY-MM-DD, use it
+          if (dateStr.match(/^\d{4}-\d{2}-\d{2}$/)) {
+            return dateStr;
+          }
+          
+          // If it's an ISO string, extract date part
+          if (dateStr.includes('T')) {
+            return dateStr.split('T')[0];
+          }
+          
+          // Parse and extract date components at local timezone
+          const date = new Date(dateStr);
+          if (isNaN(date.getTime())) return '';
+          const year = date.getFullYear();
+          const month = String(date.getMonth() + 1).padStart(2, '0');
+          const day = String(date.getDate()).padStart(2, '0');
+          return `${year}-${month}-${day}`;
+        })() : '',
+        dueDate: taskData.dueDate ? (() => {
+          // Backend sends dates as ISO strings or Date objects
+          // Extract YYYY-MM-DD part without timezone conversion
+          const dateStr = typeof taskData.dueDate === 'string' 
+            ? taskData.dueDate 
+            : taskData.dueDate instanceof Date 
+            ? taskData.dueDate.toISOString() 
+            : String(taskData.dueDate);
+          
+          // If it's already YYYY-MM-DD, use it
+          if (dateStr.match(/^\d{4}-\d{2}-\d{2}$/)) {
+            return dateStr;
+          }
+          
+          // If it's an ISO string, extract date part
+          if (dateStr.includes('T')) {
+            return dateStr.split('T')[0];
+          }
+          
+          // Parse and extract date components at local timezone
+          const date = new Date(dateStr);
+          if (isNaN(date.getTime())) return '';
+          const year = date.getFullYear();
+          const month = String(date.getMonth() + 1).padStart(2, '0');
+          const day = String(date.getDate()).padStart(2, '0');
+          return `${year}-${month}-${day}`;
+        })() : '',
         projectId: taskData.projectId || '',
         folderId: taskData.folderId || '',
       });
@@ -153,8 +227,8 @@ const TaskEdit = () => {
         assigneeId: formData.assigneeId || null,
         departmentId: formData.departmentId || null,
         amount: formData.amount ? parseFloat(formData.amount) : null,
-        startDate: formData.startDate ? new Date(formData.startDate).toISOString() : null,
-        dueDate: formData.dueDate ? new Date(formData.dueDate).toISOString() : null,
+        startDate: formData.startDate && formData.startDate.trim() ? formData.startDate.trim() : null,
+        dueDate: formData.dueDate && formData.dueDate.trim() ? formData.dueDate.trim() : null,
         projectId: formData.projectId || null,
         folderId: formData.folderId || null,
       };
@@ -436,18 +510,26 @@ const TaskEdit = () => {
                     <div>
                       <label htmlFor="startDate" className="sr-only">Start Date</label>
                       <ModernCalendar
+                        id="startDate"
+                        name="startDate"
                         value={parseDateValue(formData.startDate)}
                         onChange={(date) => handleDateFieldChange('startDate', date)}
                         placeholder="Start date"
+                        excludeWeekends={true}
+                        excludeHolidays={true}
                       />
                     </div>
                     <div>
                       <label htmlFor="dueDate" className="sr-only">Due Date</label>
                       <ModernCalendar
+                        id="dueDate"
+                        name="dueDate"
                         value={parseDateValue(formData.dueDate)}
                         onChange={(date) => handleDateFieldChange('dueDate', date)}
                         minDate={parseDateValue(formData.startDate) || undefined}
                         placeholder="Due date"
+                        excludeWeekends={true}
+                        excludeHolidays={true}
                       />
                     </div>
                   </div>

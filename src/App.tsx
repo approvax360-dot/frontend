@@ -15,6 +15,7 @@ import AdminTemplates from './pages/AdminTemplates';
 import AdminPanel from './pages/AdminPanel';
 import AdminDashboard from './pages/AdminDashboard';
 import AdminSetup from './pages/AdminSetup';
+import HolidayCalendar from './pages/Admin/HolidayCalendar';
 import TestLogin from './pages/TestLogin';
 import { isEagleEyeUIEnabled } from './lib/featureFlags';
 import EagleEyeApp from './eagleeye/EagleEyeApp';
@@ -138,6 +139,14 @@ function App() {
               element={
                 <AdminRoute>
                   <AdminDashboard />
+                </AdminRoute>
+              }
+            />
+            <Route
+              path="/admin/holiday-calendar"
+              element={
+                <AdminRoute>
+                  <HolidayCalendar />
                 </AdminRoute>
               }
             />

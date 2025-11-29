@@ -72,16 +72,16 @@ const DocumentsPage = () => {
     fetchDepartments();
   }, []);
 
-  // Auto-select a valid project if current selection is invalid
+  // Auto-select a valid project if current selection is invalid (only if no explicit 'all' selection)
   useEffect(() => {
-    if (!validProjectId && projects.length > 0) {
-      // Find first valid project (not 'all')
+    // Only auto-select if selectedProjectId is null/undefined, not if it's explicitly 'all'
+    if (!selectedProjectId && projects.length > 0) {
       const validProject = projects.find(p => p.id !== 'all');
       if (validProject) {
         selectProject(validProject.id);
       }
     }
-  }, [projects, validProjectId, selectProject]);
+  }, [projects, selectedProjectId, selectProject]);
 
   // Handle URL params for project and type selection
   useEffect(() => {
@@ -103,7 +103,7 @@ const DocumentsPage = () => {
     } else {
       setDocuments([]);
     }
-  }, [validProjectId, selectedType, selectedDepartment, statusFilter]);
+  }, [selectedProjectId, selectedType, selectedDepartment, statusFilter]);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -416,6 +416,26 @@ const DocumentsPage = () => {
           {/* Filters */}
           {selectedType && (
             <div className="mb-4 flex gap-4">
+              {/* Project Filter */}
+              <select
+                value={selectedProjectId || 'all'}
+                onChange={(e) => {
+                  if (e.target.value === 'all') {
+                    selectProject('all');
+                  } else {
+                    selectProject(e.target.value);
+                  }
+                }}
+                className="rounded-md border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700"
+              >
+                <option value="all">All Projects</option>
+                {projects.filter(p => p.id !== 'all').map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+
               <select
                 value={selectedDepartment}
                 onChange={(e) => setSelectedDepartment(e.target.value)}
@@ -516,7 +536,9 @@ const DocumentsPage = () => {
                     >
                       <div className="flex items-center gap-3 mb-2">
                         <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">
-                          #{doc.sequenceNumber}
+                          {!validProjectId && doc.project 
+                            ? `${doc.project.name} - #${doc.sequenceNumber}`
+                            : `#${doc.sequenceNumber}`}
                         </span>
                         <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                           {doc.title}

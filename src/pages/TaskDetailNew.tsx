@@ -10,6 +10,7 @@ import CommentsPanel from '../components/CommentsPanel';
 import TimelinePanel from '../components/TimelinePanel';
 import ApprovalBox from '../components/ApprovalBox';
 import RejectionModal from '../components/RejectionModal';
+import SearchableUserSelect from '../components/SearchableUserSelect';
 
 interface TaskUser {
   id: string;
@@ -249,6 +250,7 @@ const TaskDetailNew = () => {
   const [commentBusy, setCommentBusy] = useState(false);
   const [showForward, setShowForward] = useState(false);
   const [forwardUserId, setForwardUserId] = useState('');
+  const [forwardRemark, setForwardRemark] = useState('');
   const [forwardBusy, setForwardBusy] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
@@ -437,11 +439,19 @@ const TaskDetailNew = () => {
       alert('Please select a user to forward to');
       return;
     }
+    if (!forwardRemark || forwardRemark.trim() === '') {
+      alert('Please add a remark before forwarding the task');
+      return;
+    }
     try {
       setForwardBusy(true);
-      await api.post(`/tasks/${id}/forward`, { toUserId: forwardUserId });
+      await api.post(`/tasks/${id}/forward`, { 
+        toUserId: forwardUserId,
+        remark: forwardRemark.trim() 
+      });
       setShowForward(false);
       setForwardUserId('');
+      setForwardRemark('');
       await Promise.all([fetchTask(), fetchTimeline()]);
     } catch (error: any) {
       alert(error.response?.data?.error || 'Failed to forward task');
@@ -453,24 +463,34 @@ const TaskDetailNew = () => {
   const handleAttachmentUpload = async (files: FileList | null) => {
     if (!files || !id) return;
     
-    // Validate file size (2MB limit)
-    const MAX_FILE_SIZE = 2 * 1024 * 1024; // 2MB in bytes
-    const invalidFiles: string[] = [];
-    
-    for (const file of Array.from(files)) {
-      if (file.size > MAX_FILE_SIZE) {
-        invalidFiles.push(file.name);
-      }
-    }
-    
-    if (invalidFiles.length > 0) {
-      alert(`File size limit exceeded (2MB max):\n${invalidFiles.join('\n')}`);
-      return;
-    }
-    
     try {
       setUploadBusy(true);
-      for (const file of Array.from(files)) {
+      
+      // Convert FileList to Array and compress files
+      const fileArray = Array.from(files);
+      const { compressFiles } = await import('../utils/fileCompression');
+      const compressedFiles = await compressFiles(fileArray, {
+        maxSizeMB: 1,
+        maxWidthOrHeight: 1920,
+      });
+      
+      // Validate file size after compression (2MB limit)
+      const MAX_FILE_SIZE = 2 * 1024 * 1024; // 2MB in bytes
+      const invalidFiles: string[] = [];
+      
+      for (const file of compressedFiles) {
+        if (file.size > MAX_FILE_SIZE) {
+          invalidFiles.push(file.name);
+        }
+      }
+      
+      if (invalidFiles.length > 0) {
+        alert(`File size limit exceeded (2MB max) after compression:\n${invalidFiles.join('\n')}`);
+        return;
+      }
+      
+      // Upload compressed files
+      for (const file of compressedFiles) {
         const data = new FormData();
         data.append('file', file);
         await api.post(`/tasks/${id}/attachments`, data, {
@@ -922,51 +942,107 @@ const TaskDetailNew = () => {
       </main>
 
       {showForward && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-2xl">
-            <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Forward Task</h3>
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-              Send this task to another teammate and build the forward path.
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 backdrop-blur-sm px-4"
+          onClick={() => {
+            setShowForward(false);
+            setForwardUserId('');
+            setForwardRemark('');
+          }}
+        >
+          <div 
+            className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-800 p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 mb-4">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-cyan-500/20">
+                <svg
+                  className="h-5 w-5 text-cyan-500"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M13 7l5 5m0 0l-5 5m5-5H6"
+                  />
+                </svg>
+              </div>
+              <h3 className="text-lg font-semibold text-slate-100">Forward Task</h3>
+            </div>
+
+            <p className="mb-4 text-sm text-slate-400">
+              Send this task to another teammate. Add a remark that will be included as a comment.
             </p>
-            <div className="mt-4 space-y-3">
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                Select teammate
-              </label>
-              <select
-                value={forwardUserId}
-                onChange={(event) => setForwardUserId(event.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-600"
-              >
-                <option value="">Select teammate…</option>
-                {users
-                  .filter((option) => option.id !== user?.id)
-                  .map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.name} ({option.email})
-                    </option>
-                  ))}
-              </select>
-            </div>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowForward(false);
-                  setForwardUserId('');
-                }}
-                className="rounded-md border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-50 dark:hover:bg-slate-700"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleForwardTask}
-                disabled={forwardBusy || !forwardUserId}
-                className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {forwardBusy ? 'Forwarding…' : 'Forward'}
-              </button>
-            </div>
+
+            <form 
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleForwardTask();
+              }}
+              className="space-y-4"
+            >
+              <div>
+                <label htmlFor="forward-user" className="block text-sm font-medium text-slate-300 mb-2">
+                  Select teammate <span className="text-cyan-400">*</span>
+                </label>
+                <SearchableUserSelect
+                  users={users.filter((option) => option.id !== user?.id)}
+                  value={forwardUserId || null}
+                  onChange={(userId) => setForwardUserId(userId || '')}
+                  placeholder="Select teammate…"
+                  className="w-full"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="forward-remark"
+                  className="block text-sm font-medium text-slate-300 mb-2"
+                >
+                  Remark <span className="text-cyan-400">*</span>
+                </label>
+                <textarea
+                  id="forward-remark"
+                  name="forwardRemark"
+                  value={forwardRemark}
+                  onChange={(e) => setForwardRemark(e.target.value)}
+                  placeholder="Add a remark about why you're forwarding this task..."
+                  rows={4}
+                  required
+                  className="w-full rounded-lg border border-slate-600 bg-slate-900/50 px-4 py-3 text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 transition-colors resize-none"
+                  autoFocus
+                  disabled={forwardBusy}
+                />
+                <p className="mt-1 text-xs text-slate-500">
+                  {forwardRemark.length} characters
+                </p>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowForward(false);
+                    setForwardUserId('');
+                    setForwardRemark('');
+                  }}
+                  disabled={forwardBusy}
+                  className="rounded-lg border border-slate-600 px-4 py-2 text-sm font-medium text-slate-300 transition-colors hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={forwardBusy || !forwardUserId || !forwardRemark.trim()}
+                  className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-cyan-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-cyan-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {forwardBusy ? 'Forwarding...' : 'Forward Task'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

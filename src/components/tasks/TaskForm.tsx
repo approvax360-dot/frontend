@@ -4,6 +4,7 @@ import { TASK_FLAGS } from '../../types/task';
 import { useProjectStore } from '../../stores/projectStore';
 import ModernCalendar from '../shared/ModernCalendar';
 import { format } from 'date-fns';
+import SearchableUserSelect from '../SearchableUserSelect';
 
 // Interfaces (These might be moved to a types file later)
 interface User {
@@ -375,8 +376,18 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             approvalType: formData.approvalType,
             priorityFlag: formData.priorityFlag,
             priorityNotes: formData.priorityNotes || null,
-            startDate: formData.startDate ? formData.startDate.toISOString() : null,
-            dueDate: formData.dueDate ? formData.dueDate.toISOString() : null,
+            startDate: formData.startDate ? (() => {
+              const year = formData.startDate.getFullYear();
+              const month = String(formData.startDate.getMonth() + 1).padStart(2, '0');
+              const day = String(formData.startDate.getDate()).padStart(2, '0');
+              return `${year}-${month}-${day}`;
+            })() : null,
+            dueDate: formData.dueDate ? (() => {
+              const year = formData.dueDate.getFullYear();
+              const month = String(formData.dueDate.getMonth() + 1).padStart(2, '0');
+              const day = String(formData.dueDate.getDate()).padStart(2, '0');
+              return `${year}-${month}-${day}`;
+            })() : null,
             recurrenceType: recurrence.type,
             recurrenceRule: buildRecurrenceRule(),
             projectId: formData.projectId || null,
@@ -474,30 +485,33 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                 </div>
 
                 {/* Assign To second (swapped position) */}
-                <div className="relative z-50">
+                <div className="relative z-[100]">
                   <label htmlFor="assigneeId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                     Assign To <span className="text-rose-500">*</span>
                   </label>
-                  <select
-                    id="assigneeId"
-                    name="assigneeId"
+                  <SearchableUserSelect
+                    users={filteredAssignees}
                     value={formData.assigneeId}
-                    onChange={handleInputChange}
-                    required
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400"
-                  >
-                    <option value="">Select teammate…</option>
-                    {filteredAssignees.length === 0 && formData.departmentId && (
-                      <option disabled value="">
-                        No users in selected department
-                      </option>
-                    )}
-                    {filteredAssignees.map((candidate) => (
-                      <option key={candidate.id} value={candidate.id}>
-                        {candidate.name} · {candidate.email}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(userId) => {
+                      // Update assignee and auto-populate department
+                      const selectedUser = users.find((u) => u.id === userId);
+                      setFormData((prev) => ({
+                        ...prev,
+                        assigneeId: userId || '',
+                        departmentId: selectedUser?.departmentId || prev.departmentId,
+                      }));
+                    }}
+                    placeholder={filteredAssignees.length === 0 && formData.departmentId 
+                      ? "No users in selected department" 
+                      : "Select teammate…"}
+                    disabled={false}
+                    className="mt-1.5"
+                  />
+                  {filteredAssignees.length === 0 && formData.departmentId && (
+                    <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                      No users available in selected department
+                    </p>
+                  )}
                 </div>
 
                 <div className="relative z-50">
@@ -575,19 +589,27 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                     <div className="flex-1">
                       <label htmlFor="startDate" className="sr-only">Start Date</label>
                       <ModernCalendar
+                        id="startDate"
+                        name="startDate"
                         value={formData.startDate}
                         onChange={(date) => setFormData(prev => ({...prev, startDate: date}))}
                         placeholder="Start date"
+                        excludeWeekends={true}
+                        excludeHolidays={true}
                       />
                     </div>
                     <span className="hidden text-slate-400 sm:inline-block">→</span>
                     <div className="flex-1">
                       <label htmlFor="dueDate" className="sr-only">Due Date</label>
                       <ModernCalendar
+                        id="dueDate"
+                        name="dueDate"
                         value={formData.dueDate}
                         onChange={(date) => setFormData(prev => ({...prev, dueDate: date}))}
                         placeholder="Due date *"
                         required
+                        excludeWeekends={true}
+                        excludeHolidays={true}
                       />
                     </div>
                   </div>
@@ -765,6 +787,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                 End date
                               </label>
                               <ModernCalendar
+                                id="recurrenceEndDate"
+                                name="recurrenceEndDate"
                                 value={recurrence.endDate}
                                 onChange={(date) =>
                                   setRecurrence((prev) => ({
@@ -1135,24 +1159,20 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                     <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400">
                                       Approver
                                     </label>
-                                    <select
+                                    <SearchableUserSelect
+                                      users={users}
                                       value={approver.approverUserId}
-                                      onChange={(event) =>
+                                      onChange={(userId) =>
                                         updateManualApprover(
                                           approver.id,
                                           'approverUserId',
-                                          event.target.value
+                                          userId || ''
                                         )
                                       }
-                                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-violet-400 focus:outline-none focus:ring-2 focus:ring-violet-400/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-violet-500"
-                                    >
-                                      <option value="">Select approver…</option>
-                                      {users.map((user) => (
-                                        <option key={user.id} value={user.id}>
-                                          {user.name} · {user.email}
-                                        </option>
-                                      ))}
-                                    </select>
+                                      placeholder="Select approver…"
+                                      disabled={false}
+                                      className="w-full"
+                                    />
                                   </div>
 
                                   <div className="w-full sm:w-28">
