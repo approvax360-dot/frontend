@@ -4,6 +4,7 @@ import TasksListView from '../components/tasks/TasksListView';
 import TasksTableView from '../components/tasks/TasksTableView';
 import ColumnsMenu from '../components/tasks/ColumnsMenu';
 import { useProjectStore } from '../stores/projectStore';
+import { useFilterStore } from '../stores/filterStore';
 import api from '../services/api';
 import { useSnackbar } from 'notistack';
 
@@ -31,6 +32,7 @@ const EagleEyeHome = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const { selectedProjectId, selectedFolderId, getProjectById, selectProject } = useProjectStore();
+  const { searchQuery, setSearchQuery } = useFilterStore();
   const selectedProject = selectedProjectId && selectedProjectId !== 'all'
     ? getProjectById(selectedProjectId)
     : null;
@@ -174,10 +176,10 @@ const EagleEyeHome = () => {
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* Header with Breadcrumb, View Tabs and Actions */}
-      <div className="fixed top-[78px] left-0 lg:left-[256px] right-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-900/95">
-        <div className="flex items-center justify-between px-4 py-3">
+      <div className="fixed top-[74px] left-0 lg:left-[256px] right-0 z-30 bg-white/95 backdrop-blur-sm dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-700">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 sm:gap-3 px-4 py-2 sm:py-3">
           {/* Breadcrumb on Left */}
-          <nav className="flex items-center gap-2 flex-shrink-0" aria-label="Breadcrumb">
+          <nav className="flex items-center gap-2 flex-shrink-0 w-full sm:w-auto" aria-label="Breadcrumb">
             {selectedProjectId === 'all' ? (
               <div className="flex items-center gap-2">
                 <div
@@ -259,10 +261,10 @@ const EagleEyeHome = () => {
             )}
           </nav>
 
-          {/* View Tabs and Actions on Right */}
-          <div className="flex items-center gap-2">
+          {/* View Tabs and Actions on Right - Hidden on mobile */}
+          <div className="hidden sm:flex items-center gap-2">
             {/* View Tabs */}
-            <div className="mr-3 hidden rounded-md border border-slate-300 p-0.5 text-xs dark:border-slate-600 sm:flex">
+            <div className="mr-3 rounded-md border border-slate-300 p-0.5 text-xs dark:border-slate-600">
               <button
                 onClick={() => { setActiveView('table'); localStorage.setItem('ee_active_view','table'); }}
                 className={`rounded px-2 py-1 ${activeView === 'table' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'}`}
@@ -391,6 +393,42 @@ const EagleEyeHome = () => {
         </div>
       </div>
 
+      {/* Mobile: Search Bar and Create Button in One Line */}
+      <div className="fixed top-[116px] sm:hidden left-0 right-0 z-30 px-4 py-2 bg-white/95 backdrop-blur-sm dark:bg-slate-900/95">
+        <div className="flex items-center gap-2">
+          {/* Search Bar */}
+          <div className="relative flex-1 overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/70">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search task, assignee..."
+              className="w-full bg-transparent px-10 pr-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none"
+            />
+            <svg
+              className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <line x1="20" y1="20" x2="16.65" y2="16.65" />
+            </svg>
+          </div>
+          
+          {/* Create Task Button */}
+          <button
+            onClick={handleCreateTask}
+            className="flex-shrink-0 rounded-md bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 transition-colors shadow-lg"
+          >
+            + Create
+          </button>
+        </div>
+      </div>
+
       {/* Columns Menu */}
       <ColumnsMenu
         isOpen={showColumnsMenu}
@@ -398,7 +436,7 @@ const EagleEyeHome = () => {
       />
 
       {/* Task List */}
-      <div className="flex-1 overflow-hidden pt-[60px]">
+      <div className="flex-1 overflow-hidden sm:pt-[60px]">
         {activeView === 'table' ? (
           <TasksTableView />
         ) : (

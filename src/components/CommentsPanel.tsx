@@ -1,4 +1,5 @@
 import { useMemo, useState, useRef, useEffect } from 'react';
+import { format } from 'date-fns';
 import api from '../services/api';
 
 interface User {
@@ -39,6 +40,18 @@ export default function CommentsPanel({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mentionDropdownRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // Safe date formatter for comments
+  const formatCommentDate = (dateString?: string | null): string => {
+    if (!dateString) return '—';
+    try {
+      const date = new Date(dateString);
+      if (isNaN(date.getTime())) return '—';
+      return format(date, 'MMM dd, yyyy • HH:mm');
+    } catch (error) {
+      return '—';
+    }
+  };
 
   // Fetch users on mount
   useEffect(() => {
@@ -267,7 +280,7 @@ export default function CommentsPanel({
                       {c.user?.name} <span className="text-xs text-slate-500 dark:text-slate-400">{c.user?.role || ''}</span>
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-500">
-                      {new Date(c.createdAt).toLocaleString()}
+                      {formatCommentDate(c.createdAt)}
                     </p>
                   </div>
                 </div>

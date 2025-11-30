@@ -12,6 +12,7 @@ interface FilterStore {
   startDateTo: string | null;
   dueDateFrom: string | null;
   dueDateTo: string | null;
+  showOverdueOnly: boolean;
 
   setSearchQuery: (query: string) => void;
   toggleStatus: (status: string) => void;
@@ -20,6 +21,7 @@ interface FilterStore {
   setProject: (projectId: string | null) => void;
   setStartDateRange: (from: string | null, to: string | null) => void;
   setDueDateRange: (from: string | null, to: string | null) => void;
+  toggleOverdueFilter: () => void;
   clearAllFilters: () => void;
 }
 
@@ -35,6 +37,7 @@ export const useFilterStore = create<FilterStore>()(
       startDateTo: null,
       dueDateFrom: null,
       dueDateTo: null,
+      showOverdueOnly: false,
 
       setSearchQuery: (query) => set({ searchQuery: query }),
 
@@ -66,6 +69,9 @@ export const useFilterStore = create<FilterStore>()(
 
       setDueDateRange: (from, to) => set({ dueDateFrom: from, dueDateTo: to }),
 
+      toggleOverdueFilter: () =>
+        set((state) => ({ showOverdueOnly: !state.showOverdueOnly })),
+
       clearAllFilters: () =>
         set({
           searchQuery: '',
@@ -76,6 +82,7 @@ export const useFilterStore = create<FilterStore>()(
           startDateTo: null,
           dueDateFrom: null,
           dueDateTo: null,
+          showOverdueOnly: false,
         }),
     }),
     {

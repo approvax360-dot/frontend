@@ -67,7 +67,6 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   const filters = useFilterStore();
   const { selectedProjectId, selectedFolderId } = useProjectStore();
   const { user } = useAuth();
-  const [mobileTab, setMobileTab] = useState<'all' | 'open' | 'in_progress' | 'pending_approval' | 'completed' | 'rejected'>('all');
   const [meMode, setMeMode] = useState(() => {
     const saved = localStorage.getItem('taskflow-me-mode');
     return saved === 'true';
@@ -228,7 +227,8 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
 
   return (
     <div className="flex h-full flex-col bg-slate-50 dark:bg-gradient-to-br dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
-      <div className="sticky top-0 z-20 border-b border-slate-200 dark:border-cyan-500/20 bg-white/80 dark:bg-slate-950/80 backdrop-blur-xl">
+      {/* On mobile, use fixed positioning to match header and search bar */}
+      <div className="fixed top-[168px] sm:sticky sm:top-0 z-20 left-0 right-0 border-b border-slate-200 dark:border-cyan-500/20 bg-white/80 dark:bg-slate-950/80 backdrop-blur-xl">
         <TasksToolbar
           users={users}
           showColumnsButton={showColumnsButton}
@@ -239,37 +239,9 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
         />
       </div>
 
-      {/* Scrollable content area */}
-      <div className="flex-1 overflow-hidden bg-transparent">
-        {/* Mobile: Tabs view (no horizontal scroll) */}
-      <div className="px-4 pb-3 sm:hidden">
-        <div className="rounded-2xl border border-slate-200 dark:border-cyan-500/25 bg-white dark:bg-slate-900/70 p-2 shadow-[0_0_25px_rgba(8,145,178,0.35)] backdrop-blur-xl">
-          <div className="flex flex-wrap gap-2">
-            {[
-              { key: 'all', label: 'All' },
-              { key: 'pending_approval', label: 'Pending' },
-              { key: 'in_progress', label: 'In Progress' },
-              { key: 'open', label: 'Open' },
-              { key: 'completed', label: 'Completed' },
-              { key: 'rejected', label: 'Rejected' },
-            ].map((tab) => (
-              <button
-                key={tab.key}
-                onClick={() => setMobileTab(tab.key as any)}
-                className={`flex-1 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                  mobileTab === (tab.key as any)
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Desktop/Tablet: Single scrollable container for header and body */}
+      {/* Scrollable content area - add top padding on mobile to account for fixed toolbar */}
+      <div className="flex-1 overflow-hidden bg-transparent pt-[220px] sm:pt-0">
+        {/* Desktop/Tablet: Single scrollable container for header and body */}
       <div className="hidden flex-1 flex-col sm:flex overflow-hidden">
         <div className="flex-1 overflow-auto">
           {/* Container with min-width for horizontal scrolling */}
@@ -347,11 +319,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       {/* Mobile: Card list */}
       <div className="flex-1 overflow-auto px-4 sm:hidden">
         {(() => {
-          const tabFiltered =
-            mobileTab === 'all'
-              ? filteredTasks
-              : filteredTasks.filter((t) => t.status === mobileTab);
-          if (tabFiltered.length === 0) {
+          if (filteredTasks.length === 0) {
             return (
               <div className="flex h-full items-center justify-center">
                 <div className="text-center">
@@ -363,7 +331,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
           }
           return (
             <div className="space-y-3 pb-4">
-              {tabFiltered.map((task) => (
+              {filteredTasks.map((task) => (
                 <button
                   key={task.id}
                   onClick={() => navigate(`/tasks/${task.id}`)}

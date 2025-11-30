@@ -79,24 +79,31 @@ const SectionCard = ({
   title,
   subtitle,
   right,
+  status,
   children,
 }: {
   title: string;
   subtitle?: string;
   right?: React.ReactNode;
+  status?: React.ReactNode;
   children: React.ReactNode;
 }) => (
   <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
     <header className="flex items-center justify-between border-b border-slate-100 px-3 py-2 sm:px-6 sm:py-4 dark:border-slate-700">
       <div className="flex-1 min-w-0">
-        <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100 truncate">{title}</h2>
+        <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100 sm:truncate break-words">{title}</h2>
         {subtitle && (
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>
         )}
       </div>
-      {right ? <div className="ml-4 flex items-center gap-2 flex-shrink-0">{right}</div> : null}
+      <div className="ml-4 flex items-center gap-2 flex-shrink-0">
+        {/* Status on desktop only */}
+        {status && <div className="hidden sm:block">{status}</div>}
+        {/* Right content (Edit icon) */}
+        {right}
+      </div>
     </header>
-    <div className="px-3 py-3 sm:px-6 sm:py-6">{children}</div>
+    <div className="px-3 py-2 sm:px-6 sm:py-6">{children}</div>
   </section>
 );
 
@@ -132,6 +139,8 @@ const statusAccentStyles: Record<string, string> = {
 const STATUS_PILL_BASE =
   'inline-flex items-center gap-3 rounded-full px-3.5 py-1.5 text-xs font-semibold shadow-sm ring-1 ring-slate-900/10 transition focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-cyan-400 dark:ring-white/10';
 
+const STATUS_PILL_COMPACT = 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold';
+
 const STATUS_OPTIONS = [
   { value: 'open', label: 'Open', description: 'Task yet to start' },
   { value: 'in_progress', label: 'In Progress', description: 'Work has started' },
@@ -154,6 +163,21 @@ const ChevronDownIcon = ({ className = '' }: { className?: string }) => (
     className={className}
   >
     <path d="M6 9l6 6 6-6" />
+  </svg>
+);
+
+const EditIcon = ({ className = '' }: { className?: string }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={`h-5 w-5 ${className}`}
+  >
+    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
   </svg>
 );
 
@@ -250,7 +274,6 @@ const TaskDetailNew = () => {
   const [commentBusy, setCommentBusy] = useState(false);
   const [showForward, setShowForward] = useState(false);
   const [forwardUserId, setForwardUserId] = useState('');
-  const [forwardRemark, setForwardRemark] = useState('');
   const [forwardBusy, setForwardBusy] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
@@ -439,19 +462,11 @@ const TaskDetailNew = () => {
       alert('Please select a user to forward to');
       return;
     }
-    if (!forwardRemark || forwardRemark.trim() === '') {
-      alert('Please add a remark before forwarding the task');
-      return;
-    }
     try {
       setForwardBusy(true);
-      await api.post(`/tasks/${id}/forward`, { 
-        toUserId: forwardUserId,
-        remark: forwardRemark.trim() 
-      });
+      await api.post(`/tasks/${id}/forward`, { toUserId: forwardUserId });
       setShowForward(false);
       setForwardUserId('');
-      setForwardRemark('');
       await Promise.all([fetchTask(), fetchTimeline()]);
     } catch (error: any) {
       alert(error.response?.data?.error || 'Failed to forward task');
@@ -594,7 +609,7 @@ const TaskDetailNew = () => {
 
   return (
     <div className="flex min-h-full flex-col bg-slate-50 dark:bg-slate-900">
-      <header className="fixed top-[64px] left-0 lg:left-[256px] right-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
+      <header className="fixed top-[68px] left-0 lg:left-[256px] right-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 py-2 sm:px-6 sm:py-3">
           <div className="flex-1 min-w-0">
             {/* Breadcrumb */}
@@ -667,51 +682,68 @@ const TaskDetailNew = () => {
         </div>
       )}
 
-      <main className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-12 gap-3 sm:gap-6 px-3 pt-[128px] py-4 sm:px-6 sm:py-6 ${isMobile ? 'pb-24' : ''}`}>
+      <main className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-12 gap-3 sm:gap-6 px-3 pt-[100px] py-4 sm:px-6 sm:py-6 ${isMobile ? 'pb-20' : ''}`}>
         {( !isMobile || mobileTab === 'comments') && (
-        <div className="col-span-12 md:col-span-8 flex min-w-0 flex-col gap-3 sm:gap-6 pb-24 lg:pb-0">
+        <div className="col-span-12 md:col-span-8 flex min-w-0 flex-col gap-3 sm:gap-6 pb-20 lg:pb-0">
           <SectionCard
             title={task?.title || 'Loading task...'}
-            right={
-              <div className="flex items-center gap-2">
-                {/* Read-only status display (non-interactive) */}
+            status={
+              // Status for desktop header - compact version
+              <>
+                <span
+                  className={`${STATUS_PILL_COMPACT} ${
+                    statusBadgeStyles[task.status] ?? 'bg-slate-200 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200'
+                  }`}
+                >
                   <span
-                    className={`${STATUS_PILL_BASE} ${
-                      statusBadgeStyles[task.status] ?? 'bg-slate-200 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200'
+                    aria-hidden="true"
+                    className={`h-2 w-2 flex-shrink-0 rounded-full ${
+                      statusAccentStyles[task.status] ?? 'bg-slate-400'
                     }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`h-2.5 w-2.5 flex-shrink-0 rounded-full ${
-                        statusAccentStyles[task.status] ?? 'bg-slate-400'
-                      }`}
-                    />
-                    <div className="flex flex-col leading-tight">
-                      <span className="text-[10px] uppercase tracking-wide opacity-70">Status</span>
-                      <span className="text-sm font-semibold leading-tight">{getStatusLabel(task.status)}</span>
-                    </div>
-                  </span>
-
+                  />
+                  <span>{getStatusLabel(task.status)}</span>
+                </span>
                 {task.approvalStatus && task.approvalStatus !== 'none' && (
                   <Badge variant={task.approvalStatus} />
                 )}
-                {canEdit && (
-                  <button
-                    onClick={() => {
-                      setStatusMenuOpen(false);
-                      navigate(`/tasks/${id}/edit`);
-                    }}
-                    className="inline-flex items-center gap-3 rounded-full px-3.5 py-1.5 text-xs font-semibold shadow-sm ring-1 ring-slate-900/10 transition focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-cyan-400 dark:ring-white/10 bg-violet-600/10 text-violet-600 dark:bg-violet-600/20 dark:text-violet-300 hover:-translate-y-[1px] hover:shadow-lg"
-                  >
-                    <div className="flex flex-col items-start text-left leading-tight">
-                      <span className="text-[10px] uppercase tracking-wide opacity-70">Action</span>
-                      <span className="text-sm font-semibold leading-tight">Edit</span>
-                    </div>
-                  </button>
-                )}
-              </div>
+              </>
+            }
+            right={
+              canEdit ? (
+                <button
+                  onClick={() => {
+                    setStatusMenuOpen(false);
+                    navigate(`/tasks/${id}/edit`);
+                  }}
+                  className="inline-flex items-center justify-center rounded-lg p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition focus:outline-none focus:ring-2 focus:ring-cyan-400 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                  aria-label="Edit task"
+                >
+                  <EditIcon />
+                </button>
+              ) : null
             }
           >
+            {/* Status tag below title on mobile only - compact version */}
+            {isMobile && (
+              <div className="mb-3 flex items-center gap-2">
+                <span
+                  className={`${STATUS_PILL_COMPACT} ${
+                    statusBadgeStyles[task.status] ?? 'bg-slate-200 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 w-2 flex-shrink-0 rounded-full ${
+                      statusAccentStyles[task.status] ?? 'bg-slate-400'
+                    }`}
+                  />
+                  <span>{getStatusLabel(task.status)}</span>
+                </span>
+                {task.approvalStatus && task.approvalStatus !== 'none' && (
+                  <Badge variant={task.approvalStatus} />
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3 sm:gap-4">
               <div>
                 <p className="text-xs uppercase tracking-wide text-slate-400">Owner</p>
@@ -942,107 +974,44 @@ const TaskDetailNew = () => {
       </main>
 
       {showForward && (
-        <div 
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 backdrop-blur-sm px-4"
-          onClick={() => {
-            setShowForward(false);
-            setForwardUserId('');
-            setForwardRemark('');
-          }}
-        >
-          <div 
-            className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-800 p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-3 mb-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-cyan-500/20">
-                <svg
-                  className="h-5 w-5 text-cyan-500"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M13 7l5 5m0 0l-5 5m5-5H6"
-                  />
-                </svg>
-              </div>
-              <h3 className="text-lg font-semibold text-slate-100">Forward Task</h3>
-            </div>
-
-            <p className="mb-4 text-sm text-slate-400">
-              Send this task to another teammate. Add a remark that will be included as a comment.
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-2xl">
+            <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Forward Task</h3>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              Send this task to another teammate and build the forward path.
             </p>
-
-            <form 
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleForwardTask();
-              }}
-              className="space-y-4"
-            >
-              <div>
-                <label htmlFor="forward-user" className="block text-sm font-medium text-slate-300 mb-2">
-                  Select teammate <span className="text-cyan-400">*</span>
-                </label>
-                <SearchableUserSelect
-                  users={users.filter((option) => option.id !== user?.id)}
-                  value={forwardUserId || null}
-                  onChange={(userId) => setForwardUserId(userId || '')}
-                  placeholder="Select teammate…"
-                  className="w-full"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="forward-remark"
-                  className="block text-sm font-medium text-slate-300 mb-2"
-                >
-                  Remark <span className="text-cyan-400">*</span>
-                </label>
-                <textarea
-                  id="forward-remark"
-                  name="forwardRemark"
-                  value={forwardRemark}
-                  onChange={(e) => setForwardRemark(e.target.value)}
-                  placeholder="Add a remark about why you're forwarding this task..."
-                  rows={4}
-                  required
-                  className="w-full rounded-lg border border-slate-600 bg-slate-900/50 px-4 py-3 text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 transition-colors resize-none"
-                  autoFocus
-                  disabled={forwardBusy}
-                />
-                <p className="mt-1 text-xs text-slate-500">
-                  {forwardRemark.length} characters
-                </p>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowForward(false);
-                    setForwardUserId('');
-                    setForwardRemark('');
-                  }}
-                  disabled={forwardBusy}
-                  className="rounded-lg border border-slate-600 px-4 py-2 text-sm font-medium text-slate-300 transition-colors hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-600 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={forwardBusy || !forwardUserId || !forwardRemark.trim()}
-                  className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-cyan-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-cyan-600 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {forwardBusy ? 'Forwarding...' : 'Forward Task'}
-                </button>
-              </div>
-            </form>
+            <div className="mt-4 space-y-3">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+                Select teammate
+              </label>
+              <SearchableUserSelect
+                users={users.filter((option) => option.id !== user?.id)}
+                value={forwardUserId || null}
+                onChange={(userId) => setForwardUserId(userId || '')}
+                placeholder="Select teammate…"
+                className="w-full"
+              />
+            </div>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowForward(false);
+                  setForwardUserId('');
+                }}
+                className="rounded-md border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-50 dark:hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleForwardTask}
+                disabled={forwardBusy || !forwardUserId}
+                className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {forwardBusy ? 'Forwarding…' : 'Forward'}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -19,6 +19,7 @@ const STATUS_META = {
   in_progress: { label: 'In Progress', chipClass: 'bg-amber-400/80 text-slate-900' },
   pending_approval: { label: 'Pending Approval', chipClass: 'bg-violet-400/80 text-slate-900' },
   completed: { label: 'Completed', chipClass: 'bg-emerald-300/80 text-emerald-900' },
+  overdue: { label: 'Overdue', chipClass: 'bg-red-500/80 text-white' },
   rejected: { label: 'Rejected', chipClass: 'bg-rose-400/80 text-white' },
 } as const;
 
@@ -115,6 +116,8 @@ const TasksToolbar = ({
     dueDateFrom,
     dueDateTo,
     setDueDateRange,
+    showOverdueOnly,
+    toggleOverdueFilter,
     clearAllFilters,
   } = useFilterStore();
   
@@ -123,9 +126,21 @@ const TasksToolbar = ({
   const [statusOpen, setStatusOpen] = useState(false);
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const [flagOpen, setFlagOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [flags, setFlags] = useState<Flag[]>([]);
   const [flagsLoading, setFlagsLoading] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
+
+  // Detect mobile
+  useEffect(() => {
+    const checkMobile = () => {
+      setIsMobile(window.innerWidth < 640);
+    };
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
+    return () => window.removeEventListener('resize', checkMobile);
+  }, []);
 
   // Fetch flags from API
   useEffect(() => {
@@ -214,6 +229,14 @@ const TasksToolbar = ({
       });
     }
 
+    if (showOverdueOnly) {
+      chips.push({
+        key: 'overdue',
+        label: 'Overdue Only',
+        remove: () => toggleOverdueFilter(),
+      });
+    }
+
     return chips;
   }, [
     selectedStatuses,
@@ -223,43 +246,350 @@ const TasksToolbar = ({
     startDateTo,
     dueDateFrom,
     dueDateTo,
+    showOverdueOnly,
     users,
     toggleStatus,
     toggleAssignee,
     toggleFlag,
     setStartDateRange,
     setDueDateRange,
+    toggleOverdueFilter,
     flags,
   ]);
 
   const hasFilters = filterChips.length > 0;
+  const totalFilterCount = selectedStatuses.length + selectedAssignees.length + selectedFlags.length + 
+    (startDateFrom || startDateTo ? 1 : 0) + (dueDateFrom || dueDateTo ? 1 : 0) + (showOverdueOnly ? 1 : 0);
 
   return (
     <div className="space-y-3 px-4 py-4 sm:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-1 flex-wrap items-center gap-3">
-          <div className="relative min-w-[220px] flex-1 overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/70">
-            <input
-              ref={searchRef}
-              type="text"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search tasks, assignees, keywords…"
-              className="w-full bg-transparent px-10 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none"
-            />
-            <svg
-              className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+      {/* Mobile Layout */}
+      {isMobile ? (
+        <>
+          {/* Note: Search bar is now in EagleEyeHome.tsx for mobile, so we skip it here */}
+          
+          {/* Filters Dropdown Button */}
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setFiltersOpen(!filtersOpen);
+                  setStatusOpen(false);
+                  setAssigneeOpen(false);
+                  setFlagOpen(false);
+                }}
+                className={`flex w-full items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-cyan-400 ${
+                  hasFilters
+                    ? 'border-cyan-500/60 dark:border-cyan-500/60 bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-200'
+                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                  </svg>
+                  <span>Filters</span>
+                  {totalFilterCount > 0 && (
+                    <span className="rounded-full bg-cyan-100 dark:bg-cyan-500/30 px-2 py-0.5 text-xs text-cyan-700 dark:text-cyan-100">
+                      {totalFilterCount}
+                    </span>
+                  )}
+                </div>
+                <DropdownCaret open={filtersOpen} />
+              </button>
+
+              {/* Filters Dropdown Menu */}
+              {filtersOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setFiltersOpen(false)}
+                  />
+                  <div className="absolute left-0 top-full z-40 mt-2 w-full max-h-[70vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-4 shadow-2xl shadow-cyan-900/40 backdrop-blur">
+                    {/* Status Filter */}
+                    <div className="mb-4">
+                      <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                        Status
+                      </p>
+                      <div className="space-y-1.5">
+                        {Object.entries(STATUS_META).map(([value, meta]) => (
+                          <label
+                            key={value}
+                            className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2.5 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80"
+                          >
+                            <span>{meta.label}</span>
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
+                              checked={selectedStatuses.includes(value)}
+                              onChange={() => toggleStatus(value)}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Assignee Filter */}
+                    <div className="mb-4">
+                      <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                        Assignee
+                      </p>
+                      <div className="max-h-48 overflow-y-auto space-y-1.5">
+                        {users.map((option) => (
+                          <label
+                            key={option.id}
+                            className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2.5 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80"
+                          >
+                            <span>{option.name}</span>
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
+                              checked={selectedAssignees.includes(option.id)}
+                              onChange={() => toggleAssignee(option.id)}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Flag Filter */}
+                    <div className="mb-4">
+                      <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                        Flag
+                      </p>
+                      <div className="space-y-1.5">
+                        {flagsLoading ? (
+                          <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">Loading flags...</div>
+                        ) : flags.length === 0 ? (
+                          <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">No flags available</div>
+                        ) : (
+                          flags.map((flag) => {
+                            const flagKey = Object.keys(FLAG_META).find(
+                              (key) => FLAG_META[key as TaskFlag].label.toLowerCase() === flag.name.toLowerCase()
+                            ) as TaskFlag | undefined;
+                            const flagIdentifier = flagKey || flag.name;
+                            const flagMeta = flagKey ? FLAG_META[flagKey] : { label: flag.name, icon: '•' };
+                            
+                            return (
+                              <label
+                                key={flag.id}
+                                className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2.5 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80"
+                              >
+                                <span className="flex items-center gap-2">
+                                  <span 
+                                    className="w-3 h-3 rounded-full"
+                                    style={{ backgroundColor: flag.color }}
+                                    title={flag.name}
+                                  />
+                                  {flagMeta.label}
+                                </span>
+                                <input
+                                  type="checkbox"
+                                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
+                                  checked={selectedFlags.includes(flagIdentifier)}
+                                  onChange={() => toggleFlag(flagIdentifier)}
+                                />
+                              </label>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Date Range Filters */}
+                    <div className="mb-4">
+                      <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                        Date Range
+                      </p>
+                      <div className="space-y-3">
+                        <div>
+                          <label className="mb-1 block text-xs text-slate-600 dark:text-slate-400">Start Date From</label>
+                          <ModernCalendar
+                            value={startDateFrom ? (() => {
+                              try {
+                                const date = new Date(startDateFrom);
+                                return isNaN(date.getTime()) ? null : date;
+                              } catch {
+                                return null;
+                              }
+                            })() : null}
+                            onChange={(date) => setStartDateRange(date ? date.toISOString().split('T')[0] : null, startDateTo)}
+                            placeholder="From"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs text-slate-600 dark:text-slate-400">Start Date To</label>
+                          <ModernCalendar
+                            value={startDateTo ? (() => {
+                              try {
+                                const date = new Date(startDateTo);
+                                return isNaN(date.getTime()) ? null : date;
+                              } catch {
+                                return null;
+                              }
+                            })() : null}
+                            onChange={(date) => setStartDateRange(startDateFrom, date ? date.toISOString().split('T')[0] : null)}
+                            placeholder="To"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs text-slate-600 dark:text-slate-400">Due Date From</label>
+                          <ModernCalendar
+                            value={dueDateFrom ? (() => {
+                              try {
+                                const date = new Date(dueDateFrom);
+                                return isNaN(date.getTime()) ? null : date;
+                              } catch {
+                                return null;
+                              }
+                            })() : null}
+                            onChange={(date) => setDueDateRange(date ? date.toISOString().split('T')[0] : null, dueDateTo)}
+                            placeholder="From"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs text-slate-600 dark:text-slate-400">Due Date To</label>
+                          <ModernCalendar
+                            value={dueDateTo ? (() => {
+                              try {
+                                const date = new Date(dueDateTo);
+                                return isNaN(date.getTime()) ? null : date;
+                              } catch {
+                                return null;
+                              }
+                            })() : null}
+                            onChange={(date) => setDueDateRange(dueDateFrom, date ? date.toISOString().split('T')[0] : null)}
+                            placeholder="To"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Overdue Filter */}
+                    <div className="mb-4">
+                      <label className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2.5 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80">
+                        <span className="flex items-center gap-2">
+                          <svg className="h-4 w-4 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                          </svg>
+                          Overdue Only
+                        </span>
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-red-400 focus:ring-red-400"
+                          checked={showOverdueOnly}
+                          onChange={() => toggleOverdueFilter()}
+                        />
+                      </label>
+                    </div>
+
+                    {/* Clear All Button */}
+                    {hasFilters && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearAllFilters();
+                          setFiltersOpen(false);
+                        }}
+                        className="w-full rounded-xl border border-cyan-500/40 dark:border-cyan-500/40 bg-cyan-50 dark:bg-cyan-500/10 px-4 py-2.5 text-sm font-semibold text-cyan-700 dark:text-cyan-200 transition hover:border-cyan-400 dark:hover:border-cyan-400 hover:bg-cyan-100 dark:hover:bg-cyan-500/20"
+                      >
+                        Clear All Filters
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Overdue Filter Button - Mobile */}
+            <button
+              type="button"
+              onClick={toggleOverdueFilter}
+              className={`flex items-center gap-2 rounded-xl border px-3 py-3 text-sm font-medium transition ${
+                showOverdueOnly
+                  ? 'border-red-500/60 dark:border-red-500/60 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-200'
+                  : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-300'
+              }`}
             >
-              <circle cx="11" cy="11" r="7" />
-              <line x1="20" y1="20" x2="16.65" y2="16.65" />
-            </svg>
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
+              <span className="hidden sm:inline">Overdue</span>
+            </button>
+
+            {/* Me Mode and Refresh - if provided */}
+            {onToggleMeMode && (
+              <button
+                onClick={onToggleMeMode}
+                className={`rounded-lg border px-3 py-3 text-sm font-medium transition ${
+                  meMode
+                    ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                }`}
+              >
+                {meMode ? 'Me' : 'All'}
+              </button>
+            )}
+            {onRefresh && (
+              <button
+                onClick={onRefresh}
+                disabled={isLoading}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-3 text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
+              >
+                <svg
+                  className={`h-5 w-5 ${isLoading ? 'animate-spin' : ''}`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                  />
+                </svg>
+              </button>
+            )}
           </div>
+
+          {/* Filter Chips */}
+          {hasFilters && (
+            <div className="flex flex-wrap items-center gap-2">
+              {filterChips.map((chip) => (
+                <FilterChip key={chip.key} label={chip.label} onRemove={chip.remove} />
+              ))}
+            </div>
+          )}
+        </>
+      ) : (
+        /* Desktop Layout - Keep existing */
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-1 flex-wrap items-center gap-3">
+              <div className="relative min-w-[220px] flex-1 overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/70">
+                <input
+                  ref={searchRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Search task, assignee..."
+                  className="w-full bg-transparent px-10 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none"
+                />
+                <svg
+                  className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <line x1="20" y1="20" x2="16.65" y2="16.65" />
+                </svg>
+              </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
@@ -277,10 +607,10 @@ const TasksToolbar = ({
               {statusOpen && (
                 <>
                   <div
-                    className="fixed inset-0 z-20"
+                    className="fixed inset-0 z-30"
                     onClick={() => setStatusOpen(false)}
                   />
-                  <div className="absolute left-0 top-full z-30 mt-2 w-64 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-3 shadow-2xl shadow-cyan-900/40 backdrop-blur">
+                  <div className="absolute left-0 top-full z-40 mt-2 w-64 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-3 shadow-2xl shadow-cyan-900/40 backdrop-blur">
                     <p className="mb-2 px-1 text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-500">
                       Filter by status
                     </p>
@@ -320,10 +650,10 @@ const TasksToolbar = ({
               {assigneeOpen && (
                 <>
                   <div
-                    className="fixed inset-0 z-20"
+                    className="fixed inset-0 z-30"
                     onClick={() => setAssigneeOpen(false)}
                   />
-                  <div className="absolute left-0 top-full z-30 mt-2 w-72 max-h-72 overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-3 shadow-2xl shadow-cyan-900/40 backdrop-blur">
+                  <div className="absolute left-0 top-full z-40 mt-2 w-72 max-h-72 overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-3 shadow-2xl shadow-cyan-900/40 backdrop-blur">
                     <p className="mb-2 px-1 text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-500">
                       Filter by assignee
                     </p>
@@ -363,10 +693,10 @@ const TasksToolbar = ({
               {flagOpen && (
                 <>
                   <div
-                    className="fixed inset-0 z-20"
+                    className="fixed inset-0 z-30"
                     onClick={() => setFlagOpen(false)}
                   />
-                  <div className="absolute left-0 top-full z-30 mt-2 w-64 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-3 shadow-2xl shadow-cyan-900/40 backdrop-blur">
+                  <div className="absolute left-0 top-full z-40 mt-2 w-64 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-3 shadow-2xl shadow-cyan-900/40 backdrop-blur">
                     <p className="mb-2 px-1 text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-500">
                       Filter by flag
                     </p>
@@ -460,6 +790,22 @@ const TasksToolbar = ({
                 </span>
               </div>
             </div>
+
+            {/* Overdue Filter Button - Desktop */}
+            <button
+              type="button"
+              onClick={toggleOverdueFilter}
+              className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-red-400 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-slate-900 ${
+                showOverdueOnly
+                  ? 'border-red-500/60 dark:border-red-500/60 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-200'
+                  : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800/80'
+              }`}
+            >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
+              Overdue
+            </button>
           </div>
         </div>
 
@@ -523,6 +869,7 @@ const TasksToolbar = ({
               setStatusOpen(false);
               setAssigneeOpen(false);
               setFlagOpen(false);
+              setFiltersOpen(false);
             }}
             className="inline-flex items-center gap-2 rounded-full border border-cyan-500/40 dark:border-cyan-500/40 bg-cyan-50 dark:bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-700 dark:text-cyan-200 transition hover:border-cyan-400 dark:hover:border-cyan-400 hover:bg-cyan-100 dark:hover:bg-cyan-500/20 focus:outline-none focus:ring-2 focus:ring-cyan-400"
           >
@@ -530,6 +877,8 @@ const TasksToolbar = ({
           </button>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 };

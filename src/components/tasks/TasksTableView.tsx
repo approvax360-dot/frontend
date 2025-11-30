@@ -50,6 +50,7 @@ const STATUS_LABELS: Record<string, string> = {
   in_progress: 'In Progress',
   pending_approval: 'Pending Approval',
   completed: 'Completed',
+  overdue: 'Overdue',
   rejected: 'Rejected',
 };
 
@@ -58,6 +59,7 @@ const STATUS_BADGE_CLASSES: Record<string, string> = {
   in_progress: 'bg-amber-300 text-slate-900',
   pending_approval: 'bg-violet-300 text-slate-900',
   completed: 'bg-emerald-300 text-emerald-900',
+  overdue: 'bg-red-500 text-white',
   rejected: 'bg-rose-400 text-white',
 };
 
@@ -264,27 +266,40 @@ type StatusCellProps = {
   onChange: (value: string) => void;
 };
 
-const StatusCell = ({ task, canEdit, busy, justSaved, onChange }: StatusCellProps) => (
-  <div className="flex items-center gap-2">
-    <select
-      value={task.status}
-      onChange={(event) => onChange(event.target.value)}
-      disabled={!canEdit || busy}
-      className={cn(
-        'rounded-lg border border-transparent bg-white dark:bg-slate-800/60 px-3 py-1.5 text-sm font-medium text-slate-900 dark:text-slate-100 transition focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
-        (!canEdit || busy) && 'cursor-not-allowed opacity-60'
+const StatusCell = ({ task, canEdit, busy, justSaved, onChange }: StatusCellProps) => {
+  // Check if task is overdue by due date OR has overdue status
+  const overdue = task.status === 'overdue' || isTaskOverdue(task);
+  const displayStatus = task.status === 'overdue' ? 'overdue' : (overdue ? 'overdue' : task.status);
+  
+  return (
+    <div className="flex items-center gap-2">
+      <select
+        value={task.status}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={!canEdit || busy}
+        className={cn(
+          'rounded-lg border border-transparent bg-white dark:bg-slate-800/60 px-3 py-1.5 text-sm font-medium text-slate-900 dark:text-slate-100 transition focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
+          (!canEdit || busy) && 'cursor-not-allowed opacity-60'
+        )}
+      >
+        {Object.entries(STATUS_LABELS)
+          .filter(([value]) => value !== 'overdue') // Exclude overdue from selectable options
+          .map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+      </select>
+      {overdue && (
+        <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-semibold', STATUS_BADGE_CLASSES.overdue)}>
+          {STATUS_LABELS.overdue}
+        </span>
       )}
-    >
-      {Object.entries(STATUS_LABELS).map(([value, label]) => (
-        <option key={value} value={value}>
-          {label}
-        </option>
-      ))}
-    </select>
-    {busy && <SpinnerMini />}
-    {!busy && justSaved && <CheckMini />}
-  </div>
-);
+      {busy && <SpinnerMini />}
+      {!busy && justSaved && <CheckMini />}
+    </div>
+  );
+};
 
 type AssigneeCellProps = {
   task: TaskRow;
@@ -366,6 +381,21 @@ type DueDateCellProps = {
   onChange: (value: string | null) => void;
 };
 
+// Helper function to check if task is overdue
+// Checks both: 1) if task has overdue status, 2) if due date has passed
+const isTaskOverdue = (task: TaskRow): boolean => {
+  // If task already has overdue status, it's overdue
+  if (task.status === 'overdue') return true;
+  
+  // Otherwise check if due date has passed (and task is not completed)
+  if (!task.dueDate || task.status === 'completed') return false;
+  const dueDate = new Date(task.dueDate);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  dueDate.setHours(0, 0, 0, 0);
+  return dueDate < today;
+};
+
 const DueDateCell = ({ task, canEdit, busy, justSaved, onChange }: DueDateCellProps) => {
   const dateValue = task.dueDate ? (() => {
     try {
@@ -375,6 +405,9 @@ const DueDateCell = ({ task, canEdit, busy, justSaved, onChange }: DueDateCellPr
       return null;
     }
   })() : null;
+  
+  const overdue = isTaskOverdue(task);
+  
   return (
     <div className="flex items-center gap-2">
       <div className={cn('flex-1', (!canEdit || busy) && 'pointer-events-none opacity-60')}>
@@ -398,6 +431,11 @@ const DueDateCell = ({ task, canEdit, busy, justSaved, onChange }: DueDateCellPr
           excludeHolidays={true}
         />
       </div>
+      {overdue && (
+        <span className="inline-flex items-center rounded-full bg-red-100 dark:bg-red-900/30 px-2 py-0.5 text-xs font-semibold text-red-700 dark:text-red-300">
+          Overdue
+        </span>
+      )}
       {busy && <SpinnerMini />}
       {!busy && justSaved && <CheckMini />}
     </div>
@@ -624,6 +662,7 @@ const TasksTableView = () => {
       startDateTo,
       dueDateFrom,
       dueDateTo,
+      showOverdueOnly,
     } = filterStore;
 
     return tasks.filter((task) => {
@@ -635,8 +674,28 @@ const TasksTableView = () => {
           task.assignee?.name.toLowerCase().includes(q);
         if (!matches) return false;
       }
-      if (selectedStatuses.length > 0 && !selectedStatuses.includes(task.status)) {
-        return false;
+      if (selectedStatuses.length > 0) {
+        // Handle "overdue" as both a real status and computed status
+        const hasOverdueFilter = selectedStatuses.includes('overdue');
+        const hasOtherStatusFilters = selectedStatuses.some(s => s !== 'overdue');
+        
+        if (hasOverdueFilter && hasOtherStatusFilters) {
+          // If both overdue and other statuses are selected, task must match either
+          const isOverdue = isTaskOverdue(task);
+          const matchesOtherStatus = selectedStatuses.some(s => s !== 'overdue' && task.status === s);
+          if (!isOverdue && !matchesOtherStatus) return false;
+        } else if (hasOverdueFilter && !hasOtherStatusFilters) {
+          // Only overdue filter is selected - check both status='overdue' and computed overdue
+          if (!isTaskOverdue(task)) return false;
+        } else if (hasOtherStatusFilters && !hasOverdueFilter) {
+          // Only other status filters (no overdue) - check if task status matches
+          // Note: tasks with status='overdue' should also be included if overdue filter is not selected
+          if (task.status === 'overdue') {
+            // If task has overdue status but overdue filter is not selected, exclude it
+            return false;
+          }
+          if (!selectedStatuses.includes(task.status)) return false;
+        }
       }
       if (selectedAssignees.length > 0) {
         const assigneeId = task.assignee?.id;
@@ -663,6 +722,12 @@ const TasksTableView = () => {
       if (startDateTo && task.startDate && task.startDate > startDateTo) return false;
       if (dueDateFrom && task.dueDate && task.dueDate < dueDateFrom) return false;
       if (dueDateTo && task.dueDate && task.dueDate > dueDateTo) return false;
+      
+      // Overdue filter
+      if (showOverdueOnly && !isTaskOverdue(task)) {
+        return false;
+      }
+      
       return true;
     });
   }, [tasks, filterStore]);
