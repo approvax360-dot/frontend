@@ -38,7 +38,6 @@ const AgendaItemsTable = ({
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [newItem, setNewItem] = useState<Partial<AgendaItem>>({
     category: 'discussion',
-    actionRequired: false,
     autoCreateTask: true,
     followUpRequired: false,
   });
@@ -131,9 +130,6 @@ const AgendaItemsTable = ({
                 Category
               </th>
               <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Action Item
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                 Assignee
               </th>
               <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
@@ -164,6 +160,8 @@ const AgendaItemsTable = ({
                 </td>
                 <td className="px-4 py-3">
                   <input
+                    id={`agenda-title-${index}`}
+                    name={`agenda-title-${index}`}
                     type="text"
                     value={item.title}
                     onChange={(e) => updateItem(index, 'title', e.target.value)}
@@ -173,6 +171,8 @@ const AgendaItemsTable = ({
                 </td>
                 <td className="px-4 py-3">
                   <select
+                    id={`agenda-category-${index}`}
+                    name={`agenda-category-${index}`}
                     value={item.category}
                     onChange={(e) =>
                       updateItem(index, 'category', e.target.value)
@@ -186,35 +186,9 @@ const AgendaItemsTable = ({
                   </select>
                 </td>
                 <td className="px-4 py-3">
-                  <div className="space-y-2">
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={item.actionRequired}
-                        onChange={(e) =>
-                          updateItem(index, 'actionRequired', e.target.checked)
-                        }
-                        className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-700"
-                      />
-                      <span className="text-xs text-slate-600 dark:text-slate-400">
-                        Required
-                      </span>
-                    </label>
-                    {item.actionRequired && (
-                      <textarea
-                        value={item.description || ''}
-                        onChange={(e) =>
-                          updateItem(index, 'description', e.target.value)
-                        }
-                        rows={2}
-                        className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
-                        placeholder="Action description"
-                      />
-                    )}
-                  </div>
-                </td>
-                <td className="px-4 py-3">
                   <select
+                    id={`agenda-assignee-${index}`}
+                    name={`agenda-assignee-${index}`}
                     value={item.assignedToId || ''}
                     onChange={(e) =>
                       updateItem(
@@ -235,6 +209,8 @@ const AgendaItemsTable = ({
                 </td>
                 <td className="px-4 py-3">
                   <select
+                    id={`agenda-decision-maker-${index}`}
+                    name={`agenda-decision-maker-${index}`}
                     value={item.decisionMakerId || ''}
                     onChange={(e) =>
                       updateItem(
@@ -274,6 +250,8 @@ const AgendaItemsTable = ({
                 </td>
                 <td className="px-4 py-3">
                   <select
+                    id={`agenda-priority-${index}`}
+                    name={`agenda-priority-${index}`}
                     value={item.priority || ''}
                     onChange={(e) =>
                       updateItem(index, 'priority', e.target.value || undefined)
@@ -288,15 +266,20 @@ const AgendaItemsTable = ({
                   </select>
                 </td>
                 <td className="px-4 py-3">
-                  <input
-                    type="checkbox"
-                    checked={item.autoCreateTask}
-                    onChange={(e) =>
-                      updateItem(index, 'autoCreateTask', e.target.checked)
-                    }
-                    disabled={!item.actionRequired}
-                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-700"
-                  />
+                  <label htmlFor={`auto-task-${index}`} className="flex items-center gap-2">
+                    <input
+                      id={`auto-task-${index}`}
+                      type="checkbox"
+                      checked={item.autoCreateTask}
+                      onChange={(e) =>
+                        updateItem(index, 'autoCreateTask', e.target.checked)
+                      }
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-700"
+                    />
+                    <span className="text-xs text-slate-600 dark:text-slate-400">
+                      Auto Task
+                    </span>
+                  </label>
                 </td>
                 <td className="px-4 py-3">
                   <button
@@ -334,6 +317,8 @@ const AgendaItemsTable = ({
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           <div className="md:col-span-2">
             <input
+              id="new-agenda-title"
+              name="new-agenda-title"
               type="text"
               value={newItem.title || ''}
               onChange={(e) =>
@@ -345,6 +330,8 @@ const AgendaItemsTable = ({
           </div>
           <div>
             <select
+              id="new-agenda-category"
+              name="new-agenda-category"
               value={newItem.category || 'discussion'}
               onChange={(e) =>
                 setNewItem({ ...newItem, category: e.target.value as any })
@@ -359,6 +346,8 @@ const AgendaItemsTable = ({
           </div>
           <div className="md:col-span-2 lg:col-span-3">
             <textarea
+              id="new-agenda-description"
+              name="new-agenda-description"
               value={newItem.description || ''}
               onChange={(e) =>
                 setNewItem({ ...newItem, description: e.target.value })
@@ -368,25 +357,10 @@ const AgendaItemsTable = ({
               className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
-          <div className="flex items-center gap-2">
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={newItem.actionRequired || false}
-                onChange={(e) =>
-                  setNewItem({ ...newItem, actionRequired: e.target.checked })
-                }
-                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-700"
-              />
-              <span className="text-sm text-slate-700 dark:text-slate-300">
-                Action Required
-              </span>
-            </label>
-          </div>
-          {newItem.actionRequired && (
-            <>
-              <div>
+          <div>
                 <select
+                  id="new-agenda-assignee"
+                  name="new-agenda-assignee"
                   value={newItem.assignedToId || ''}
                   onChange={(e) =>
                     setNewItem({
@@ -406,6 +380,8 @@ const AgendaItemsTable = ({
               </div>
               <div>
                 <select
+                  id="new-agenda-decision-maker"
+                  name="new-agenda-decision-maker"
                   value={newItem.decisionMakerId || ''}
                   onChange={(e) =>
                     setNewItem({
@@ -443,6 +419,8 @@ const AgendaItemsTable = ({
               </div>
               <div>
                 <select
+                  id="new-agenda-priority"
+                  name="new-agenda-priority"
                   value={newItem.priority || ''}
                   onChange={(e) =>
                     setNewItem({
@@ -460,8 +438,9 @@ const AgendaItemsTable = ({
                 </select>
               </div>
               <div className="flex items-center gap-2">
-                <label className="flex items-center gap-2">
+                <label htmlFor="auto-create-task-new" className="flex items-center gap-2">
                   <input
+                    id="auto-create-task-new"
                     type="checkbox"
                     checked={newItem.autoCreateTask !== false}
                     onChange={(e) =>
@@ -474,8 +453,6 @@ const AgendaItemsTable = ({
                   </span>
                 </label>
               </div>
-            </>
-          )}
         </div>
         <button
           type="button"

@@ -91,7 +91,7 @@ const SectionCard = ({
   <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
     <header className="flex items-center justify-between border-b border-slate-100 px-3 py-2 sm:px-6 sm:py-4 dark:border-slate-700">
       <div className="flex-1 min-w-0">
-        <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100 sm:truncate break-words">{title}</h2>
+        <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100 break-words">{title}</h2>
         {subtitle && (
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>
         )}
@@ -274,6 +274,7 @@ const TaskDetailNew = () => {
   const [commentBusy, setCommentBusy] = useState(false);
   const [showForward, setShowForward] = useState(false);
   const [forwardUserId, setForwardUserId] = useState('');
+  const [forwardInstruction, setForwardInstruction] = useState('');
   const [forwardBusy, setForwardBusy] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
@@ -281,6 +282,27 @@ const TaskDetailNew = () => {
   const [approveBusy, setApproveBusy] = useState(false);
   const [rejectBusy, setRejectBusy] = useState(false);
   const [showRejectionModal, setShowRejectionModal] = useState(false);
+  const [rejectionType, setRejectionType] = useState<'reject' | 'suggest_changes'>('reject');
+
+  const handleSuggestChanges = async (reason: string = '') => {
+    if (!id || rejectBusy) return;
+    
+    setRejectBusy(true);
+    try {
+      const response = await api.post(`/tasks/${id}/reject`, { 
+        reason: reason || undefined,
+        rejectionType: 'suggest_changes'
+      });
+      await Promise.all([fetchTask(), fetchTimeline(), fetchApprovers(), fetchApprovalBucket()]);
+      setShowRejectionModal(false);
+    } catch (error: any) {
+      const errorMsg = error.response?.data?.error || 'Failed to suggest changes';
+      alert(errorMsg);
+      console.error('Suggest changes error:', error);
+    } finally {
+      setRejectBusy(false);
+    }
+  };
   const [approvalBucketTaskIds, setApprovalBucketTaskIds] = useState<Set<string>>(new Set());
 
   const isMobile = useMemo(() => {
@@ -309,8 +331,18 @@ const TaskDetailNew = () => {
 
   const fetchTimeline = async () => {
     if (!id) return;
-    const response = await api.get(`/tasks/${id}/timeline`);
-    setTimeline(response.data);
+    try {
+      const response = await api.get(`/tasks/${id}/timeline`);
+      setTimeline(response.data);
+    } catch (error: any) {
+      console.error('Failed to fetch timeline:', error);
+      // Set empty timeline instead of crashing
+      setTimeline([]);
+      // Only log non-404 errors (404 might mean route doesn't exist yet)
+      if (error.response?.status !== 404) {
+        console.warn('Timeline fetch failed:', error.response?.data?.error || error.message);
+      }
+    }
   };
 
   const fetchApprovers = async () => {
@@ -449,7 +481,8 @@ const TaskDetailNew = () => {
       setCommentBusy(true);
       await api.post(`/tasks/${id}/comments`, { content });
       setComment('');
-      await fetchTimeline();
+      // Refresh both timeline AND task (task contains comments for display)
+      await Promise.all([fetchTask(), fetchTimeline()]);
     } catch (error) {
       alert('Failed to add comment');
     } finally {
@@ -464,9 +497,13 @@ const TaskDetailNew = () => {
     }
     try {
       setForwardBusy(true);
-      await api.post(`/tasks/${id}/forward`, { toUserId: forwardUserId });
+      await api.post(`/tasks/${id}/forward`, { 
+        toUserId: forwardUserId,
+        instruction: forwardInstruction.trim() || undefined // Send instruction if provided
+      });
       setShowForward(false);
       setForwardUserId('');
+      setForwardInstruction(''); // Reset instruction
       await Promise.all([fetchTask(), fetchTimeline()]);
     } catch (error: any) {
       alert(error.response?.data?.error || 'Failed to forward task');
@@ -559,7 +596,10 @@ const TaskDetailNew = () => {
     
     setRejectBusy(true);
     try {
-      const response = await api.post(`/tasks/${id}/reject`, { reason: reason || undefined });
+      const response = await api.post(`/tasks/${id}/reject`, { 
+        reason: reason || undefined,
+        rejectionType: 'reject'
+      });
       await Promise.all([fetchTask(), fetchTimeline(), fetchApprovers(), fetchApprovalBucket()]);
       setShowRejectionModal(false); // Close modal on success
       if (response.data?.message) {
@@ -645,7 +685,7 @@ const TaskDetailNew = () => {
                 </>
               )}
               <span className="text-slate-400 dark:text-slate-500">/</span>
-              <span className="text-lg text-slate-900 dark:text-slate-100 font-semibold truncate" title={task?.title}>
+              <span className="text-lg text-slate-900 dark:text-slate-100 font-semibold break-words" title={task?.title}>
                 {task?.title || 'Loading...'}
               </span>
             </nav>
@@ -941,7 +981,10 @@ const TaskDetailNew = () => {
                 <section>
                   <CommentsPanel
                     taskId={task.id}
-                    comments={(timeline.filter(t => t.type === 'comment') as any) || []}
+                    comments={(timeline.filter(t => t.type === 'comment').map((c: any) => ({
+                      ...c,
+                      createdAt: c.timestamp || c.createdAt, // Map timestamp to createdAt for CommentsPanel
+                    })) as any) || []}
                     commentValue={comment}
                     onChangeComment={setComment}
                     onSubmit={handleAddComment}
@@ -957,7 +1000,14 @@ const TaskDetailNew = () => {
                     approvalType={task.approvalType || '360'}
                     taskId={task.id}
                     onApprove={handleApprove}
-                    onReject={() => setShowRejectionModal(true)}
+                    onReject={() => {
+                      setRejectionType('reject');
+                      setShowRejectionModal(true);
+                    }}
+                    onSuggestChanges={() => {
+                      setRejectionType('suggest_changes');
+                      setShowRejectionModal(true);
+                    }}
                     canApprove={canApprove}
                     isPending={isPendingApproval}
                   />
@@ -991,6 +1041,24 @@ const TaskDetailNew = () => {
                 placeholder="Select teammate…"
                 className="w-full"
               />
+              
+              {/* Add instruction field */}
+              <div className="mt-4">
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  Instructions <span className="text-slate-500 dark:text-slate-400">(optional)</span>
+                </label>
+                <textarea
+                  value={forwardInstruction}
+                  onChange={(e) => setForwardInstruction(e.target.value)}
+                  placeholder="Add instructions or notes for the recipient..."
+                  rows={4}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-colors resize-none"
+                  disabled={forwardBusy}
+                />
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {forwardInstruction.length} characters
+                </p>
+              </div>
             </div>
             <div className="mt-6 flex justify-end gap-3">
               <button
@@ -998,6 +1066,7 @@ const TaskDetailNew = () => {
                 onClick={() => {
                   setShowForward(false);
                   setForwardUserId('');
+                  setForwardInstruction(''); // Reset instruction
                 }}
                 className="rounded-md border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-50 dark:hover:bg-slate-700"
               >
@@ -1019,11 +1088,20 @@ const TaskDetailNew = () => {
       {/* Rejection Modal */}
       <RejectionModal
         isOpen={showRejectionModal}
-        onClose={() => setShowRejectionModal(false)}
-        onConfirm={handleReject}
+        onClose={() => {
+          setShowRejectionModal(false);
+          setRejectionType('reject');
+        }}
+        onConfirm={(reason) => {
+          if (rejectionType === 'suggest_changes') {
+            handleSuggestChanges(reason);
+          } else {
+            handleReject(reason);
+          }
+        }}
         isLoading={rejectBusy}
-        title="Reject Task"
-        placeholder="Please provide a reason for rejection (optional)..."
+        title={rejectionType === 'suggest_changes' ? 'Suggest Changes' : 'Reject Task'}
+        placeholder={rejectionType === 'suggest_changes' ? 'Please provide suggestions for changes (optional)...' : 'Please provide a reason for rejection (optional)...'}
       />
     </div>
   );

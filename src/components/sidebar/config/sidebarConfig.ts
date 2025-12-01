@@ -19,6 +19,16 @@ export interface Module {
 export const sidebarConfig = {
   modules: [
     {
+      id: 'personal',
+      name: 'Personal Planner',
+      icon: '📌',
+      defaultPath: '/my-tasks',
+      defaultExpanded: false,
+      items: [
+        { name: 'Personal Planner', path: '/my-tasks', icon: '📌' },
+      ],
+    },
+    {
       id: 'tasks',
       name: 'Tasks',
       icon: '📋',
@@ -26,10 +36,9 @@ export const sidebarConfig = {
       defaultExpanded: true,
       items: [
         { name: 'All Tasks', path: '/workspace', icon: '📋' },
-        { name: 'My Tasks', path: '/my-tasks', icon: '📌' },
-        { name: 'Approval Bucket', path: '/approval-bucket', icon: '✓', badge: 'pending' },
-        { name: 'Resubmission', path: '/resubmission', icon: '🔄' },
-        { name: 'Waiting On', path: '/waiting-on', icon: '⏳' },
+        { name: 'Approval Bucket', path: '/approval-bucket', icon: '✓', badge: 'approvalBucket' },
+        { name: 'Resubmission', path: '/resubmission', icon: '🔄', badge: 'resubmission' },
+        { name: 'Waiting On', path: '/waiting-on', icon: '⏳', badge: 'waitingOn' },
       ],
     },
     {
@@ -41,7 +50,6 @@ export const sidebarConfig = {
       items: [
         { name: 'All Documents', path: '/documents' },
         { name: 'Drafts', path: '/documents?status=draft' },
-        { name: 'Templates', path: '/documents/templates' },
       ],
     },
     {

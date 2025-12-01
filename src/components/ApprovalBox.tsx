@@ -20,6 +20,7 @@ interface ApprovalBoxProps {
   taskId?: string;
   onApprove?: () => void;
   onReject?: () => void;
+  onSuggestChanges?: () => void;
   canApprove?: boolean;
   isPending?: boolean;
 }
@@ -30,6 +31,7 @@ export default function ApprovalBox({
   taskId,
   onApprove,
   onReject,
+  onSuggestChanges,
   canApprove = false,
   isPending = false,
 }: ApprovalBoxProps) {
@@ -147,10 +149,16 @@ export default function ApprovalBox({
               Approve
             </button>
             <button
-              onClick={onReject}
+              onClick={onSuggestChanges}
               className="flex-1 rounded-lg border border-blue-300 bg-white px-4 py-2 text-sm font-semibold text-blue-600 transition hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:border-blue-700 dark:bg-slate-800 dark:text-blue-400 dark:hover:bg-blue-900/20"
             >
               Suggest Changes
+            </button>
+            <button
+              onClick={onReject}
+              className="flex-1 rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 dark:border-red-700 dark:bg-slate-800 dark:text-red-400 dark:hover:bg-red-900/20"
+            >
+              Reject
             </button>
           </div>
         )}

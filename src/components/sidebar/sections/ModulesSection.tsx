@@ -4,6 +4,7 @@ import { useProjectStore } from '../../../stores/projectStore';
 import { useAuth } from '../../../contexts/AuthContext';
 import { getModulesForUser, getModuleItemsForUser, type Module } from '../config/sidebarConfig';
 import CollapsibleSection from '../components/CollapsibleSection';
+import { useBadgeCounts } from '../../../hooks/useBadgeCounts';
 
 const ModulesSection = () => {
   const navigate = useNavigate();
@@ -11,6 +12,7 @@ const ModulesSection = () => {
   const { user } = useAuth();
   const { expandedSections, toggleSection } = useSidebarStore();
   const { selectProject } = useProjectStore();
+  const { counts } = useBadgeCounts();
   
   const modules = getModulesForUser(user?.role);
 
@@ -24,10 +26,18 @@ const ModulesSection = () => {
 
   const getBadgeCount = (badge: string | number | undefined): number | undefined => {
     if (typeof badge === 'number') return badge;
-    if (badge === 'pending') {
-      // TODO: Fetch actual pending count from API
-      // For now, return undefined (no badge)
-      return undefined;
+    if (typeof badge === 'string') {
+      // Map badge keys to counts
+      switch (badge) {
+        case 'approvalBucket':
+          return counts.approvalBucket > 0 ? counts.approvalBucket : undefined;
+        case 'waitingOn':
+          return counts.waitingOn > 0 ? counts.waitingOn : undefined;
+        case 'resubmission':
+          return counts.resubmission > 0 ? counts.resubmission : undefined;
+        default:
+          return undefined;
+      }
     }
     return undefined;
   };

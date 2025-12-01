@@ -146,8 +146,17 @@ const DocumentDetailPage = () => {
     } catch (error: any) {
       console.error('Failed to fetch document:', error);
       console.error('Error response:', error.response?.data);
-      const errorMessage = error.response?.data?.details || error.response?.data?.error || 'Failed to load document';
-      showToast(errorMessage, 'error');
+      
+      // Handle 404 specifically
+      if (error.response?.status === 404) {
+        const errorMessage = error.response?.data?.error || 'Document not found';
+        showToast(errorMessage + '. It may have been deleted.', 'error');
+        // Redirect to documents list after a delay
+        setTimeout(() => navigate('/documents'), 2000);
+      } else {
+        const errorMessage = error.response?.data?.details || error.response?.data?.error || 'Failed to load document';
+        showToast(errorMessage, 'error');
+      }
     } finally {
       setIsLoading(false);
     }
