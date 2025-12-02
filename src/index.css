@@ -20,6 +20,30 @@ html {
   transition: background-color 0.3s ease, color 0.3s ease;
 }
 
+/* Hide horizontal scrollbar but keep functionality */
+.hide-horizontal-scrollbar {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE/Edge */
+}
+
+.hide-horizontal-scrollbar::-webkit-scrollbar:horizontal {
+  display: none; /* Chrome/Safari */
+  height: 0;
+}
+
+.hide-horizontal-scrollbar::-webkit-scrollbar {
+  width: 0;
+  height: 8px;
+}
+
+.hide-horizontal-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.hide-horizontal-scrollbar::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
 /* Notification Panel Animations */
 @keyframes fadeIn {
   from {

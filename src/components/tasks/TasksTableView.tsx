@@ -9,7 +9,7 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSnackbar } from 'notistack';
 import { useColumnStore } from '../../stores/columnStore';
@@ -17,12 +17,54 @@ import { useFilterStore } from '../../stores/filterStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useAuth } from '../../contexts/AuthContext';
 import TasksToolbar from './TasksToolbar';
+import StickyHorizontalScrollbar from './StickyHorizontalScrollbar';
 import api from '../../services/api';
 import type { TaskFlag } from '../../types/task';
 import ModernCalendar from '../shared/ModernCalendar';
 
 const cn = (...classes: Array<string | false | null | undefined>) =>
   classes.filter(Boolean).join(' ');
+
+// Helper function to generate page numbers with ellipsis
+const getPageNumbers = (currentPage: number, totalPages: number): (number | string)[] => {
+  const pages: (number | string)[] = [];
+  const maxVisible = 7; // Show max 7 page numbers
+  
+  if (totalPages <= maxVisible) {
+    // Show all pages if total is less than max
+    for (let i = 1; i <= totalPages; i++) {
+      pages.push(i);
+    }
+  } else {
+    // Always show first page
+    pages.push(1);
+    
+    if (currentPage <= 4) {
+      // Near the start: 1, 2, 3, 4, 5, ..., last
+      for (let i = 2; i <= 5; i++) {
+        pages.push(i);
+      }
+      pages.push('...');
+      pages.push(totalPages);
+    } else if (currentPage >= totalPages - 3) {
+      // Near the end: 1, ..., n-4, n-3, n-2, n-1, n
+      pages.push('...');
+      for (let i = totalPages - 4; i <= totalPages; i++) {
+        pages.push(i);
+      }
+    } else {
+      // In the middle: 1, ..., current-1, current, current+1, ..., last
+      pages.push('...');
+      for (let i = currentPage - 1; i <= currentPage + 1; i++) {
+        pages.push(i);
+      }
+      pages.push('...');
+      pages.push(totalPages);
+    }
+  }
+  
+  return pages;
+};
 
 type TaskRow = {
   id: string;
@@ -34,6 +76,8 @@ type TaskRow = {
   flag?: TaskFlag | null;
   startDate?: string | null;
   dueDate?: string | null;
+  recurrenceType?: string | null;
+  recurrenceRule?: string | null;
   updatedAt: string;
   canEdit?: boolean;
   assignee?: { id: string; name: string; email: string } | null;
@@ -226,9 +270,31 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave }: TitleCellProps) =
     setIsFocused(false);
   };
 
+  const isRecurring = task.recurrenceType && task.recurrenceType !== 'none';
+
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2">
+        {isRecurring && (
+          <span
+            className="inline-flex items-center justify-center rounded-full bg-cyan-100 dark:bg-cyan-900/30 p-1 flex-shrink-0"
+            title={`Recurring task (${task.recurrenceType})`}
+          >
+            <svg
+              className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+              />
+            </svg>
+          </span>
+        )}
         <input
           value={value}
           onChange={(event) => setValue(event.target.value)}
@@ -269,30 +335,31 @@ type StatusCellProps = {
 const StatusCell = ({ task, canEdit, busy, justSaved, onChange }: StatusCellProps) => {
   // Check if task is overdue by due date OR has overdue status
   const overdue = task.status === 'overdue' || isTaskOverdue(task);
-  const displayStatus = task.status === 'overdue' ? 'overdue' : (overdue ? 'overdue' : task.status);
+  const displayStatus = overdue ? 'overdue' : task.status;
   
   return (
     <div className="flex items-center gap-2">
-      <select
-        value={task.status}
-        onChange={(event) => onChange(event.target.value)}
-        disabled={!canEdit || busy}
-        className={cn(
-          'rounded-lg border border-transparent bg-white dark:bg-slate-800/60 px-3 py-1.5 text-sm font-medium text-slate-900 dark:text-slate-100 transition focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
-          (!canEdit || busy) && 'cursor-not-allowed opacity-60'
-        )}
-      >
-        {Object.entries(STATUS_LABELS)
-          .filter(([value]) => value !== 'overdue') // Exclude overdue from selectable options
-          .map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-      </select>
-      {overdue && (
-        <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-semibold', STATUS_BADGE_CLASSES.overdue)}>
-          {STATUS_LABELS.overdue}
+      {canEdit ? (
+        <select
+          value={task.status}
+          onChange={(event) => onChange(event.target.value)}
+          disabled={busy}
+          className={cn(
+            'rounded-lg border border-transparent bg-white dark:bg-slate-800/60 px-3 py-1.5 text-sm font-medium text-slate-900 dark:text-slate-100 transition focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
+            busy && 'cursor-not-allowed opacity-60'
+          )}
+        >
+          {Object.entries(STATUS_LABELS)
+            .filter(([value]) => value !== 'overdue') // Exclude overdue from selectable options
+            .map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+        </select>
+      ) : (
+        <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-semibold', STATUS_BADGE_CLASSES[displayStatus] || STATUS_BADGE_CLASSES.open)}>
+          {STATUS_LABELS[displayStatus] || displayStatus}
         </span>
       )}
       {busy && <SpinnerMini />}
@@ -498,10 +565,20 @@ const TasksTableView = () => {
   const COLUMN_RESIZE_SENSITIVITY = 2.5;
 
   const [tasks, setTasks] = useState<TaskRow[]>([]);
+  const [allTasks, setAllTasks] = useState<TaskRow[]>([]); // Accumulate all loaded tasks
   const [users, setUsers] = useState<UserOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [toolbarVisible, setToolbarVisible] = useState(true);
   const [savingMap, setSavingMap] = useState<Record<string, string | null>>({});
   const [lastSavedField, setLastSavedField] = useState<Record<string, string | null>>({});
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize] = useState(50); // Load 50 tasks at a time for better initial experience
+  const [totalTasks, setTotalTasks] = useState(0);
+  const [hasMore, setHasMore] = useState(true);
+  const totalPages = Math.ceil(totalTasks / pageSize);
+  const lastScrollY = useRef(0);
+  const loadedPagesRef = useRef<Set<number>>(new Set());
 
   const {
     columns: storedColumns,
@@ -512,73 +589,187 @@ const TasksTableView = () => {
   const filterStore = useFilterStore();
   const { selectedProjectId, selectedFolderId } = useProjectStore();
 
-  useEffect(() => {
-    const load = async () => {
-      try {
+  // Load tasks function - supports both initial load and infinite scroll
+  const loadTasks = useCallback(async (page: number, append: boolean = false) => {
+    try {
+      // Prevent loading the same page twice
+      if (append && loadedPagesRef.current.has(page)) {
+        console.warn(`[TasksTableView] Page ${page} already loaded, skipping`);
+        return;
+      }
+      
+      if (append) {
+        setLoadingMore(true);
+        loadedPagesRef.current.add(page);
+      } else {
         setLoading(true);
-        
-        // Build query params based on selected folder/project
-        const params: any = {};
-        if (selectedFolderId) {
-          params.folderId = selectedFolderId; // Folder implies project
-        } else if (selectedProjectId && selectedProjectId !== 'all') {
-          params.projectId = selectedProjectId;
+        setAllTasks([]); // Reset accumulated tasks on new filter
+        loadedPagesRef.current.clear();
+        loadedPagesRef.current.add(1);
+      }
+      
+      // Build query params based on selected folder/project and pagination
+      const params: any = {
+        page: page,
+        pageSize: pageSize,
+      };
+      if (selectedFolderId) {
+        params.folderId = selectedFolderId; // Folder implies project
+      } else if (selectedProjectId && selectedProjectId !== 'all') {
+        params.projectId = selectedProjectId;
+      }
+      
+      // Include status filter from filterStore (filter out 'overdue' as it's computed on frontend)
+      if (filterStore.selectedStatuses.length > 0) {
+        const statusFilter = filterStore.selectedStatuses.filter(s => s !== 'overdue');
+        if (statusFilter.length > 0) {
+          params.status = statusFilter;
+        }
+      }
+      
+      // Include assignee filter (backend accepts single assigneeId)
+      if (filterStore.selectedAssignees.length > 0) {
+        params.assigneeId = filterStore.selectedAssignees[0]; // Send first selected assignee
+      }
+      
+      const [tasksRes, usersRes] = await Promise.all([
+        api.get('/tasks', { params }),
+        api.get('/users')
+      ]);
+      
+      // Handle paginated response
+      const tasksData = tasksRes.data?.tasks || (Array.isArray(tasksRes.data) ? tasksRes.data : []);
+      const pagination = tasksRes.data?.pagination;
+      const usersData = Array.isArray(usersRes.data) ? usersRes.data : (usersRes.data?.users || usersRes.data || []);
+      
+      // Update pagination state
+      if (pagination && pagination.totalPages !== undefined) {
+        setTotalTasks(pagination.total);
+        const newHasMore = page < pagination.totalPages;
+        setHasMore(newHasMore);
+        // Always update currentPage to the requested page
+        setCurrentPage(page);
+        if (process.env.NODE_ENV === 'development') {
+          console.log(`[TasksTableView] Page ${page}/${pagination.totalPages}, hasMore: ${newHasMore}, total: ${pagination.total}, loaded: ${tasksData.length}`);
+        }
+      } else {
+        // If no pagination data, check if we got fewer tasks than pageSize (indicates last page)
+        const inferredHasMore = tasksData.length >= pageSize;
+        setHasMore(inferredHasMore);
+        // Always update currentPage to the requested page
+        setCurrentPage(page);
+        if (process.env.NODE_ENV === 'development') {
+          console.warn('[TasksTableView] No pagination data in response, inferred hasMore:', inferredHasMore, 'tasksData.length:', tasksData.length);
+        }
+      }
+      
+      // Only log count in development to avoid performance issues
+      if (process.env.NODE_ENV === 'development') {
+        console.log('[TasksTableView] Loaded tasks:', tasksData.length, 'tasks', append ? '(appended)' : '(initial)');
+      }
+      
+      const rows: TaskRow[] = tasksData.map((task: any) => {
+        // Transform flag object to flag name if it's an object
+        let flagValue: TaskFlag | null = null;
+        if (task.flag) {
+          if (typeof task.flag === 'object' && task.flag.name) {
+            // Map flag name to TaskFlag enum
+            const flagName = task.flag.name;
+            const flagKey = Object.keys(FLAG_LABELS).find(
+              (key) => FLAG_LABELS[key as TaskFlag].toLowerCase() === flagName.toLowerCase()
+            ) as TaskFlag | undefined;
+            flagValue = flagKey || (flagName as TaskFlag);
+          } else if (typeof task.flag === 'string') {
+            flagValue = task.flag as TaskFlag;
+          }
         }
         
-        const [tasksRes, usersRes] = await Promise.all([
-          api.get('/tasks', { params }),
-          api.get('/users')
-        ]);
-        
-        // Handle response - check if data is array or wrapped
-        const tasksData = Array.isArray(tasksRes.data) ? tasksRes.data : (tasksRes.data?.tasks || tasksRes.data || []);
-        const usersData = Array.isArray(usersRes.data) ? usersRes.data : (usersRes.data?.users || usersRes.data || []);
-        
-        console.log('[TasksTableView] Loaded tasks:', tasksData.length, 'tasks');
-        console.log('[TasksTableView] Tasks data:', tasksData);
-        
-        const rows: TaskRow[] = tasksData.map((task: any) => {
-          // Transform flag object to flag name if it's an object
-          let flagValue: TaskFlag | null = null;
-          if (task.flag) {
-            if (typeof task.flag === 'object' && task.flag.name) {
-              // Map flag name to TaskFlag enum
-              const flagName = task.flag.name;
-              const flagKey = Object.keys(FLAG_LABELS).find(
-                (key) => FLAG_LABELS[key as TaskFlag].toLowerCase() === flagName.toLowerCase()
-              ) as TaskFlag | undefined;
-              flagValue = flagKey || (flagName as TaskFlag);
-            } else if (typeof task.flag === 'string') {
-              flagValue = task.flag as TaskFlag;
-            }
-          }
-          
-          return {
+        return {
           ...task,
-            flag: flagValue,
+          flag: flagValue,
           canEdit:
             user?.role === 'admin' ||
             (task.assignee && task.assignee.id === user?.id),
-          };
+        };
+      });
+      
+      if (append) {
+        // Append new tasks to accumulated list, deduplicating by ID
+        setAllTasks(prev => {
+          const existingIds = new Set(prev.map(t => t.id));
+          const newTasks = rows.filter((task: TaskRow) => !existingIds.has(task.id));
+          return [...prev, ...newTasks];
         });
-        setTasks(rows);
-        setUsers(usersData);
-      } catch (error: any) {
-        console.error('Failed to load tasks/users', error);
-        console.error('Error details:', error.response?.data || error.message);
-        enqueueSnackbar(
-          error.response?.data?.error || 'Unable to load tasks. Please try again.', 
-          { variant: 'error' }
-        );
-        // Set empty arrays on error to prevent UI issues
+      } else {
+        // Replace on initial load or filter change
+        setAllTasks(rows);
+      }
+      
+      setUsers(usersData);
+    } catch (error: any) {
+      console.error('Failed to load tasks/users', error);
+      console.error('Error details:', error.response?.data || error.message);
+      enqueueSnackbar(
+        error.response?.data?.error || 'Unable to load tasks. Please try again.', 
+        { variant: 'error' }
+      );
+      // Set empty arrays on error to prevent UI issues
+      if (!append) {
         setTasks([]);
-        setUsers([]);
-      } finally {
-        setLoading(false);
+        setAllTasks([]);
+      }
+      setUsers([]);
+    } finally {
+      setLoading(false);
+      setLoadingMore(false);
+    }
+  }, [enqueueSnackbar, user?.id, selectedProjectId, selectedFolderId, pageSize, filterStore.selectedStatuses, filterStore.selectedAssignees]);
+
+  // Initial load and filter changes
+  useEffect(() => {
+    loadTasks(1, false);
+    // Reset when filters or project/folder selection changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProjectId, selectedFolderId, filterStore.selectedStatuses, filterStore.selectedAssignees]); // Reset on filter change
+
+  // Update tasks when allTasks changes
+  useEffect(() => {
+    setTasks(allTasks);
+    if (process.env.NODE_ENV === 'development') {
+      console.log('[TasksTableView] Tasks updated, count:', allTasks.length, 'hasMore:', hasMore);
+    }
+  }, [allTasks, hasMore]);
+
+  // Toolbar auto-hide/show on scroll
+  useEffect(() => {
+    const container = tableContainerRef.current;
+    if (!container) return;
+    
+    let ticking = false;
+    
+    const handleToolbarScroll = () => {
+      if (!ticking) {
+        window.requestAnimationFrame(() => {
+          const currentScrollY = container.scrollTop;
+          if (currentScrollY > lastScrollY.current && currentScrollY > 100) {
+            // Scrolling down - hide toolbar
+            setToolbarVisible(false);
+          } else if (currentScrollY < lastScrollY.current) {
+            // Scrolling up - show toolbar
+            setToolbarVisible(true);
+          }
+          lastScrollY.current = currentScrollY;
+          ticking = false;
+        });
+        ticking = true;
       }
     };
-    load();
-  }, [enqueueSnackbar, user, selectedProjectId, selectedFolderId]); // Refetch when selection changes
+    
+    container.addEventListener('scroll', handleToolbarScroll, { passive: true });
+    return () => container.removeEventListener('scroll', handleToolbarScroll);
+  }, []);
+
+  // Infinite scroll removed - using pagination UI only
 
   const visibleColumnOrder = useMemo(() => {
     return storedColumns
@@ -666,6 +857,11 @@ const TasksTableView = () => {
     } = filterStore;
 
     return tasks.filter((task) => {
+      // Hide completed tasks by default (unless explicitly selected in filter)
+      if (task.status === 'completed' && !selectedStatuses.includes('completed')) {
+        return false;
+      }
+      
       if (searchQuery) {
         const q = searchQuery.toLowerCase();
         const matches =
@@ -1220,7 +1416,11 @@ const TasksTableView = () => {
   if (isMobile) {
     return (
       <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
-        <TasksToolbar users={users} />
+        <div className={`transition-transform duration-300 ${
+          toolbarVisible ? 'translate-y-0' : '-translate-y-full'
+        }`}>
+          <TasksToolbar users={users} />
+        </div>
         <div className="flex-1 space-y-3 overflow-y-auto px-4 pb-6 pt-4">
           {filteredTasks.map((task) => (
             <div
@@ -1305,15 +1505,26 @@ const TasksTableView = () => {
 
   return (
     <div className="flex h-full flex-col bg-slate-50 dark:bg-gradient-to-br dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
-      <div className="sticky top-0 z-20 border-b border-slate-200 dark:border-cyan-500/20 bg-white/80 dark:bg-slate-950/80 backdrop-blur-xl">
-        <TasksToolbar users={users} />
+      <div className={`sticky top-0 z-20 border-b border-slate-200 dark:border-cyan-500/20 bg-white/80 dark:bg-slate-950/80 backdrop-blur-xl transition-transform duration-300 ${
+        toolbarVisible ? 'translate-y-0' : '-translate-y-full'
+      }`}>
+        <TasksToolbar 
+          users={users} 
+          visibleCount={filteredTasks.length}
+          totalCount={totalTasks}
+          loadedCount={tasks.length}
+          hasMore={hasMore}
+        />
       </div>
 
       <div className="flex-1 overflow-hidden bg-gradient-to-br from-slate-50 via-white to-slate-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
         <div
           ref={tableContainerRef}
-          className="h-full overflow-x-auto overflow-y-auto"
-          style={{ contain: 'paint' }}
+          className="h-full overflow-x-auto overflow-y-auto hide-horizontal-scrollbar"
+          style={{ 
+            contain: 'paint',
+            paddingBottom: totalTasks > 0 ? '50px' : '0'
+          }}
         >
           <div className="min-w-[1400px] rounded-3xl border border-slate-200 dark:border-cyan-500/20 bg-white dark:bg-slate-900/70 shadow-lg dark:shadow-[0_0_40px_rgba(8,145,178,0.35)] backdrop-blur-xl">
             <table className="w-full text-sm text-slate-900 dark:text-slate-200 border-collapse" style={{ tableLayout: 'auto' }}>
@@ -1477,11 +1688,162 @@ const TasksTableView = () => {
             </tbody>
           </table>
           </div>
-        </div>
-        <div className="mt-3 px-4 sm:px-6 text-sm text-slate-500 dark:text-slate-400">
-          Showing {filteredTasks.length} of {tasks.length} tasks
+          
+          {/* Loading more indicator */}
+          {loadingMore && (
+            <div className="flex justify-center items-center py-4 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+              <div className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+                <div className="h-4 w-4 border-2 border-cyan-600 border-t-transparent rounded-full animate-spin"></div>
+                <span>Loading more tasks...</span>
+              </div>
+            </div>
+          )}
+          
+          {/* End of list indicator */}
+          {!hasMore && tasks.length > 0 && (
+            <div className="flex justify-center items-center py-4 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+              <div className="text-sm text-slate-500 dark:text-slate-400">
+                Loaded all {tasks.length} of {totalTasks} tasks
+                {filteredTasks.length < tasks.length && (
+                  <span className="ml-2">
+                    ({filteredTasks.length} visible after filters)
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+          
+          {/* Progress indicator when more tasks available */}
+          {hasMore && tasks.length > 0 && (
+            <div className="flex justify-center items-center py-2 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                Loaded {tasks.length} of {totalTasks} tasks - scroll down to load more
+              </div>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Sticky Horizontal Scrollbar at bottom */}
+      <StickyHorizontalScrollbar containerRef={tableContainerRef} showPagination={totalTasks > 0} />
+      
+      {/* Sticky Pagination Controls at Bottom - Ultra Compact */}
+      {totalTasks > 0 && (
+        <div className="fixed bottom-0 left-0 right-0 lg:left-[256px] z-50 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-t border-slate-200 dark:border-slate-700 shadow-md">
+          <div className="flex flex-col sm:flex-row justify-between items-center gap-1.5 sm:gap-2 py-1.5 px-2 sm:px-3 max-w-full overflow-x-auto">
+            {/* Compact Page Info */}
+            <div className="text-[10px] sm:text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+              <span className="font-medium text-slate-900 dark:text-slate-100">
+                {((currentPage - 1) * pageSize) + 1}-{Math.min(currentPage * pageSize, totalTasks)}
+              </span>
+              <span className="mx-0.5">/</span>
+              <span className="font-medium text-slate-900 dark:text-slate-100">{totalTasks}</span>
+            </div>
+
+            {/* Ultra Compact Pagination Buttons */}
+            <div className="flex items-center gap-0.5">
+              {/* First Page Button */}
+              <button
+                onClick={() => {
+                  if (currentPage > 1 && !loading && !loadingMore) {
+                    loadTasks(1, false);
+                  }
+                }}
+                disabled={currentPage === 1 || loading || loadingMore}
+                className="p-1 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                title="First"
+              >
+                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
+                </svg>
+              </button>
+
+              {/* Previous Button */}
+              <button
+                onClick={() => {
+                  if (currentPage > 1 && !loading && !loadingMore) {
+                    loadTasks(currentPage - 1, false);
+                  }
+                }}
+                disabled={currentPage === 1 || loading || loadingMore}
+                className="p-1 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                title="Prev"
+              >
+                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                </svg>
+              </button>
+
+              {/* Compact Page Numbers */}
+              <div className="flex items-center gap-0.5">
+                {getPageNumbers(currentPage, totalPages).map((page, index) => {
+                  if (page === '...') {
+                    return (
+                      <span key={`ellipsis-${index}`} className="px-1 text-slate-500 dark:text-slate-400 text-[10px]">
+                        ...
+                      </span>
+                    );
+                  }
+                  
+                  const pageNum = page as number;
+                  const isActive = pageNum === currentPage;
+                  
+                  return (
+                    <button
+                      key={pageNum}
+                      onClick={() => {
+                        if (pageNum !== currentPage && !loading && !loadingMore) {
+                          loadTasks(pageNum, false);
+                        }
+                      }}
+                      disabled={loading || loadingMore}
+                      className={`min-w-[24px] h-6 px-1.5 text-[10px] sm:text-xs rounded border font-medium transition-colors ${
+                        isActive
+                          ? 'bg-cyan-600 text-white border-cyan-600 shadow-sm'
+                          : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed'
+                      }`}
+                    >
+                      {pageNum}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Next Button */}
+              <button
+                onClick={() => {
+                  if (currentPage < totalPages && !loading && !loadingMore) {
+                    loadTasks(currentPage + 1, false);
+                  }
+                }}
+                disabled={currentPage >= totalPages || loading || loadingMore}
+                className="p-1 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                title="Next"
+              >
+                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+
+              {/* Last Page Button */}
+              <button
+                onClick={() => {
+                  if (currentPage < totalPages && !loading && !loadingMore) {
+                    loadTasks(totalPages, false);
+                  }
+                }}
+                disabled={currentPage >= totalPages || loading || loadingMore}
+                className="p-1 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                title="Last"
+              >
+                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

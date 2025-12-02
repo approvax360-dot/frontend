@@ -14,6 +14,8 @@ interface Task {
   flag?: string;
   startDate?: string;
   dueDate?: string;
+  recurrenceType?: string | null;
+  recurrenceRule?: string | null;
   updatedAt: string;
   assignee?: {
     id: string;
@@ -46,7 +48,8 @@ const STATUS_STYLES: Record<string, string> = {
   open: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
   in_progress: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
   pending_approval: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400',
-          completed: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
+  completed: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
+  overdue: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
   rejected: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
 };
 
@@ -111,14 +114,36 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
 
   const renderCell = (columnKey: string) => {
     switch (columnKey) {
-      case 'title':
+      case 'title': {
+        const isRecurring = task.recurrenceType && task.recurrenceType !== 'none';
         return (
           <div className="flex items-center gap-2">
+            {isRecurring && (
+              <span
+                className="inline-flex items-center justify-center rounded-full bg-cyan-100 dark:bg-cyan-900/30 p-1 flex-shrink-0"
+                title={`Recurring task (${task.recurrenceType})`}
+              >
+                <svg
+                  className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                  />
+                </svg>
+              </span>
+            )}
             <span className="truncate font-medium text-slate-900 dark:text-slate-100">
               {task.title}
             </span>
           </div>
         );
+      }
 
       case 'status':
         const statusLabel = task.status === 'approved' ? 'completed' : task.status;

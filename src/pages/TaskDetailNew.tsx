@@ -125,6 +125,7 @@ const statusBadgeStyles: Record<string, string> = {
   in_progress: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300',
   pending_approval: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300',
   completed: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
+  overdue: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300',
   rejected: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300',
 };
 
@@ -386,6 +387,30 @@ const TaskDetailNew = () => {
   const isAdmin = user?.role === 'admin';
   const canEdit = isAdmin || isAssignee;
 
+  // Helper function to check if task is overdue
+  const isTaskOverdue = (task: Task | null): boolean => {
+    if (!task) return false;
+    if (task.status === 'overdue') return true;
+    if (!task.dueDate || task.status === 'completed') return false;
+    try {
+      const dueDate = new Date(task.dueDate);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      dueDate.setHours(0, 0, 0, 0);
+      return dueDate < today;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleForwardClick = () => {
+    if (isTaskOverdue(task)) {
+      alert('⚠️ Warning: This task is overdue. Overdue tasks cannot be forwarded. Please complete the task or update its status first.');
+      return;
+    }
+    setShowForward(true);
+  };
+
   const availableActions = () => {
     if (!task) return [];
     // Only assignee or admin can perform actions
@@ -495,6 +520,13 @@ const TaskDetailNew = () => {
       alert('Please select a user to forward to');
       return;
     }
+    
+    // Check if task is overdue before forwarding
+    if (isTaskOverdue(task)) {
+      alert('⚠️ Warning: This task is overdue. Overdue tasks cannot be forwarded. Please complete the task or update its status first.');
+      return;
+    }
+    
     try {
       setForwardBusy(true);
       await api.post(`/tasks/${id}/forward`, { 
@@ -879,7 +911,7 @@ const TaskDetailNew = () => {
             canApprove={canApprove}
             onApprove={handleApprove}
             onReject={() => setShowRejectionModal(true)}
-            onForward={() => setShowForward(true)}
+            onForward={handleForwardClick}
             onComplete={submitForApproval}
             onStart={() => updateStatus('in_progress')}
             onBackToOpen={() => updateStatus('open')}

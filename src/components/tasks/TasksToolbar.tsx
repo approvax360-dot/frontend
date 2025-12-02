@@ -12,6 +12,10 @@ interface TasksToolbarProps {
   onToggleMeMode?: () => void;
   onRefresh?: () => void;
   isLoading?: boolean;
+  visibleCount?: number;
+  totalCount?: number;
+  loadedCount?: number;
+  hasMore?: boolean;
 }
 
 const STATUS_META = {
@@ -99,7 +103,11 @@ const TasksToolbar = ({
   meMode,
   onToggleMeMode,
   onRefresh,
-  isLoading = false
+  isLoading = false,
+  visibleCount,
+  totalCount,
+  loadedCount,
+  hasMore,
 }: TasksToolbarProps) => {
   const {
     searchQuery,
