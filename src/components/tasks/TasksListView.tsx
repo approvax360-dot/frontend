@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from 'react-query';
 import { useColumnStore } from '../../stores/columnStore';
 import { useFilterStore } from '../../stores/filterStore';
 import { useProjectStore } from '../../stores/projectStore';
@@ -7,7 +8,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import TasksToolbar from './TasksToolbar';
 import TaskRow from './TaskRow';
 import StickyHorizontalScrollbar from './StickyHorizontalScrollbar';
-import api from '../../services/api';
+import { useTasksQuery, useUsersQuery } from '../../hooks/useTasksQuery';
 
 const cn = (...classes: Array<string | false | null | undefined>) =>
   classes.filter(Boolean).join(' ');
@@ -101,161 +102,77 @@ interface TasksListViewProps {
 }
 
 const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [allTasks, setAllTasks] = useState<Task[]>([]);
-  const [users, setUsers] = useState<User[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize] = useState(50); // Load 50 tasks at a time for better initial experience
-  const [totalTasks, setTotalTasks] = useState(0);
-  const [hasMore, setHasMore] = useState(true);
-  const totalPages = Math.ceil(totalTasks / pageSize);
   const [toolbarVisible, setToolbarVisible] = useState(true);
   const listContainerRef = useRef<HTMLDivElement>(null);
   const lastScrollY = useRef(0);
-  const loadedPagesRef = useRef<Set<number>>(new Set());
 
   const { columns } = useColumnStore();
   const filters = useFilterStore();
   const { selectedProjectId, selectedFolderId } = useProjectStore();
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [meMode, setMeMode] = useState(() => {
     const saved = localStorage.getItem('taskflow-me-mode');
     return saved === 'true';
   });
   const navigate = useNavigate();
 
-  // Fetch tasks and users - supports pagination
-  const fetchData = useCallback(async (page: number = 1, append: boolean = false) => {
-    try {
-      // Prevent loading the same page twice
-      if (append && loadedPagesRef.current.has(page)) {
-        console.warn(`Page ${page} already loaded, skipping`);
-        return;
-      }
-      
-      if (append) {
-        setLoadingMore(true);
-        loadedPagesRef.current.add(page);
-      } else {
-        setLoading(true);
-        setAllTasks([]); // Reset accumulated tasks on new filter
-        loadedPagesRef.current.clear();
-        loadedPagesRef.current.add(1);
-      }
-      
-      // Build query params based on selected folder/project and pagination
-      const params: any = {
-        page: page,
-        pageSize: pageSize,
-      };
-      if (selectedFolderId) {
-        params.folderId = selectedFolderId; // Folder implies project
-      } else if (selectedProjectId && selectedProjectId !== 'all') {
-        params.projectId = selectedProjectId;
-      }
-      
-      // Include status filter from filterStore (filter out 'overdue' as it's computed on frontend)
-      if (filters.selectedStatuses.length > 0) {
-        const statusFilter = filters.selectedStatuses.filter(s => s !== 'overdue');
-        if (statusFilter.length > 0) {
-          params.status = statusFilter;
-        }
-      }
-      
-      // Include assignee filter (backend accepts single assigneeId)
-      if (filters.selectedAssignees.length > 0) {
-        params.assigneeId = filters.selectedAssignees[0]; // Send first selected assignee
-      }
-      
-      const [tasksRes, usersRes] = await Promise.all([
-        api.get('/tasks', { params }),
-        api.get('/users'),
-      ]);
-      
-      // Handle paginated response
-      const tasksData = tasksRes.data?.tasks || (Array.isArray(tasksRes.data) ? tasksRes.data : []);
-      const pagination = tasksRes.data?.pagination;
-      const usersData = Array.isArray(usersRes.data) ? usersRes.data : (usersRes.data?.users || usersRes.data || []);
-      
-      // Update pagination state
-      if (pagination && pagination.totalPages !== undefined) {
-        setTotalTasks(pagination.total);
-        const newHasMore = page < pagination.totalPages;
-        setHasMore(newHasMore);
-        // Always update currentPage to the requested page
-        setCurrentPage(page);
-        if (process.env.NODE_ENV === 'development') {
-          console.log(`[TasksListView] Page ${page}/${pagination.totalPages}, hasMore: ${newHasMore}, total: ${pagination.total}, loaded: ${tasksData.length}`);
-        }
-      } else {
-        // If no pagination data, check if we got fewer tasks than pageSize (indicates last page)
-        const inferredHasMore = tasksData.length >= pageSize;
-        setHasMore(inferredHasMore);
-        // Always update currentPage to the requested page
-        setCurrentPage(page);
-        if (process.env.NODE_ENV === 'development') {
-          console.warn('[TasksListView] No pagination data in response, inferred hasMore:', inferredHasMore, 'tasksData.length:', tasksData.length);
-        }
-      }
-      
-      if (append) {
-        // Append new tasks to accumulated list, deduplicating by ID
-        setAllTasks(prev => {
-          const existingIds = new Set(prev.map(t => t.id));
-          const newTasks = tasksData.filter((task: Task) => !existingIds.has(task.id));
-          return [...prev, ...newTasks];
-        });
-      } else {
-        // Replace on initial load or filter change
-        setAllTasks(tasksData);
-      }
-      
-      setUsers(usersData);
-    } catch (error) {
-      console.error('Failed to fetch data:', error);
-      if (!append) {
-        setTasks([]);
-        setAllTasks([]);
-      }
-    } finally {
-      setLoading(false);
-      setLoadingMore(false);
+  // Build query parameters
+  const statusFilter = useMemo(() => {
+    return filters.selectedStatuses.filter(s => s !== 'overdue');
+  }, [filters.selectedStatuses]);
+
+  // Use React Query for tasks
+  const {
+    data: tasksData,
+    isLoading: loading,
+    isFetching: loadingMore,
+    error: tasksError,
+  } = useTasksQuery(
+    {
+      page: currentPage,
+      pageSize,
+      projectId: selectedProjectId && selectedProjectId !== 'all' ? selectedProjectId : null,
+      folderId: selectedFolderId || null,
+      status: statusFilter.length > 0 ? statusFilter : undefined,
+      assigneeId: filters.selectedAssignees.length > 0 ? filters.selectedAssignees[0] : null,
+    },
+    {
+      staleTime: 30 * 1000, // 30 seconds
+      cacheTime: 5 * 60 * 1000, // 5 minutes
     }
-  }, [selectedProjectId, selectedFolderId, pageSize, filters.selectedStatuses, filters.selectedAssignees]);
+  );
 
-  // Initial load and filter changes
+  // Use React Query for users (cached longer)
+  const {
+    data: users = [],
+    isLoading: usersLoading,
+  } = useUsersQuery({
+    staleTime: 5 * 60 * 1000, // 5 minutes
+    cacheTime: 10 * 60 * 1000, // 10 minutes
+  });
+
+  // Extract tasks and pagination from query result
+  const tasks = useMemo(() => tasksData?.tasks || [], [tasksData?.tasks]);
+  const pagination = tasksData?.pagination;
+  const totalTasks = pagination?.total || 0;
+  const totalPages = pagination?.totalPages || Math.ceil(totalTasks / pageSize);
+  const hasMore = currentPage < totalPages;
+
+  // Refetch when filters or project/folder selection changes
   useEffect(() => {
-    fetchData(1, false);
-    
-    // Refresh when window regains focus (user comes back from another tab/window)
-    const handleFocus = () => {
-      fetchData(1, false);
-    };
-    
-    // Refresh when page becomes visible (user switches back to tab)
-    const handleVisibilityChange = () => {
-      if (!document.hidden) {
-        fetchData(1, false);
-      }
-    };
+    // Reset to page 1 when filters change
+    setCurrentPage(1);
+    // React Query will automatically refetch when query key changes
+  }, [selectedProjectId, selectedFolderId, filters.selectedStatuses, filters.selectedAssignees]);
 
-    window.addEventListener('focus', handleFocus);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
-    return () => {
-      window.removeEventListener('focus', handleFocus);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-    // Reset when filters or project/folder selection changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedProjectId, selectedFolderId, filters.selectedStatuses, filters.selectedAssignees]); // Refetch when selection or filters change
-
-  // Update tasks when allTasks changes
-  useEffect(() => {
-    setTasks(allTasks);
-  }, [allTasks]);
+  // Manual refresh function (for refresh button)
+  const refreshTasks = useCallback(() => {
+    queryClient.invalidateQueries(['tasks']);
+    queryClient.invalidateQueries(['users']);
+  }, [queryClient]);
 
   // Infinite scroll removed - using pagination UI only
 
@@ -413,7 +330,8 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     return columns.filter((c) => c && c.visible !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
   }, [columns]);
 
-  if (loading) {
+  // Show loading state only on initial load (not when fetching more)
+  if (loading && !tasksData) {
     return (
       <div className="flex h-full items-center justify-center">
         <div className="text-center">
@@ -441,8 +359,8 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
           showColumnsButton={showColumnsButton}
           meMode={meMode}
           onToggleMeMode={toggleMeMode}
-          onRefresh={() => fetchData(1, false)}
-          isLoading={loading}
+          onRefresh={refreshTasks}
+          isLoading={loading || loadingMore}
           visibleCount={filteredTasks.length}
           totalCount={totalTasks}
           loadedCount={tasks.length}
@@ -641,7 +559,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
               <button
                 onClick={() => {
                   if (currentPage > 1 && !loading && !loadingMore) {
-                    fetchData(1, false);
+                    setCurrentPage(1);
                   }
                 }}
                 disabled={currentPage === 1 || loading || loadingMore}
@@ -657,7 +575,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
               <button
                 onClick={() => {
                   if (currentPage > 1 && !loading && !loadingMore) {
-                    fetchData(currentPage - 1, false);
+                    setCurrentPage(currentPage - 1);
                   }
                 }}
                 disabled={currentPage === 1 || loading || loadingMore}
@@ -688,7 +606,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
                       key={pageNum}
                       onClick={() => {
                         if (pageNum !== currentPage && !loading && !loadingMore) {
-                          fetchData(pageNum, false);
+                          setCurrentPage(pageNum);
                         }
                       }}
                       disabled={loading || loadingMore}
@@ -708,7 +626,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
               <button
                 onClick={() => {
                   if (currentPage < totalPages && !loading && !loadingMore) {
-                    fetchData(currentPage + 1, false);
+                    setCurrentPage(currentPage + 1);
                   }
                 }}
                 disabled={currentPage >= totalPages || loading || loadingMore}
@@ -724,7 +642,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
               <button
                 onClick={() => {
                   if (currentPage < totalPages && !loading && !loadingMore) {
-                    fetchData(totalPages, false);
+                    setCurrentPage(totalPages);
                   }
                 }}
                 disabled={currentPage >= totalPages || loading || loadingMore}

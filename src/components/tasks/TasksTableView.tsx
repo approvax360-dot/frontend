@@ -12,12 +12,14 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSnackbar } from 'notistack';
+import { useQueryClient } from 'react-query';
 import { useColumnStore } from '../../stores/columnStore';
 import { useFilterStore } from '../../stores/filterStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useAuth } from '../../contexts/AuthContext';
 import TasksToolbar from './TasksToolbar';
 import StickyHorizontalScrollbar from './StickyHorizontalScrollbar';
+import { useTasksQuery, useUsersQuery } from '../../hooks/useTasksQuery';
 import api from '../../services/api';
 import type { TaskFlag } from '../../types/task';
 import ModernCalendar from '../shared/ModernCalendar';
@@ -559,26 +561,18 @@ const TasksTableView = () => {
   const { enqueueSnackbar } = useSnackbar();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const isMobile = useIsMobile();
   
   // Column resize sensitivity multiplier (higher = more sensitive)
   const COLUMN_RESIZE_SENSITIVITY = 2.5;
 
-  const [tasks, setTasks] = useState<TaskRow[]>([]);
-  const [allTasks, setAllTasks] = useState<TaskRow[]>([]); // Accumulate all loaded tasks
-  const [users, setUsers] = useState<UserOption[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [toolbarVisible, setToolbarVisible] = useState(true);
   const [savingMap, setSavingMap] = useState<Record<string, string | null>>({});
   const [lastSavedField, setLastSavedField] = useState<Record<string, string | null>>({});
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize] = useState(50); // Load 50 tasks at a time for better initial experience
-  const [totalTasks, setTotalTasks] = useState(0);
-  const [hasMore, setHasMore] = useState(true);
-  const totalPages = Math.ceil(totalTasks / pageSize);
   const lastScrollY = useRef(0);
-  const loadedPagesRef = useRef<Set<number>>(new Set());
 
   const {
     columns: storedColumns,
@@ -589,156 +583,85 @@ const TasksTableView = () => {
   const filterStore = useFilterStore();
   const { selectedProjectId, selectedFolderId } = useProjectStore();
 
-  // Load tasks function - supports both initial load and infinite scroll
-  const loadTasks = useCallback(async (page: number, append: boolean = false) => {
-    try {
-      // Prevent loading the same page twice
-      if (append && loadedPagesRef.current.has(page)) {
-        console.warn(`[TasksTableView] Page ${page} already loaded, skipping`);
-        return;
+  // Build query parameters
+  const statusFilter = useMemo(() => {
+    return filterStore.selectedStatuses.filter(s => s !== 'overdue');
+  }, [filterStore.selectedStatuses]);
+
+  // Use React Query for tasks
+  const {
+    data: tasksData,
+    isLoading: loading,
+    isFetching: loadingMore,
+    error: tasksError,
+  } = useTasksQuery(
+    {
+      page: currentPage,
+      pageSize,
+      projectId: selectedProjectId && selectedProjectId !== 'all' ? selectedProjectId : null,
+      folderId: selectedFolderId || null,
+      status: statusFilter.length > 0 ? statusFilter : undefined,
+      assigneeId: filterStore.selectedAssignees.length > 0 ? filterStore.selectedAssignees[0] : null,
+    },
+    {
+      staleTime: 30 * 1000, // 30 seconds
+      cacheTime: 5 * 60 * 1000, // 5 minutes
+    }
+  );
+
+  // Use React Query for users (cached longer)
+  const {
+    data: usersData = [],
+    isLoading: usersLoading,
+  } = useUsersQuery({
+    staleTime: 5 * 60 * 1000, // 5 minutes
+    cacheTime: 10 * 60 * 1000, // 10 minutes
+  });
+
+  // Transform users to UserOption format
+  const users = useMemo(() => {
+    return usersData.map((u: any) => ({
+      id: u.id,
+      name: u.name || u.email || 'Unknown',
+      email: u.email || '',
+    }));
+  }, [usersData]);
+
+  // Extract tasks and pagination from query result
+  const rawTasks = useMemo(() => tasksData?.tasks || [], [tasksData?.tasks]);
+  const pagination = tasksData?.pagination;
+  const totalTasks = pagination?.total || 0;
+  const totalPages = pagination?.totalPages || Math.ceil(totalTasks / pageSize);
+  const hasMore = currentPage < totalPages;
+
+  // Transform tasks to TaskRow format
+  const tasks = useMemo(() => {
+    return rawTasks.map((task: any) => {
+      // Transform flag object to flag name if it's an object
+      let flagValue: TaskFlag | null = null;
+      if (task.flag) {
+        if (typeof task.flag === 'object' && task.flag.name) {
+          // Map flag name to TaskFlag enum
+          const flagName = task.flag.name;
+          const flagKey = Object.keys(FLAG_LABELS).find(
+            (key) => FLAG_LABELS[key as TaskFlag].toLowerCase() === flagName.toLowerCase()
+          ) as TaskFlag | undefined;
+          flagValue = flagKey || (flagName as TaskFlag);
+        } else if (typeof task.flag === 'string') {
+          flagValue = task.flag as TaskFlag;
+        }
       }
       
-      if (append) {
-        setLoadingMore(true);
-        loadedPagesRef.current.add(page);
-      } else {
-        setLoading(true);
-        setAllTasks([]); // Reset accumulated tasks on new filter
-        loadedPagesRef.current.clear();
-        loadedPagesRef.current.add(1);
-      }
-      
-      // Build query params based on selected folder/project and pagination
-      const params: any = {
-        page: page,
-        pageSize: pageSize,
+      return {
+        ...task,
+        flag: flagValue,
+        canEdit:
+          user?.role === 'admin' ||
+          (task.assignee && task.assignee.id === user?.id),
       };
-      if (selectedFolderId) {
-        params.folderId = selectedFolderId; // Folder implies project
-      } else if (selectedProjectId && selectedProjectId !== 'all') {
-        params.projectId = selectedProjectId;
-      }
-      
-      // Include status filter from filterStore (filter out 'overdue' as it's computed on frontend)
-      if (filterStore.selectedStatuses.length > 0) {
-        const statusFilter = filterStore.selectedStatuses.filter(s => s !== 'overdue');
-        if (statusFilter.length > 0) {
-          params.status = statusFilter;
-        }
-      }
-      
-      // Include assignee filter (backend accepts single assigneeId)
-      if (filterStore.selectedAssignees.length > 0) {
-        params.assigneeId = filterStore.selectedAssignees[0]; // Send first selected assignee
-      }
-      
-      const [tasksRes, usersRes] = await Promise.all([
-        api.get('/tasks', { params }),
-        api.get('/users')
-      ]);
-      
-      // Handle paginated response
-      const tasksData = tasksRes.data?.tasks || (Array.isArray(tasksRes.data) ? tasksRes.data : []);
-      const pagination = tasksRes.data?.pagination;
-      const usersData = Array.isArray(usersRes.data) ? usersRes.data : (usersRes.data?.users || usersRes.data || []);
-      
-      // Update pagination state
-      if (pagination && pagination.totalPages !== undefined) {
-        setTotalTasks(pagination.total);
-        const newHasMore = page < pagination.totalPages;
-        setHasMore(newHasMore);
-        // Always update currentPage to the requested page
-        setCurrentPage(page);
-        if (process.env.NODE_ENV === 'development') {
-          console.log(`[TasksTableView] Page ${page}/${pagination.totalPages}, hasMore: ${newHasMore}, total: ${pagination.total}, loaded: ${tasksData.length}`);
-        }
-      } else {
-        // If no pagination data, check if we got fewer tasks than pageSize (indicates last page)
-        const inferredHasMore = tasksData.length >= pageSize;
-        setHasMore(inferredHasMore);
-        // Always update currentPage to the requested page
-        setCurrentPage(page);
-        if (process.env.NODE_ENV === 'development') {
-          console.warn('[TasksTableView] No pagination data in response, inferred hasMore:', inferredHasMore, 'tasksData.length:', tasksData.length);
-        }
-      }
-      
-      // Only log count in development to avoid performance issues
-      if (process.env.NODE_ENV === 'development') {
-        console.log('[TasksTableView] Loaded tasks:', tasksData.length, 'tasks', append ? '(appended)' : '(initial)');
-      }
-      
-      const rows: TaskRow[] = tasksData.map((task: any) => {
-        // Transform flag object to flag name if it's an object
-        let flagValue: TaskFlag | null = null;
-        if (task.flag) {
-          if (typeof task.flag === 'object' && task.flag.name) {
-            // Map flag name to TaskFlag enum
-            const flagName = task.flag.name;
-            const flagKey = Object.keys(FLAG_LABELS).find(
-              (key) => FLAG_LABELS[key as TaskFlag].toLowerCase() === flagName.toLowerCase()
-            ) as TaskFlag | undefined;
-            flagValue = flagKey || (flagName as TaskFlag);
-          } else if (typeof task.flag === 'string') {
-            flagValue = task.flag as TaskFlag;
-          }
-        }
-        
-        return {
-          ...task,
-          flag: flagValue,
-          canEdit:
-            user?.role === 'admin' ||
-            (task.assignee && task.assignee.id === user?.id),
-        };
-      });
-      
-      if (append) {
-        // Append new tasks to accumulated list, deduplicating by ID
-        setAllTasks(prev => {
-          const existingIds = new Set(prev.map(t => t.id));
-          const newTasks = rows.filter((task: TaskRow) => !existingIds.has(task.id));
-          return [...prev, ...newTasks];
-        });
-      } else {
-        // Replace on initial load or filter change
-        setAllTasks(rows);
-      }
-      
-      setUsers(usersData);
-    } catch (error: any) {
-      console.error('Failed to load tasks/users', error);
-      console.error('Error details:', error.response?.data || error.message);
-      enqueueSnackbar(
-        error.response?.data?.error || 'Unable to load tasks. Please try again.', 
-        { variant: 'error' }
-      );
-      // Set empty arrays on error to prevent UI issues
-      if (!append) {
-        setTasks([]);
-        setAllTasks([]);
-      }
-      setUsers([]);
-    } finally {
-      setLoading(false);
-      setLoadingMore(false);
-    }
-  }, [enqueueSnackbar, user?.id, selectedProjectId, selectedFolderId, pageSize, filterStore.selectedStatuses, filterStore.selectedAssignees]);
+    });
+  }, [rawTasks, user]);
 
-  // Initial load and filter changes
-  useEffect(() => {
-    loadTasks(1, false);
-    // Reset when filters or project/folder selection changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedProjectId, selectedFolderId, filterStore.selectedStatuses, filterStore.selectedAssignees]); // Reset on filter change
-
-  // Update tasks when allTasks changes
-  useEffect(() => {
-    setTasks(allTasks);
-    if (process.env.NODE_ENV === 'development') {
-      console.log('[TasksTableView] Tasks updated, count:', allTasks.length, 'hasMore:', hasMore);
-    }
-  }, [allTasks, hasMore]);
 
   // Toolbar auto-hide/show on scroll
   useEffect(() => {
@@ -933,9 +856,8 @@ const TasksTableView = () => {
     setLastSavedField((prev) => ({ ...prev, [taskId]: null }));
     try {
       await api.patch(`/tasks/${taskId}`, patch);
-      setTasks((prev) =>
-        prev.map((task) => (task.id === taskId ? { ...task, ...patch } : task))
-      );
+      // Invalidate tasks cache to refetch fresh data
+      queryClient.invalidateQueries(['tasks']);
       setLastSavedField((prev) => ({ ...prev, [taskId]: fieldKey }));
       enqueueSnackbar('Task updated', { variant: 'success' });
     } catch (error: any) {
@@ -951,9 +873,8 @@ const TasksTableView = () => {
     setLastSavedField((prev) => ({ ...prev, [taskId]: null }));
     try {
       await api.patch(`/tasks/${taskId}/status`, { status });
-      setTasks((prev) =>
-        prev.map((task) => (task.id === taskId ? { ...task, status } : task))
-      );
+      // Invalidate tasks cache to refetch fresh data
+      queryClient.invalidateQueries(['tasks']);
       setLastSavedField((prev) => ({ ...prev, [taskId]: 'status' }));
       enqueueSnackbar('Status updated', { variant: 'success' });
     } catch (error: any) {
@@ -969,10 +890,8 @@ const TasksTableView = () => {
     setLastSavedField((prev) => ({ ...prev, [taskId]: null }));
     try {
       await api.patch(`/tasks/${taskId}`, { assigneeId });
-      const nextAssignee = assigneeId ? users.find((user) => user.id === assigneeId) ?? null : null;
-      setTasks((prev) =>
-        prev.map((task) => (task.id === taskId ? { ...task, assignee: nextAssignee } : task))
-      );
+      // Invalidate tasks cache to refetch fresh data
+      queryClient.invalidateQueries(['tasks']);
       setLastSavedField((prev) => ({ ...prev, [taskId]: 'assignee' }));
       enqueueSnackbar('Assignee updated', { variant: 'success' });
     } catch (error: any) {
@@ -1003,9 +922,8 @@ const TasksTableView = () => {
       })() : null;
       
       await api.patch(`/tasks/${taskId}`, { startDate: dateOnly });
-      setTasks((prev) =>
-        prev.map((task) => (task.id === taskId ? { ...task, startDate: dateOnly } : task))
-      );
+      // Invalidate tasks cache to refetch fresh data
+      queryClient.invalidateQueries(['tasks']);
       setLastSavedField((prev) => ({ ...prev, [taskId]: 'startDate' }));
       enqueueSnackbar('Start date updated', { variant: 'success' });
     } catch (error: any) {
@@ -1036,9 +954,8 @@ const TasksTableView = () => {
       })() : null;
       
       await api.patch(`/tasks/${taskId}`, { dueDate: dateOnly });
-      setTasks((prev) =>
-        prev.map((task) => (task.id === taskId ? { ...task, dueDate: dateOnly } : task))
-      );
+      // Invalidate tasks cache to refetch fresh data
+      queryClient.invalidateQueries(['tasks']);
       setLastSavedField((prev) => ({ ...prev, [taskId]: 'dueDate' }));
       enqueueSnackbar('Due date updated', { variant: 'success' });
     } catch (error: any) {
@@ -1055,9 +972,8 @@ const TasksTableView = () => {
     try {
       // Send flag name to backend - backend will resolve to flagId
       await api.patch(`/tasks/${taskId}`, { flag: flag && flag !== 'NONE' ? flag : null });
-      setTasks((prev) =>
-        prev.map((task) => (task.id === taskId ? { ...task, flag: flag ?? null } : task))
-      );
+      // Invalidate tasks cache to refetch fresh data
+      queryClient.invalidateQueries(['tasks']);
       setLastSavedField((prev) => ({ ...prev, [taskId]: 'flag' }));
       enqueueSnackbar('Flag updated', { variant: 'success' });
     } catch (error: any) {
@@ -1072,7 +988,8 @@ const TasksTableView = () => {
     if (!window.confirm('Delete this task permanently?')) return;
     try {
       await api.delete(`/tasks/${taskId}`);
-      setTasks((prev) => prev.filter((task) => task.id !== taskId));
+      // Invalidate tasks cache to refetch fresh data
+      queryClient.invalidateQueries(['tasks']);
       enqueueSnackbar('Task deleted', { variant: 'success' });
     } catch (error: any) {
       console.error('Failed to delete task', error);
@@ -1746,7 +1663,7 @@ const TasksTableView = () => {
               <button
                 onClick={() => {
                   if (currentPage > 1 && !loading && !loadingMore) {
-                    loadTasks(1, false);
+                    setCurrentPage(1);
                   }
                 }}
                 disabled={currentPage === 1 || loading || loadingMore}
@@ -1762,7 +1679,7 @@ const TasksTableView = () => {
               <button
                 onClick={() => {
                   if (currentPage > 1 && !loading && !loadingMore) {
-                    loadTasks(currentPage - 1, false);
+                    setCurrentPage(currentPage - 1);
                   }
                 }}
                 disabled={currentPage === 1 || loading || loadingMore}
@@ -1793,7 +1710,7 @@ const TasksTableView = () => {
                       key={pageNum}
                       onClick={() => {
                         if (pageNum !== currentPage && !loading && !loadingMore) {
-                          loadTasks(pageNum, false);
+                          setCurrentPage(pageNum);
                         }
                       }}
                       disabled={loading || loadingMore}
@@ -1813,7 +1730,7 @@ const TasksTableView = () => {
               <button
                 onClick={() => {
                   if (currentPage < totalPages && !loading && !loadingMore) {
-                    loadTasks(currentPage + 1, false);
+                    setCurrentPage(currentPage + 1);
                   }
                 }}
                 disabled={currentPage >= totalPages || loading || loadingMore}
@@ -1829,7 +1746,7 @@ const TasksTableView = () => {
               <button
                 onClick={() => {
                   if (currentPage < totalPages && !loading && !loadingMore) {
-                    loadTasks(totalPages, false);
+                    setCurrentPage(totalPages);
                   }
                 }}
                 disabled={currentPage >= totalPages || loading || loadingMore}

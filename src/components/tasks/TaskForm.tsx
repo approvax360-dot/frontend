@@ -367,6 +367,12 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             return;
         }
         
+        // Validation for recurring tasks: Task Completion Duration is required for weekly/monthly/yearly
+        if (recurrence.type !== 'none' && recurrence.type !== 'daily' && !recurrence.durationDays) {
+            alert('Task Completion Duration is required for weekly, monthly, and yearly recurring tasks');
+            return;
+        }
+        
         const payload: any = {
             title: formData.title.trim(),
             description: formData.description.trim() || null,
@@ -679,14 +685,18 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
 
                           {/* Task Completion Duration for Recurring Tasks */}
                           <div>
-                            <label className="block text-sm font-medium text-slate-600 dark:text-slate-300">
+                            <label className={`block text-sm font-medium ${recurrence.type !== 'none' && recurrence.type !== 'daily' ? 'text-slate-900 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'}`}>
                               Task Completion Duration
+                              {recurrence.type !== 'none' && recurrence.type !== 'daily' && (
+                                <span className="text-red-500 ml-1">*</span>
+                              )}
                             </label>
                             <div className="mt-1 flex items-center gap-2">
                               <input
                                 type="number"
                                 min={1}
                                 max={365}
+                                required={recurrence.type !== 'none' && recurrence.type !== 'daily'}
                                 value={recurrence.durationDays || ''}
                                 onChange={(event) => {
                                   const value = event.target.value;
@@ -695,8 +705,12 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                     durationDays: value ? Math.max(Number(value) || 1, 1) : undefined,
                                   }));
                                 }}
-                                placeholder="Auto"
-                                className="w-24 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                placeholder={recurrence.type === 'daily' ? "Auto (default: 1 day)" : "Required"}
+                                className={`w-24 rounded-lg border px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
+                                  recurrence.type !== 'none' && recurrence.type !== 'daily' && !recurrence.durationDays
+                                    ? 'border-red-300 bg-red-50 dark:border-red-700 dark:bg-red-900/20 text-slate-900 dark:text-slate-100'
+                                    : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:border-indigo-500'
+                                }`}
                               />
                               <span className="text-sm text-slate-600 dark:text-slate-300">
                                 day(s)
@@ -705,7 +719,12 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                           </div>
                         </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                          Duration: How long should each recurring task take to complete? If not specified, duration will be calculated from start and due dates.
+                          {recurrence.type === 'daily' 
+                            ? 'Duration: How long should each recurring task take to complete? If not specified, defaults to 1 day.'
+                            : recurrence.type !== 'none'
+                            ? 'Duration: How long should each recurring task take to complete? This field is required for weekly, monthly, and yearly recurring tasks.'
+                            : 'Duration: How long should each recurring task take to complete? If not specified, duration will be calculated from start and due dates.'
+                          }
                         </p>
 
                         {recurrence.type === 'weekly' && (
