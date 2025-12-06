@@ -5,6 +5,7 @@ interface User {
   name: string;
   email: string;
   role: string;
+  additionalRoles?: string[];
   active: boolean;
 }
 
@@ -48,9 +49,24 @@ const UserTable: React.FC<UserTableProps> = ({ users, onEdit, onDelete, currentU
                 <div className="text-sm text-slate-400">{user.email}</div>
               </td>
               <td className="px-6 py-4 whitespace-nowrap">
+                <div className="flex flex-wrap gap-1">
                 <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-cyan-900/50 text-cyan-300">
                   {user.role}
                 </span>
+                  {user.additionalRoles && user.additionalRoles.length > 0 && (
+                    <>
+                      {user.additionalRoles.map((role: string, idx: number) => (
+                        <span
+                          key={idx}
+                          className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-violet-900/50 text-violet-300"
+                          title="Additional role"
+                        >
+                          {role}
+                        </span>
+                      ))}
+                    </>
+                  )}
+                </div>
               </td>
               <td className="px-6 py-4 whitespace-nowrap">
                 <span

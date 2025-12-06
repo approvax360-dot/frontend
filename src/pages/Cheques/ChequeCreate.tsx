@@ -9,9 +9,14 @@ interface FormState {
   amount: string;
   bank: string;
   branch: string;
+  accountNumber: string;
   payerName: string;
   payeeName: string;
-  dueDate: string;
+  vendorName: string;
+  vendorMobile: string;
+  vendorEmail: string;
+  chequeDate: string; // Changed from dueDate
+  bankBalance: string;
   notes: string;
 }
 
@@ -20,9 +25,14 @@ const initialState: FormState = {
   amount: '',
   bank: '',
   branch: '',
+  accountNumber: '',
   payerName: '',
   payeeName: '',
-  dueDate: '',
+  vendorName: '',
+  vendorMobile: '',
+  vendorEmail: '',
+  chequeDate: '',
+  bankBalance: '',
   notes: '',
 };
 
@@ -67,8 +77,8 @@ const ChequeCreate: React.FC = () => {
     setError(null);
     setSuccessMessage(null);
 
-    if (!form.dueDate) {
-      setError('Due date is required');
+    if (!form.chequeDate) {
+      setError('Cheque date is required');
       return;
     }
 
@@ -85,9 +95,14 @@ const ChequeCreate: React.FC = () => {
         amount: amountNumber,
         bank: form.bank.trim(),
         branch: form.branch.trim(),
+        accountNumber: form.accountNumber.trim() || undefined,
         payerName: form.payerName.trim(),
         payeeName: form.payeeName.trim(),
-        dueDate: form.dueDate,
+        vendorName: form.vendorName.trim() || undefined,
+        vendorMobile: form.vendorMobile.trim() || undefined,
+        vendorEmail: form.vendorEmail.trim() || undefined,
+        chequeDate: form.chequeDate,
+        bankBalance: form.bankBalance ? parseFloat(form.bankBalance) : undefined,
         attachments: attachments.length ? attachments : undefined,
       });
 
@@ -119,9 +134,7 @@ const ChequeCreate: React.FC = () => {
             Create Cheque
           </h1>
           <p className="text-slate-400 mt-2 max-w-2xl">
-            Register a cheque for custody tracking. Created cheques start in the
-            <span className="text-cyan-400"> SIGNED</span> state. Move them to
-            dispatch using the API or future workflow actions.
+            Upload cheque details for processing. Accounts Collector creates cheques which will be reviewed by Director and then proceed through the workflow.
           </p>
         </div>
 
@@ -191,6 +204,19 @@ const ChequeCreate: React.FC = () => {
 
             <div>
               <label className="block text-sm font-medium text-slate-300 mb-2">
+                Account Number
+              </label>
+              <input
+                name="accountNumber"
+                value={form.accountNumber}
+                onChange={handleChange}
+                placeholder="1234567890"
+                className="w-full rounded-lg border border-slate-600 bg-slate-900/60 px-4 py-3 text-slate-100 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-300 mb-2">
                 Payer Name *
               </label>
               <input
@@ -219,17 +245,73 @@ const ChequeCreate: React.FC = () => {
 
             <div>
               <label className="block text-sm font-medium text-slate-300 mb-2">
-                Due Date *
+                Vendor Name
+              </label>
+              <input
+                name="vendorName"
+                value={form.vendorName}
+                onChange={handleChange}
+                placeholder="Vendor Name (defaults to payee if empty)"
+                className="w-full rounded-lg border border-slate-600 bg-slate-900/60 px-4 py-3 text-slate-100 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-300 mb-2">
+                Vendor Mobile
+              </label>
+              <input
+                name="vendorMobile"
+                value={form.vendorMobile}
+                onChange={handleChange}
+                placeholder="+91 9876543210"
+                className="w-full rounded-lg border border-slate-600 bg-slate-900/60 px-4 py-3 text-slate-100 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-300 mb-2">
+                Vendor Email
+              </label>
+              <input
+                name="vendorEmail"
+                value={form.vendorEmail}
+                onChange={handleChange}
+                type="email"
+                placeholder="vendor@example.com"
+                className="w-full rounded-lg border border-slate-600 bg-slate-900/60 px-4 py-3 text-slate-100 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-300 mb-2">
+                Cheque Date *
               </label>
               <ModernCalendar
-                value={form.dueDate ? new Date(form.dueDate) : null}
+                value={form.chequeDate ? new Date(form.chequeDate) : null}
                 onChange={(date) =>
                   setForm((prev) => ({
                     ...prev,
-                    dueDate: date ? format(date, 'yyyy-MM-dd') : '',
+                    chequeDate: date ? format(date, 'yyyy-MM-dd') : '',
                   }))
                 }
-                placeholder="Select due date"
+                placeholder="Select cheque date (date on cheque)"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-300 mb-2">
+                Bank Balance
+              </label>
+              <input
+                name="bankBalance"
+                value={form.bankBalance}
+                onChange={handleChange}
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="Available balance for validation"
+                className="w-full rounded-lg border border-slate-600 bg-slate-900/60 px-4 py-3 text-slate-100 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
               />
             </div>
 

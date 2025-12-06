@@ -1,9 +1,8 @@
-import { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
-import ApprovalBox from '../components/ApprovalBox';
 import CommentsPanel from '../components/CommentsPanel';
 import TimelinePanel from '../components/TimelinePanel';
 import { useToast } from '../hooks/useToast';
@@ -40,15 +39,24 @@ interface DocumentParticipant {
 interface AgendaItem {
   id: string;
   itemNumber: number;
+  displayNumber?: string;
   title: string;
   description?: string | null;
   category: string;
   actionRequired: boolean;
+  parentAgendaItemId?: string | null;
   assignedToId?: string | null;
+  reportToId?: string | null;
   dueDate?: string | null;
   status: string;
   priority?: string | null;
+  taskId?: string | null;
   assignedTo?: {
+    id: string;
+    name: string;
+    email: string;
+  } | null;
+  reportTo?: {
     id: string;
     name: string;
     email: string;
@@ -129,6 +137,9 @@ const DocumentDetailPage = () => {
   const [approveBusy, setApproveBusy] = useState(false);
   const [rejectBusy, setRejectBusy] = useState(false);
   const [submitBusy, setSubmitBusy] = useState(false);
+  const [showSuggestChangesModal, setShowSuggestChangesModal] = useState(false);
+  const [suggestChangesText, setSuggestChangesText] = useState('');
+  const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (id) {
@@ -197,11 +208,24 @@ const DocumentDetailPage = () => {
       if (doc.approvers) {
         doc.approvers.forEach((approver: any) => {
           if (approver.actionAt) {
+            const statusText = approver.status === 'approved' 
+              ? 'Approved' 
+              : approver.status === 'rejected' 
+              ? 'Rejected' 
+              : approver.status === 'changes_requested'
+              ? 'Requested Changes'
+              : 'Pending approval';
+            
+            let description = `${statusText} by ${approver.approver?.name || 'Unknown'}`;
+            if (approver.status === 'changes_requested' && approver.comments) {
+              description += `: ${approver.comments}`;
+            }
+            
             timelineItems.push({
               id: `approve-${approver.id}`,
               type: 'activity',
-              action: approver.status === 'approved' ? 'approved' : approver.status === 'rejected' ? 'rejected' : 'pending',
-              description: `${approver.status === 'approved' ? 'Approved' : approver.status === 'rejected' ? 'Rejected' : 'Pending approval'} by ${approver.approver?.name || 'Unknown'}`,
+              action: approver.status === 'approved' ? 'approved' : approver.status === 'rejected' ? 'rejected' : approver.status === 'changes_requested' ? 'changes_requested' : 'pending',
+              description,
               user: approver.approver,
               createdAt: approver.actionAt,
             });
@@ -288,22 +312,47 @@ const DocumentDetailPage = () => {
     }
   };
 
-  const handleReject = async () => {
+  const handleSuggestChanges = async () => {
     if (!id || !user || rejectBusy) return;
     
-    const reason = window.prompt('Please describe the changes you would like (optional):');
-    if (reason === null) return; // User cancelled
+    if (!suggestChangesText.trim()) {
+      showToast('Please describe the changes you would like', 'error');
+      return;
+    }
     
     try {
       setRejectBusy(true);
       await api.post(`/documents/${id}/approve`, { 
         action: 'suggest_changes',
+        comments: suggestChangesText.trim()
+      });
+      await Promise.all([fetchDocument(), fetchTimeline()]);
+      setShowSuggestChangesModal(false);
+      setSuggestChangesText('');
+      showToast('Changes suggested successfully! The comment has been added.', 'success');
+    } catch (error: any) {
+      showToast(error.response?.data?.error || 'Failed to suggest changes', 'error');
+    } finally {
+      setRejectBusy(false);
+    }
+  };
+
+  const handleReject = async () => {
+    if (!id || !user || rejectBusy) return;
+    
+    const reason = window.prompt('Please provide a reason for rejection (optional):');
+    if (reason === null) return; // User cancelled
+    
+    try {
+      setRejectBusy(true);
+      await api.post(`/documents/${id}/approve`, { 
+        action: 'reject',
         comments: reason || undefined 
       });
       await fetchDocument();
-      showToast('Changes suggested successfully', 'success');
+      showToast('Document rejected', 'success');
     } catch (error: any) {
-      showToast(error.response?.data?.error || 'Failed to suggest changes', 'error');
+      showToast(error.response?.data?.error || 'Failed to reject document', 'error');
     } finally {
       setRejectBusy(false);
     }
@@ -335,6 +384,18 @@ const DocumentDetailPage = () => {
     } finally {
       setSubmitBusy(false);
     }
+  };
+
+  const toggleItem = (itemId: string) => {
+    setExpandedItems(prev => {
+      const next = new Set(prev);
+      if (next.has(itemId)) {
+        next.delete(itemId);
+      } else {
+        next.add(itemId);
+      }
+      return next;
+    });
   };
 
   const getStatusBadge = (status: string) => {
@@ -389,6 +450,10 @@ const DocumentDetailPage = () => {
   return (
     <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900 print:bg-white">
       <style>{`
+        @page {
+          size: A4 landscape;
+          margin: 1cm;
+        }
         @media print {
           .no-print { display: none !important; }
           body { background: white !important; }
@@ -406,12 +471,110 @@ const DocumentDetailPage = () => {
           .print\\:block { display: block !important; }
           .print\\:hidden { display: none !important; }
           header, .no-print, nav, aside, footer { display: none !important; }
-          main { padding: 20px !important; margin: 0 !important; }
-          .print-content { padding: 0 !important; margin: 0 !important; }
+          main { padding: 20px !important; margin: 0 !important; max-height: none !important; height: auto !important; }
+          .print-content { padding: 0 !important; margin: 0 !important; max-height: none !important; height: auto !important; }
           section { page-break-inside: avoid; margin-bottom: 20px; }
-          table { page-break-inside: auto; }
-          tr { page-break-inside: avoid; page-break-after: auto; }
+          .section-card { 
+            page-break-inside: auto !important; 
+            break-inside: auto !important;
+            orphans: 1 !important;
+            widows: 1 !important;
+            height: auto !important;
+            max-height: none !important;
+            overflow: visible !important;
+          }
+          table { page-break-inside: auto !important; break-inside: auto !important; border-collapse: collapse !important; table-layout: auto !important; width: 100% !important; }
+          thead { display: table-header-group !important; }
+          tbody { display: table-row-group !important; }
+          tr { page-break-inside: avoid !important; break-inside: avoid !important; page-break-after: auto !important; }
+          td, th { page-break-inside: avoid !important; break-inside: avoid !important; }
+          .agenda-descriptions { 
+            page-break-inside: auto !important; 
+            break-inside: auto !important;
+            display: block !important;
+            orphans: 1 !important;
+            widows: 1 !important;
+            height: auto !important;
+            max-height: none !important;
+            overflow: visible !important;
+            position: relative !important;
+          }
+          .agenda-description-item { 
+            page-break-inside: avoid !important; 
+            break-inside: avoid !important; 
+            page-break-after: auto !important;
+            page-break-before: auto !important;
+            display: block !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+            margin-bottom: 0.5rem !important;
+            height: auto !important;
+            max-height: none !important;
+            position: relative !important;
+          }
+          /* Ensure description container allows all items to flow */
+          .agenda-descriptions > div {
+            height: auto !important;
+            max-height: none !important;
+            overflow: visible !important;
+            display: block !important;
+            position: relative !important;
+          }
+          /* Prevent last item from being cut off - force it to render */
+          .agenda-description-item:last-child,
+          .agenda-description-item-last {
+            page-break-after: auto !important;
+            page-break-before: auto !important;
+            margin-bottom: 0 !important;
+            display: block !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+            height: auto !important;
+            max-height: none !important;
+            overflow: visible !important;
+            position: relative !important;
+            /* Force last item to always render on next page if needed */
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          /* Ensure ALL agenda description items are visible */
+          .agenda-description-item:nth-child(n) {
+            display: block !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+            height: auto !important;
+            max-height: none !important;
+          }
+          /* Force render for 8th item specifically */
+          .agenda-description-item[data-item-number="8"],
+          .agenda-description-item[data-item-index="7"] {
+            display: block !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+            height: auto !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
           .print-header { margin-bottom: 30px; padding-bottom: 20px; border-bottom: 2px solid #000; }
+          /* Ensure table container doesn't restrict height */
+          .overflow-x-auto { overflow: visible !important; max-height: none !important; height: auto !important; }
+          /* Prevent any height restrictions on main content */
+          /* Ensure all table rows are visible and can flow across pages */
+          tbody tr { display: table-row !important; visibility: visible !important; opacity: 1 !important; }
+          /* Prevent table from being cut off */
+          .section-card > div { height: auto !important; max-height: none !important; overflow: visible !important; }
+          /* Force all content to be visible */
+          * { 
+            max-height: none !important;
+            overflow: visible !important;
+          }
+          /* Specific fix for agenda items container */
+          .agenda-descriptions,
+          .agenda-descriptions * {
+            max-height: none !important;
+            height: auto !important;
+            overflow: visible !important;
+          }
         }
       `}</style>
       <ToastContainer toasts={toasts} onRemove={removeToast} />
@@ -573,14 +736,14 @@ const DocumentDetailPage = () => {
             )}
           </div>
 
-          {/* Project & Department Info - Screen View */}
-          {(document.project || document.department) && (
+          {/* Meeting Details - Combined Project, Department, and Meeting Info */}
+          {(document.project || document.department || document.meetingDate) && (
             <div className="print:hidden">
               <SectionCard 
-                title="Project & Organization" 
-                subtitle="Document context and organizational details"
+                title="Meeting Details" 
+                subtitle="Project, organization, and meeting information"
               >
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {document.project && (
                     <div>
                       <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
@@ -601,93 +764,65 @@ const DocumentDetailPage = () => {
                       </p>
                     </div>
                   )}
+                  {document.meetingDate && (
+                    <div>
+                      <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                        Meeting Date
+                      </p>
+                      <p className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-100">
+                        {format(new Date(document.meetingDate), 'PPP')}
+                      </p>
+                    </div>
+                  )}
+                  {document.meetingTime && (
+                    <div>
+                      <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                        Time
+                      </p>
+                      <p className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-100">
+                        {document.meetingTime}
+                      </p>
+                    </div>
+                  )}
+                  {document.meetingLocation && (
+                    <div>
+                      <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                        Location
+                      </p>
+                      <p className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-100">
+                        {document.meetingLocation}
+                      </p>
+                    </div>
+                  )}
+                  {document.meetingDuration && (
+                    <div>
+                      <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                        Duration
+                      </p>
+                      <p className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-100">
+                        {document.meetingDuration}
+                      </p>
+                    </div>
+                  )}
                 </div>
               </SectionCard>
             </div>
           )}
 
-          {/* Document Overview - Hide in print */}
-          <div className="print:hidden">
-            <SectionCard title="Meeting Information" subtitle="Key details about this meeting">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {document.meetingDate && (
-                  <div>
-                    <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
-                      Meeting Date
-                    </p>
-                    <p className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-100">
-                      {format(new Date(document.meetingDate), 'PPP')}
-                    </p>
-                  </div>
-                )}
-                {document.meetingTime && (
-                  <div>
-                    <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
-                      Time
-                    </p>
-                    <p className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-100">
-                      {document.meetingTime}
-                    </p>
-                  </div>
-                )}
-                {document.meetingLocation && (
-                  <div>
-                    <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
-                      Location
-                    </p>
-                    <p className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-100">
-                      {document.meetingLocation}
-                    </p>
-                  </div>
-                )}
-                {document.meetingDuration && (
-                  <div>
-                    <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
-                      Duration
-                    </p>
-                    <p className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-100">
-                      {document.meetingDuration}
-                    </p>
-                  </div>
-                )}
-              </div>
-            </SectionCard>
-          </div>
-
-          {/* Approval Box - Beautiful and Prominent */}
-          {approvers && approvers.length > 0 && (
-            <ApprovalBox
-              approvers={approvers.map(a => ({
-                id: a.id,
-                approverUserId: a.approverUserId,
-                levelOrder: a.levelOrder,
-                status: a.status as 'pending' | 'approved' | 'rejected' | 'changes_requested',
-                approvedAt: a.actionAt || null,
-                approver: a.approver || null,
-              }))}
-              approvalType="attendee"
-              taskId={document.id}
-              onApprove={handleApprove}
-              onReject={handleReject}
-              canApprove={canApprove}
-              isPending={isPendingApproval}
-            />
-          )}
-
-          {/* Status Messages - Hide in print */}
-          <div className="no-print">
+          {/* Status Messages - More Compact */}
+          <div className="no-print space-y-3">
             {allApproved && document.status !== 'approved' && (
-              <div className="rounded-2xl border border-green-200 bg-green-50 p-4 dark:border-green-800 dark:bg-green-900/20">
-                <div className="flex items-center gap-3">
-                  <svg className="h-6 w-6 text-green-600 dark:text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <div className="rounded-lg border border-green-200 bg-green-50 p-3 dark:border-green-800 dark:bg-green-900/20">
+                <div className="flex items-center gap-2">
+                  <svg className="h-5 w-5 text-green-600 dark:text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
-                  <div>
+                  <div className="flex-1">
                     <p className="text-sm font-semibold text-green-900 dark:text-green-300">
                       All Approvals Received! ✅
                     </p>
-                    <p className="mt-1 text-xs text-green-700 dark:text-green-400">
-                      All attendees have approved this document. It's ready for finalization.
+                    <p className="text-xs text-green-700 dark:text-green-400">
+                      All attendees have approved this document.
                     </p>
                   </div>
                 </div>
@@ -695,25 +830,25 @@ const DocumentDetailPage = () => {
             )}
 
             {hasChangesRequested && (
-              <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-900/20">
-                <div className="flex items-center gap-3">
-                  <svg className="h-6 w-6 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 dark:border-blue-800 dark:bg-blue-900/20">
+                <div className="flex items-center gap-2">
+                  <svg className="h-5 w-5 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                   </svg>
                   <div className="flex-1">
                     <p className="text-sm font-semibold text-blue-900 dark:text-blue-300">
                       Changes Requested
                     </p>
-                    <p className="mt-1 text-xs text-blue-700 dark:text-blue-400">
+                    <p className="text-xs text-blue-700 dark:text-blue-400">
                       {document?.rejectionReason 
-                        ? `An attendee has requested changes: ${document.rejectionReason}`
-                        : 'An attendee has requested changes to this document. Please review and make the necessary updates, then resubmit for approval.'}
+                        ? document.rejectionReason
+                        : 'An attendee has requested changes. Please review and resubmit.'}
                     </p>
                     {isCreator && (
                       <button
                         onClick={handleSubmit}
                         disabled={submitBusy}
-                        className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50"
+                        className="mt-2 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
                       >
                         {submitBusy ? 'Resubmitting...' : 'Resubmit for Approval'}
                       </button>
@@ -724,17 +859,17 @@ const DocumentDetailPage = () => {
             )}
 
             {hasRejections && !hasChangesRequested && (
-              <div className="rounded-2xl border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-900/20">
-                <div className="flex items-center gap-3">
-                  <svg className="h-6 w-6 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-800 dark:bg-red-900/20">
+                <div className="flex items-center gap-2">
+                  <svg className="h-5 w-5 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
                   <div>
                     <p className="text-sm font-semibold text-red-900 dark:text-red-300">
                       Document Rejected
                     </p>
-                    <p className="mt-1 text-xs text-red-700 dark:text-red-400">
-                      Some attendees have rejected this document. Please review and make necessary changes.
+                    <p className="text-xs text-red-700 dark:text-red-400">
+                      Some attendees have rejected this document.
                     </p>
                   </div>
                 </div>
@@ -751,64 +886,211 @@ const DocumentDetailPage = () => {
             </SectionCard>
           )}
 
-          {/* Attendees - Compact Combined Table */}
+          {/* Attendees - Enhanced with Approval Status */}
           {document.participants && document.participants.length > 0 && (
             <SectionCard 
-              title="Attendees" 
-              subtitle={`${document.participants.filter(p => p.role === 'attendee').length} attended${document.participants.filter(p => p.role === 'cc').length > 0 ? `, ${document.participants.filter(p => p.role === 'cc').length} in CC` : ''}`}
+              title="Attendees & Approval Status" 
+              subtitle={`${document.participants.filter(p => p.role === 'attendee').length} attended${document.participants.filter(p => p.role === 'cc').length > 0 ? `, ${document.participants.filter(p => p.role === 'cc').length} in CC` : ''}${approvers.length > 0 ? ` • ${approvers.filter(a => a.status === 'approved').length}/${approvers.length} approved` : ''}`}
             >
+              {/* Action Buttons for Current User if they can approve - Above Table */}
+              {canApprove && isPendingApproval && (
+                <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 p-3 dark:border-indigo-800 dark:bg-indigo-900/20">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-indigo-900 dark:text-indigo-300">
+                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    Your Approval Required
+                  </div>
+                  <div className="ml-auto flex gap-2">
+                    <button
+                      onClick={handleApprove}
+                      disabled={approveBusy}
+                      className="rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {approveBusy ? 'Approving...' : 'Approve'}
+                    </button>
+                    <button
+                      onClick={() => setShowSuggestChangesModal(true)}
+                      disabled={rejectBusy}
+                      className="rounded-lg border border-blue-300 bg-white px-4 py-2 text-sm font-semibold text-blue-600 transition hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed dark:border-blue-700 dark:bg-slate-800 dark:text-blue-400 dark:hover:bg-blue-900/20"
+                    >
+                      Suggest Changes
+                    </button>
+                    <button
+                      onClick={handleReject}
+                      disabled={rejectBusy}
+                      className="rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed dark:border-red-700 dark:bg-slate-800 dark:text-red-400 dark:hover:bg-red-900/20"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="overflow-x-auto print:overflow-visible">
                 <table className="w-full border-collapse print:border print:border-slate-300">
                   <thead>
                     <tr className="bg-slate-50 dark:bg-slate-800/50 print:bg-slate-100 print:border-b print:border-slate-300">
                       <th className="px-3 py-1.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black print:border-r print:border-slate-300">Name</th>
                       <th className="px-3 py-1.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black print:border-r print:border-slate-300">Email</th>
-                      <th className="px-3 py-1.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black">Role</th>
+                      <th className="px-3 py-1.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black print:border-r print:border-slate-300">Role</th>
+                      <th className="px-3 py-1.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black print:border-r print:border-slate-300">Approval Status</th>
+                      <th className="px-3 py-1.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black">Date</th>
                     </tr>
                   </thead>
                   <tbody>
                     {/* Attendees first */}
                     {document.participants
                       .filter(p => p.role === 'attendee')
-                      .map((participant) => (
-                        <tr
-                          key={participant.id}
-                          className="border-b border-slate-100 dark:border-slate-700/50 print:border-b print:border-slate-300"
-                        >
-                          <td className="px-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 print:text-black print:border-r print:border-slate-300">
-                            {participant.user?.name || participant.name || 'Unknown'}
-                          </td>
-                          <td className="px-3 py-2 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
-                            {participant.user?.email || participant.email || 'No email'}
-                          </td>
-                          <td className="px-3 py-2 text-sm text-slate-600 dark:text-slate-400 print:text-black">
-                            <span className="inline-block rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 print:bg-transparent print:border print:border-slate-300 print:text-black">
-                              Attendee
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
+                      .map((participant) => {
+                        // Find matching approver by userId
+                        const approver = approvers.find(a => 
+                          a.approverUserId === (participant.user?.id || participant.userId)
+                        );
+                        
+                        return (
+                          <tr
+                            key={participant.id}
+                            className="border-b border-slate-100 dark:border-slate-700/50 print:border-b print:border-slate-300"
+                          >
+                            <td className="px-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 print:text-black print:border-r print:border-slate-300">
+                              {participant.user?.name || participant.name || 'Unknown'}
+                            </td>
+                            <td className="px-3 py-2 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
+                              {participant.user?.email || participant.email || 'No email'}
+                            </td>
+                            <td className="px-3 py-2 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
+                              <span className="inline-block rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 print:bg-transparent print:border print:border-slate-300 print:text-black">
+                                Attendee
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
+                              {approver ? (
+                                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                                  approver.status === 'approved' 
+                                    ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300 print:bg-transparent print:border print:border-slate-300 print:text-black' :
+                                  approver.status === 'rejected' 
+                                    ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300 print:bg-transparent print:border print:border-slate-300 print:text-black' :
+                                  approver.status === 'changes_requested' 
+                                    ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 print:bg-transparent print:border print:border-slate-300 print:text-black' :
+                                  'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 print:bg-transparent print:border print:border-slate-300 print:text-black'
+                                }`}>
+                                  {approver.status === 'approved' && (
+                                    <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                    </svg>
+                                  )}
+                                  {approver.status === 'rejected' && (
+                                    <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                    </svg>
+                                  )}
+                                  {approver.status === 'changes_requested' && (
+                                    <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                    </svg>
+                                  )}
+                                  {approver.status === 'pending' && (
+                                    <svg className="h-3 w-3 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                    </svg>
+                                  )}
+                                  <span className="capitalize">
+                                    {approver.status === 'changes_requested' ? 'Changes Requested' : approver.status}
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className="text-xs text-slate-400 dark:text-slate-500 print:text-slate-500">
+                                  Not an approver
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-sm text-slate-600 dark:text-slate-400 print:text-black">
+                              {approver?.actionAt ? (
+                                format(new Date(approver.actionAt), 'MMM d, yyyy')
+                              ) : (
+                                approver ? '-' : '-'
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     {/* CC participants */}
                     {document.participants
                       .filter(p => p.role === 'cc')
-                      .map((participant) => (
-                        <tr
-                          key={participant.id}
-                          className="border-b border-slate-100 dark:border-slate-700/50 print:border-b print:border-slate-300"
-                        >
-                          <td className="px-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 print:text-black print:border-r print:border-slate-300">
-                            {participant.user?.name || participant.name || 'Unknown'}
-                          </td>
-                          <td className="px-3 py-2 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
-                            {participant.user?.email || participant.email || 'No email'}
-                          </td>
-                          <td className="px-3 py-2 text-sm text-slate-600 dark:text-slate-400 print:text-black">
-                            <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 dark:bg-slate-700 dark:text-slate-300 print:bg-transparent print:border print:border-slate-300 print:text-black">
-                              CC
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
+                      .map((participant) => {
+                        // Find matching approver by userId
+                        const approver = approvers.find(a => 
+                          a.approverUserId === (participant.user?.id || participant.userId)
+                        );
+                        
+                        return (
+                          <tr
+                            key={participant.id}
+                            className="border-b border-slate-100 dark:border-slate-700/50 print:border-b print:border-slate-300"
+                          >
+                            <td className="px-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 print:text-black print:border-r print:border-slate-300">
+                              {participant.user?.name || participant.name || 'Unknown'}
+                            </td>
+                            <td className="px-3 py-2 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
+                              {participant.user?.email || participant.email || 'No email'}
+                            </td>
+                            <td className="px-3 py-2 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
+                              <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 dark:bg-slate-700 dark:text-slate-300 print:bg-transparent print:border print:border-slate-300 print:text-black">
+                                CC
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
+                              {approver ? (
+                                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                                  approver.status === 'approved' 
+                                    ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300 print:bg-transparent print:border print:border-slate-300 print:text-black' :
+                                  approver.status === 'rejected' 
+                                    ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300 print:bg-transparent print:border print:border-slate-300 print:text-black' :
+                                  approver.status === 'changes_requested' 
+                                    ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 print:bg-transparent print:border print:border-slate-300 print:text-black' :
+                                  'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 print:bg-transparent print:border print:border-slate-300 print:text-black'
+                                }`}>
+                                  {approver.status === 'approved' && (
+                                    <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                    </svg>
+                                  )}
+                                  {approver.status === 'rejected' && (
+                                    <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                    </svg>
+                                  )}
+                                  {approver.status === 'changes_requested' && (
+                                    <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                    </svg>
+                                  )}
+                                  {approver.status === 'pending' && (
+                                    <svg className="h-3 w-3 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                    </svg>
+                                  )}
+                                  <span className="capitalize">
+                                    {approver.status === 'changes_requested' ? 'Changes Requested' : approver.status}
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className="text-xs text-slate-400 dark:text-slate-500 print:text-slate-500">
+                                  Not an approver
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-sm text-slate-600 dark:text-slate-400 print:text-black">
+                              {approver?.actionAt ? (
+                                format(new Date(approver.actionAt), 'MMM d, yyyy')
+                              ) : (
+                                approver ? '-' : '-'
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                   </tbody>
                 </table>
               </div>
@@ -820,9 +1102,10 @@ const DocumentDetailPage = () => {
             <SectionCard 
               title="Agenda Items" 
               subtitle={`${document.agendaItems.length} ${document.agendaItems.length === 1 ? 'item' : 'items'} discussed`}
+              className="section-card"
             >
-              <div className="overflow-x-auto print:overflow-visible">
-                <table className="w-full border-collapse print:border print:border-slate-300">
+              <div className="overflow-x-auto print:overflow-visible print:max-h-none print:h-auto">
+                <table className="w-full border-collapse print:border print:border-slate-300 print:break-inside-auto">
                   <thead>
                     <tr className="bg-slate-50 dark:bg-slate-800/50 print:bg-slate-100 print:border-b print:border-slate-300">
                       <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black print:border-r print:border-slate-300">#</th>
@@ -836,45 +1119,124 @@ const DocumentDetailPage = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {document.agendaItems.map((item) => (
-                      <tr
-                        key={item.id}
-                        className="border-b border-slate-100 dark:border-slate-700/50 hover:bg-slate-50 dark:hover:bg-slate-800/30 print:border-b print:border-slate-300 print:hover:bg-transparent"
-                      >
-                        <td className="px-4 py-3 text-sm font-medium text-slate-900 dark:text-slate-100 print:text-black print:border-r print:border-slate-300">
-                          {item.itemNumber}
-                        </td>
-                        <td className="px-4 py-3 text-sm font-medium text-slate-900 dark:text-slate-100 print:text-black print:border-r print:border-slate-300">
-                          {item.title}
-                        </td>
-                        <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
-                          <span className="capitalize">{item.category.replace('_', ' ')}</span>
-                        </td>
-                        <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
-                          {item.actionRequired ? (item.description || 'Action required') : '-'}
-                        </td>
-                        <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
-                          {item.assignedTo?.name || '-'}
-                        </td>
-                        <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
-                          -
-                        </td>
-                        <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
-                          {item.dueDate ? format(new Date(item.dueDate), 'MMM d, yyyy') : '-'}
-                        </td>
-                        <td className="px-4 py-3 text-sm print:text-black">
-                          {item.priority ? (
-                            <span className={`capitalize ${
-                              item.priority === 'urgent' || item.priority === 'high' ? 'text-red-600 dark:text-red-400 print:text-black' :
-                              item.priority === 'medium' ? 'text-amber-600 dark:text-amber-400 print:text-black' :
-                              'text-green-600 dark:text-green-400 print:text-black'
-                            }`}>
-                              {item.priority}
-                            </span>
-                          ) : '-'}
-                        </td>
-                      </tr>
-                    ))}
+                    {document.agendaItems
+                      .filter((item) => item.category !== 'action_item' && !item.parentAgendaItemId) // Only main agenda items
+                      .map((item) => {
+                        const isExpanded = expandedItems.has(item.id);
+                        const hasDescription = !!item.description && item.category !== 'action_item';
+                        
+                        // Get action items for this agenda item
+                        const actionItems = document.agendaItems.filter(
+                          (ai) => ai.category === 'action_item' && ai.parentAgendaItemId === item.id
+                        );
+                        
+                        return (
+                          <React.Fragment key={item.id}>
+                            {/* Main Row */}
+                            <tr
+                              className={`border-b border-slate-100 dark:border-slate-700/50 hover:bg-slate-50 dark:hover:bg-slate-800/30 print:border-b print:border-slate-300 print:hover:bg-transparent ${
+                                hasDescription ? 'cursor-pointer' : ''
+                              }`}
+                              onClick={hasDescription ? () => toggleItem(item.id) : undefined}
+                            >
+                              <td className="px-4 py-3 text-sm font-medium text-slate-900 dark:text-slate-100 print:text-black print:border-r print:border-slate-300">
+                                <div className="flex items-center gap-2">
+                                  {item.displayNumber || item.itemNumber}
+                                  {hasDescription && (
+                                    <svg
+                                      className={`h-4 w-4 text-slate-400 transition-transform print:hidden ${
+                                        isExpanded ? 'rotate-180' : ''
+                                      }`}
+                                      fill="none"
+                                      viewBox="0 0 24 24"
+                                      stroke="currentColor"
+                                    >
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                                    </svg>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3 text-sm font-medium text-slate-900 dark:text-slate-100 print:text-black print:border-r print:border-slate-300">
+                                {item.title}
+                              </td>
+                              <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
+                                <span className="capitalize">{item.category.replace('_', ' ')}</span>
+                              </td>
+                              <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
+                                {/* Action Items Column - Show action items here */}
+                                {actionItems.length > 0 ? (
+                                  <div className="space-y-2">
+                                    {actionItems.map((actionItem) => (
+                                      <div key={actionItem.id} className="flex items-center gap-2 flex-wrap">
+                                        <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 print:text-black">
+                                          {actionItem.displayNumber || actionItem.itemNumber}:
+                                        </span>
+                                        <span className="font-medium">{actionItem.title}</span>
+                                        {actionItem.taskId && (
+                                          <a 
+                                            href={`/tasks/${actionItem.taskId}`}
+                                            className="text-xs text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 print:text-black underline print:no-underline"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              navigate(`/tasks/${actionItem.taskId}`);
+                                            }}
+                                          >
+                                            View Task
+                                          </a>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  '-'
+                                )}
+                              </td>
+                              <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
+                                {/* Show assignee from first action item if exists */}
+                                {actionItems.length > 0 ? actionItems[0].assignedTo?.name || '-' : '-'}
+                              </td>
+                              <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
+                                {/* Show report to from first action item if exists */}
+                                {actionItems.length > 0 ? actionItems[0].reportTo?.name || '-' : '-'}
+                              </td>
+                              <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
+                                {/* Show due date from first action item if exists */}
+                                {actionItems.length > 0 && actionItems[0].dueDate 
+                                  ? format(new Date(actionItems[0].dueDate), 'MMM d, yyyy') 
+                                  : '-'}
+                              </td>
+                              <td className="px-4 py-3 text-sm print:text-black">
+                                {/* Show priority from first action item if exists */}
+                                {actionItems.length > 0 && actionItems[0].priority ? (
+                                  <span className={`capitalize ${
+                                    actionItems[0].priority === 'urgent' || actionItems[0].priority === 'high' ? 'text-red-600 dark:text-red-400 print:text-black' :
+                                    actionItems[0].priority === 'medium' ? 'text-amber-600 dark:text-amber-400 print:text-black' :
+                                    'text-green-600 dark:text-green-400 print:text-black'
+                                  }`}>
+                                    {actionItems[0].priority}
+                                  </span>
+                                ) : '-'}
+                              </td>
+                            </tr>
+                            
+                            {/* Description Row - Only for non-action items */}
+                            {hasDescription && (
+                              <tr className={`print:table-row ${isExpanded ? 'table-row' : 'hidden'}`}>
+                                <td colSpan={8} className="px-4 py-3 bg-slate-50 dark:bg-slate-800/30 print:bg-transparent print:border-b print:border-slate-300">
+                                  <div className="pl-6 border-l-2 border-indigo-200 dark:border-indigo-800 print:border-l print:border-slate-300">
+                                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 print:text-black mb-1">
+                                      Description
+                                    </p>
+                                    <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300 print:text-black whitespace-pre-wrap">
+                                      {item.description}
+                                    </p>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
                   </tbody>
                 </table>
               </div>

@@ -135,9 +135,9 @@ const ChequeDetailModal: React.FC<ChequeDetailModalProps> = ({
                       <div className="text-slate-100 mt-1">{cheque.payeeName}</div>
                     </div>
                     <div>
-                      <label className="text-xs text-slate-400 uppercase">Due Date</label>
+                      <label className="text-xs text-slate-400 uppercase">Cheque Date</label>
                       <div className="text-slate-100 mt-1">
-                        {format(new Date(cheque.dueDate), 'MMM dd, yyyy')}
+                        {cheque.chequeDate ? format(new Date(cheque.chequeDate), 'MMM dd, yyyy') : 'N/A'}
                       </div>
                     </div>
                     <div>

@@ -6,6 +6,7 @@ export interface AdminUser {
   name: string;
   email: string;
   role: string;
+  additionalRoles?: string[];
   departmentId?: string;
   active: boolean;
   createdAt: string;
@@ -16,6 +17,7 @@ export interface AdminUserPayload {
   email: string;
   password?: string;
   role: string;
+  additionalRoles?: string[];
   departmentId?: string;
   active: boolean;
 }
@@ -25,6 +27,7 @@ export const createEmptyUserPayload = (): AdminUserPayload => ({
   email: '',
   password: '',
   role: 'assignee',
+  additionalRoles: [],
   departmentId: '',
   active: true,
 });

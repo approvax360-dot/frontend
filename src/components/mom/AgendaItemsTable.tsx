@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import ModernCalendar from '../shared/ModernCalendar';
+import SearchableUserSelect from '../SearchableUserSelect';
 
 interface User {
   id: string;
@@ -8,15 +9,18 @@ interface User {
 }
 
 interface AgendaItem {
-  itemNumber: number;
+  id?: string;
+  itemNumber: number | string; // Int in DB, but can be string in frontend
+  displayNumber?: string; // Computed hierarchical display: "1", "1.1", "1.2", etc.
   title: string;
   description: string;
   category: 'discussion' | 'decision' | 'action_item' | 'information';
-  actionRequired: boolean;
+  parentAgendaItemId?: string;
+  parentItemNumber?: string; // For frontend reference when creating
   assignedToId?: string;
+  reportToId?: string;
   dueDate?: string;
   priority?: 'low' | 'medium' | 'high' | 'urgent';
-  autoCreateTask: boolean;
   decision?: string;
   decisionMakerId?: string;
   decisionDate?: string;
@@ -35,53 +39,150 @@ const AgendaItemsTable = ({
   onItemsChange,
   users,
 }: AgendaItemsTableProps) => {
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
-  const [newItem, setNewItem] = useState<Partial<AgendaItem>>({
+  const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
+  const [newAgendaItem, setNewAgendaItem] = useState<Partial<AgendaItem>>({
     category: 'discussion',
-    autoCreateTask: true,
     followUpRequired: false,
   });
+  const [newActionItems, setNewActionItems] = useState<Map<string, Partial<AgendaItem>>>(new Map());
 
-  const addItem = () => {
-    if (!newItem.title?.trim()) return;
+  // Separate agenda items from action items
+  const agendaItems = items.filter((item) => item.category !== 'action_item' && !item.parentAgendaItemId);
+  const actionItemsByParent = new Map<string, AgendaItem[]>();
+  
+  items
+    .filter((item) => item.category === 'action_item' || item.parentAgendaItemId)
+    .forEach((item) => {
+      const parentKey = item.parentAgendaItemId || item.parentItemNumber || '';
+      if (!actionItemsByParent.has(parentKey)) {
+        actionItemsByParent.set(parentKey, []);
+      }
+      actionItemsByParent.get(parentKey)!.push(item);
+    });
 
+  const toggleExpand = (itemNumber: string) => {
+    const newExpanded = new Set(expandedItems);
+    if (newExpanded.has(itemNumber)) {
+      newExpanded.delete(itemNumber);
+    } else {
+      newExpanded.add(itemNumber);
+    }
+    setExpandedItems(newExpanded);
+  };
+
+  const addAgendaItem = () => {
+    if (!newAgendaItem.title?.trim()) return;
+
+    const itemNumber = String(agendaItems.length + 1);
     const item: AgendaItem = {
-      itemNumber: items.length + 1,
-      title: newItem.title || '',
-      description: newItem.description || '',
-      category: (newItem.category as any) || 'discussion',
-      actionRequired: newItem.actionRequired || false,
-      assignedToId: newItem.assignedToId,
-      dueDate: newItem.dueDate,
-      priority: newItem.priority,
-      autoCreateTask: newItem.autoCreateTask !== false,
-      decision: newItem.decision,
-      decisionMakerId: newItem.decisionMakerId,
-      decisionDate: newItem.decisionDate,
-      followUpRequired: newItem.followUpRequired || false,
-      followUpDate: newItem.followUpDate,
+      itemNumber,
+      title: newAgendaItem.title || '',
+      description: newAgendaItem.description || '',
+      category: (newAgendaItem.category as any) || 'discussion',
+      decision: newAgendaItem.decision,
+      decisionMakerId: newAgendaItem.decisionMakerId,
+      decisionDate: newAgendaItem.decisionDate,
+      followUpRequired: newAgendaItem.followUpRequired || false,
+      followUpDate: newAgendaItem.followUpDate,
     };
 
     onItemsChange([...items, item]);
-    setNewItem({
+    setNewAgendaItem({
       category: 'discussion',
-      actionRequired: false,
-      autoCreateTask: true,
       followUpRequired: false,
     });
   };
 
-  const removeItem = (index: number) => {
-    const updated = items.filter((_, i) => i !== index).map((item, idx) => ({
-      ...item,
-      itemNumber: idx + 1,
-    }));
-    onItemsChange(updated);
+  const addActionItem = (parentItemNumber: string) => {
+    const actionItem = newActionItems.get(parentItemNumber);
+    if (!actionItem?.title?.trim()) return;
+
+    const parentActions = actionItemsByParent.get(parentItemNumber) || [];
+    const subItemNumber = `${parentItemNumber}.${parentActions.length + 1}`;
+
+    const item: AgendaItem = {
+      itemNumber: subItemNumber,
+      title: actionItem.title || '',
+      description: actionItem.description || '',
+      category: 'action_item',
+      parentItemNumber,
+      assignedToId: actionItem.assignedToId,
+      reportToId: actionItem.reportToId,
+      dueDate: actionItem.dueDate,
+      priority: actionItem.priority,
+      followUpRequired: false,
+    };
+
+    onItemsChange([...items, item]);
+    const newMap = new Map(newActionItems);
+    newMap.delete(parentItemNumber);
+    setNewActionItems(newMap);
   };
 
-  const updateItem = (index: number, field: keyof AgendaItem, value: any) => {
-    const updated = [...items];
-    updated[index] = { ...updated[index], [field]: value };
+  const removeItem = (itemNumber: string | number) => {
+    // Normalize itemNumber to string for comparison
+    const targetItemNumber = String(itemNumber);
+    
+    // Remove the item and all its children (action items)
+    const updated = items.filter((item) => {
+      const itemNum = String(item.itemNumber);
+      const displayNum = item.displayNumber || itemNum;
+      
+      // Remove if it's the exact match
+      if (itemNum === targetItemNumber || displayNum === targetItemNumber) {
+        return false;
+      }
+      
+      // Remove action items that belong to this parent
+      // Check if displayNumber starts with parent (e.g., "1.1", "1.2" for parent "1")
+      if (displayNum.startsWith(`${targetItemNumber}.`)) {
+        return false;
+      }
+      
+      // Also check parentItemNumber
+      if (item.parentItemNumber) {
+        const parentNum = String(item.parentItemNumber);
+        if (parentNum === targetItemNumber) {
+          return false;
+        }
+      }
+      
+      return true;
+    });
+    
+    // Renumber remaining agenda items
+    const remainingAgendaItems = updated.filter((item) => item.category !== 'action_item' && !item.parentAgendaItemId);
+    const renumbered = updated.map((item) => {
+      if (item.category === 'action_item' || item.parentAgendaItemId) {
+        return item; // Keep action items as is for now
+      }
+      const newIndex = remainingAgendaItems.findIndex((ai) => {
+        const aiNum = String(ai.itemNumber);
+        const itemNum = String(item.itemNumber);
+        return aiNum === itemNum;
+      });
+      return {
+        ...item,
+        itemNumber: newIndex + 1, // Keep as number for consistency
+        displayNumber: String(newIndex + 1),
+      };
+    });
+
+    onItemsChange(renumbered);
+  };
+
+  const updateItem = (itemNumber: string | number, field: keyof AgendaItem, value: any) => {
+    const targetItemNumber = String(itemNumber);
+    const updated = items.map((item) => {
+      const itemNum = String(item.itemNumber);
+      const displayNum = item.displayNumber || itemNum;
+      
+      // Match by either itemNumber or displayNumber
+      if (itemNum === targetItemNumber || displayNum === targetItemNumber) {
+        return { ...item, [field]: value };
+      }
+      return item;
+    });
     onItemsChange(updated);
   };
 
@@ -115,357 +216,392 @@ const AgendaItemsTable = ({
 
   return (
     <div className="space-y-4">
-      {/* Table */}
-      <div className="overflow-x-auto rounded-lg border border-slate-200/60 dark:border-slate-700/60 bg-white/95 dark:bg-slate-800/60 backdrop-blur-sm">
-        <table className="w-full">
-          <thead className="bg-gradient-to-r from-slate-50 to-slate-100 dark:from-slate-800 dark:via-slate-700 dark:to-slate-800 border-b border-slate-200 dark:border-slate-700">
-            <tr>
-              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                #
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Agenda/Title
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Category
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Assignee
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Report To
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Due Date
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Priority
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Auto Task
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-            {items.map((item, index) => (
-              <tr
-                key={index}
-                className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
-              >
-                <td className="px-4 py-3 text-sm font-medium text-slate-900 dark:text-slate-100">
-                  {item.itemNumber}
-                </td>
-                <td className="px-4 py-3">
-                  <input
-                    id={`agenda-title-${index}`}
-                    name={`agenda-title-${index}`}
-                    type="text"
-                    value={item.title}
-                    onChange={(e) => updateItem(index, 'title', e.target.value)}
-                    className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
-                    placeholder="Agenda title"
-                  />
-                </td>
-                <td className="px-4 py-3">
-                  <select
-                    id={`agenda-category-${index}`}
-                    name={`agenda-category-${index}`}
-                    value={item.category}
-                    onChange={(e) =>
-                      updateItem(index, 'category', e.target.value)
-                    }
-                    className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
-                  >
-                    <option value="discussion">Discussion</option>
-                    <option value="decision">Decision</option>
-                    <option value="action_item">Action Item</option>
-                    <option value="information">Information</option>
-                  </select>
-                </td>
-                <td className="px-4 py-3">
-                  <select
-                    id={`agenda-assignee-${index}`}
-                    name={`agenda-assignee-${index}`}
-                    value={item.assignedToId || ''}
-                    onChange={(e) =>
-                      updateItem(
-                        index,
-                        'assignedToId',
-                        e.target.value || undefined
-                      )
-                    }
-                    className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
-                  >
-                    <option value="">Select...</option>
-                    {users.map((user) => (
-                      <option key={user.id} value={user.id}>
-                        {user.name}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td className="px-4 py-3">
-                  <select
-                    id={`agenda-decision-maker-${index}`}
-                    name={`agenda-decision-maker-${index}`}
-                    value={item.decisionMakerId || ''}
-                    onChange={(e) =>
-                      updateItem(
-                        index,
-                        'decisionMakerId',
-                        e.target.value || undefined
-                      )
-                    }
-                    className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
-                  >
-                    <option value="">Select...</option>
-                    {users.map((user) => (
-                      <option key={user.id} value={user.id}>
-                        {user.name}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td className="px-4 py-3">
-                  <ModernCalendar
-                    value={
-                      item.dueDate ? new Date(item.dueDate) : undefined
-                    }
-                    onChange={(date) => {
-                      if (date) {
-                        updateItem(
-                          index,
-                          'dueDate',
-                          date.toISOString().split('T')[0]
-                        );
-                      } else {
-                        updateItem(index, 'dueDate', undefined);
-                      }
-                    }}
-                    placeholder="Select date"
-                  />
-                </td>
-                <td className="px-4 py-3">
-                  <select
-                    id={`agenda-priority-${index}`}
-                    name={`agenda-priority-${index}`}
-                    value={item.priority || ''}
-                    onChange={(e) =>
-                      updateItem(index, 'priority', e.target.value || undefined)
-                    }
-                    className={`w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 ${getPriorityColor(item.priority)}`}
-                  >
-                    <option value="">-</option>
-                    <option value="low">Low</option>
-                    <option value="medium">Medium</option>
-                    <option value="high">High</option>
-                    <option value="urgent">Urgent</option>
-                  </select>
-                </td>
-                <td className="px-4 py-3">
-                  <label htmlFor={`auto-task-${index}`} className="flex items-center gap-2">
-                    <input
-                      id={`auto-task-${index}`}
-                      type="checkbox"
-                      checked={item.autoCreateTask}
-                      onChange={(e) =>
-                        updateItem(index, 'autoCreateTask', e.target.checked)
-                      }
-                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-700"
-                    />
-                    <span className="text-xs text-slate-600 dark:text-slate-400">
-                      Auto Task
-                    </span>
-                  </label>
-                </td>
-                <td className="px-4 py-3">
-                  <button
-                    type="button"
-                    onClick={() => removeItem(index)}
-                    className="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 transition-colors"
-                    aria-label="Remove item"
-                  >
-                    <svg
-                      className="h-5 w-5"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+      {/* Agenda Items Section */}
+      <div className="space-y-3">
+        <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+          Agenda Items
+        </h3>
+
+        {agendaItems.map((item) => {
+          const isExpanded = expandedItems.has(item.itemNumber);
+          const actionItems = actionItemsByParent.get(item.itemNumber) || [];
+          const isAddingAction = newActionItems.has(item.itemNumber);
+          const newActionItem = newActionItems.get(item.itemNumber) || {};
+
+          return (
+            <div
+              key={item.itemNumber}
+              className="rounded-lg border border-slate-200/60 dark:border-slate-700/60 bg-white/95 dark:bg-slate-800/60 backdrop-blur-sm overflow-hidden"
+            >
+              {/* Main Agenda Item */}
+              <div className="p-4">
+                <div className="flex items-start gap-3">
+                  <div className="flex-shrink-0 w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-sm font-semibold text-indigo-700 dark:text-indigo-300">
+                    {item.itemNumber}
+                  </div>
+                  <div className="flex-1 space-y-3">
+                    <div className="flex items-start gap-2">
+                      <input
+                        type="text"
+                        value={item.title}
+                        onChange={(e) => updateItem(item.itemNumber, 'title', e.target.value)}
+                        className="flex-1 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                        placeholder="Agenda item title"
                       />
-                    </svg>
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                      <select
+                        value={item.category}
+                        onChange={(e) => updateItem(item.itemNumber, 'category', e.target.value)}
+                        className={`rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 ${getCategoryColor(item.category)}`}
+                      >
+                        <option value="discussion">Discussion</option>
+                        <option value="decision">Decision</option>
+                        <option value="action_item">Action Item</option>
+                        <option value="information">Information</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => removeItem(item.displayNumber || item.itemNumber)}
+                        className="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 transition-colors p-2"
+                        aria-label="Remove item"
+                      >
+                        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                      </button>
+                    </div>
+
+                    <textarea
+                      value={item.description || ''}
+                      onChange={(e) => updateItem(item.itemNumber, 'description', e.target.value)}
+                      rows={2}
+                      placeholder="Description..."
+                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 resize-y"
+                    />
+
+                    {/* Decision Fields (only for decision category) */}
+                    {item.category === 'decision' && (
+                      <div className="grid grid-cols-1 gap-3 md:grid-cols-3 pt-2 border-t border-slate-200 dark:border-slate-700">
+                        <div className="md:col-span-3">
+                          <input
+                            type="text"
+                            value={item.decision || ''}
+                            onChange={(e) => updateItem(item.itemNumber, 'decision', e.target.value)}
+                            placeholder="Decision"
+                            className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                          />
+                        </div>
+                        <div>
+                          <SearchableUserSelect
+                            users={users}
+                            value={item.decisionMakerId || null}
+                            onChange={(userId) => updateItem(item.itemNumber, 'decisionMakerId', userId || undefined)}
+                            placeholder="Decision Maker"
+                            className="text-sm"
+                          />
+                        </div>
+                        <div>
+                          <ModernCalendar
+                            value={item.decisionDate ? new Date(item.decisionDate) : undefined}
+                            onChange={(date) => {
+                              updateItem(item.itemNumber, 'decisionDate', date ? date.toISOString().split('T')[0] : undefined);
+                            }}
+                            placeholder="Decision Date"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Action Items Section */}
+                    {actionItems.length > 0 && (
+                      <div className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2">
+                        {actionItems.map((actionItem) => (
+                          <div
+                            key={actionItem.itemNumber}
+                            className="ml-4 pl-4 border-l-2 border-indigo-300 dark:border-indigo-700 rounded-r-lg bg-indigo-50/50 dark:bg-indigo-900/10 p-3 space-y-2"
+                          >
+                            <div className="flex items-start gap-2">
+                              <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                                {actionItem.displayNumber || actionItem.itemNumber}
+                              </span>
+                              <input
+                                type="text"
+                                value={actionItem.title}
+                                onChange={(e) => updateItem(actionItem.itemNumber, 'title', e.target.value)}
+                                className="flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                                placeholder="Action item title"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => removeItem(actionItem.displayNumber || actionItem.itemNumber)}
+                                className="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 transition-colors p-1"
+                              >
+                                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                </svg>
+                              </button>
+                            </div>
+                            <textarea
+                              value={actionItem.description || ''}
+                              onChange={(e) => updateItem(actionItem.itemNumber, 'description', e.target.value)}
+                              rows={2}
+                              placeholder="Description..."
+                              className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 resize-y"
+                            />
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <SearchableUserSelect
+                                  users={users}
+                                  value={actionItem.assignedToId || null}
+                                  onChange={(userId) => updateItem(actionItem.itemNumber, 'assignedToId', userId || undefined)}
+                                  placeholder="Assignee"
+                                  className="text-xs"
+                                />
+                              </div>
+                              <div>
+                                <SearchableUserSelect
+                                  users={users}
+                                  value={actionItem.reportToId || null}
+                                  onChange={(userId) => updateItem(actionItem.itemNumber, 'reportToId', userId || undefined)}
+                                  placeholder="Report To"
+                                  className="text-xs"
+                                />
+                              </div>
+                              <div>
+                                <ModernCalendar
+                                  value={actionItem.dueDate ? new Date(actionItem.dueDate) : undefined}
+                                  onChange={(date) => {
+                                    updateItem(actionItem.itemNumber, 'dueDate', date ? date.toISOString().split('T')[0] : undefined);
+                                  }}
+                                  placeholder="Due Date"
+                                />
+                              </div>
+                              <div>
+                                <select
+                                  value={actionItem.priority || ''}
+                                  onChange={(e) => updateItem(actionItem.itemNumber, 'priority', e.target.value || undefined)}
+                                  className={`w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 ${getPriorityColor(actionItem.priority)}`}
+                                >
+                                  <option value="">Priority</option>
+                                  <option value="low">Low</option>
+                                  <option value="medium">Medium</option>
+                                  <option value="high">High</option>
+                                  <option value="urgent">Urgent</option>
+                                </select>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Add Action Item Form */}
+                    {isAddingAction ? (
+                      <div className="ml-4 pl-4 border-l-2 border-indigo-300 dark:border-indigo-700 rounded-r-lg bg-indigo-50/50 dark:bg-indigo-900/10 p-3 space-y-2">
+                        <input
+                          type="text"
+                          value={newActionItem.title || ''}
+                          onChange={(e) => {
+                            const newMap = new Map(newActionItems);
+                            newMap.set(item.itemNumber, { ...newActionItem, title: e.target.value });
+                            setNewActionItems(newMap);
+                          }}
+                          placeholder="Action item title"
+                          className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                        />
+                        <textarea
+                          value={newActionItem.description || ''}
+                          onChange={(e) => {
+                            const newMap = new Map(newActionItems);
+                            newMap.set(item.itemNumber, { ...newActionItem, description: e.target.value });
+                            setNewActionItems(newMap);
+                          }}
+                          rows={2}
+                          placeholder="Description..."
+                          className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 resize-y"
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <SearchableUserSelect
+                              users={users}
+                              value={newActionItem.assignedToId || null}
+                              onChange={(userId) => {
+                                const newMap = new Map(newActionItems);
+                                newMap.set(item.itemNumber, { ...newActionItem, assignedToId: userId || undefined });
+                                setNewActionItems(newMap);
+                              }}
+                              placeholder="Assignee"
+                              className="text-xs"
+                            />
+                          </div>
+                          <div>
+                            <SearchableUserSelect
+                              users={users}
+                              value={newActionItem.reportToId || null}
+                              onChange={(userId) => {
+                                const newMap = new Map(newActionItems);
+                                newMap.set(item.itemNumber, { ...newActionItem, reportToId: userId || undefined });
+                                setNewActionItems(newMap);
+                              }}
+                              placeholder="Report To"
+                              className="text-xs"
+                            />
+                          </div>
+                          <div>
+                            <ModernCalendar
+                              value={newActionItem.dueDate ? new Date(newActionItem.dueDate) : undefined}
+                              onChange={(date) => {
+                                const newMap = new Map(newActionItems);
+                                newMap.set(item.itemNumber, { ...newActionItem, dueDate: date ? date.toISOString().split('T')[0] : undefined });
+                                setNewActionItems(newMap);
+                              }}
+                              placeholder="Due Date"
+                            />
+                          </div>
+                          <div>
+                            <select
+                              value={newActionItem.priority || ''}
+                              onChange={(e) => {
+                                const newMap = new Map(newActionItems);
+                                newMap.set(item.itemNumber, { ...newActionItem, priority: e.target.value as any || undefined });
+                                setNewActionItems(newMap);
+                              }}
+                              className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800"
+                            >
+                              <option value="">Priority</option>
+                              <option value="low">Low</option>
+                              <option value="medium">Medium</option>
+                              <option value="high">High</option>
+                              <option value="urgent">Urgent</option>
+                            </select>
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => addActionItem(item.itemNumber)}
+                            disabled={!newActionItem.title?.trim()}
+                            className="flex-1 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            Add Action Item
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const newMap = new Map(newActionItems);
+                              newMap.delete(item.itemNumber);
+                              setNewActionItems(newMap);
+                            }}
+                            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const newMap = new Map(newActionItems);
+                          newMap.set(item.itemNumber, {});
+                          setNewActionItems(newMap);
+                        }}
+                        className="mt-2 flex items-center gap-2 text-sm text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 transition-colors"
+                      >
+                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                        </svg>
+                        Add Action Item
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
-      {/* Add New Item Form */}
+      {/* Add New Agenda Item Form */}
       <div className="rounded-lg border border-slate-200/60 dark:border-slate-700/60 bg-slate-50/95 dark:bg-slate-800/40 backdrop-blur-sm p-4">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
           Add New Agenda Item
         </h3>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-          <div className="md:col-span-2">
-            <input
-              id="new-agenda-title"
-              name="new-agenda-title"
-              type="text"
-              value={newItem.title || ''}
-              onChange={(e) =>
-                setNewItem({ ...newItem, title: e.target.value })
-              }
-              placeholder="Agenda Item Title *"
-              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
-            />
-          </div>
-          <div>
-            <select
-              id="new-agenda-category"
-              name="new-agenda-category"
-              value={newItem.category || 'discussion'}
-              onChange={(e) =>
-                setNewItem({ ...newItem, category: e.target.value as any })
-              }
-              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
-            >
-              <option value="discussion">Discussion</option>
-              <option value="decision">Decision</option>
-              <option value="action_item">Action Item</option>
-              <option value="information">Information</option>
-            </select>
-          </div>
-          <div className="md:col-span-2 lg:col-span-3">
-            <textarea
-              id="new-agenda-description"
-              name="new-agenda-description"
-              value={newItem.description || ''}
-              onChange={(e) =>
-                setNewItem({ ...newItem, description: e.target.value })
-              }
-              rows={2}
-              placeholder="Description (optional)"
-              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
-            />
-          </div>
-          <div>
-                <select
-                  id="new-agenda-assignee"
-                  name="new-agenda-assignee"
-                  value={newItem.assignedToId || ''}
-                  onChange={(e) =>
-                    setNewItem({
-                      ...newItem,
-                      assignedToId: e.target.value || undefined,
-                    })
-                  }
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
-                >
-                  <option value="">Assign To</option>
-                  {users.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <select
-                  id="new-agenda-decision-maker"
-                  name="new-agenda-decision-maker"
-                  value={newItem.decisionMakerId || ''}
-                  onChange={(e) =>
-                    setNewItem({
-                      ...newItem,
-                      decisionMakerId: e.target.value || undefined,
-                    })
-                  }
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
-                >
-                  <option value="">Report To</option>
-                  {users.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <ModernCalendar
-                  value={
-                    newItem.dueDate ? new Date(newItem.dueDate) : undefined
-                  }
-                  onChange={(date) => {
-                    if (date) {
-                      setNewItem({
-                        ...newItem,
-                        dueDate: date.toISOString().split('T')[0],
-                      });
-                    } else {
-                      setNewItem({ ...newItem, dueDate: undefined });
-                    }
-                  }}
-                  placeholder="Due Date"
-                />
-              </div>
-              <div>
-                <select
-                  id="new-agenda-priority"
-                  name="new-agenda-priority"
-                  value={newItem.priority || ''}
-                  onChange={(e) =>
-                    setNewItem({
-                      ...newItem,
-                      priority: (e.target.value as any) || undefined,
-                    })
-                  }
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
-                >
-                  <option value="">Priority</option>
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                  <option value="urgent">Urgent</option>
-                </select>
-              </div>
-              <div className="flex items-center gap-2">
-                <label htmlFor="auto-create-task-new" className="flex items-center gap-2">
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="md:col-span-2">
+              <input
+                type="text"
+                value={newAgendaItem.title || ''}
+                onChange={(e) => setNewAgendaItem({ ...newAgendaItem, title: e.target.value })}
+                placeholder="Agenda Item Title *"
+                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+              />
+            </div>
+            <div>
+              <select
+                value={newAgendaItem.category || 'discussion'}
+                onChange={(e) => setNewAgendaItem({ ...newAgendaItem, category: e.target.value as any })}
+                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="discussion">Discussion</option>
+                <option value="decision">Decision</option>
+                <option value="action_item">Action Item</option>
+                <option value="information">Information</option>
+              </select>
+            </div>
+            <div className="md:col-span-2">
+              <textarea
+                value={newAgendaItem.description || ''}
+                onChange={(e) => setNewAgendaItem({ ...newAgendaItem, description: e.target.value })}
+                rows={2}
+                placeholder="Description (optional)"
+                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+              />
+            </div>
+            {newAgendaItem.category === 'decision' && (
+              <>
+                <div className="md:col-span-2">
                   <input
-                    id="auto-create-task-new"
-                    type="checkbox"
-                    checked={newItem.autoCreateTask !== false}
-                    onChange={(e) =>
-                      setNewItem({ ...newItem, autoCreateTask: e.target.checked })
-                    }
-                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-700"
+                    type="text"
+                    value={newAgendaItem.decision || ''}
+                    onChange={(e) => setNewAgendaItem({ ...newAgendaItem, decision: e.target.value })}
+                    placeholder="Decision"
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
                   />
-                  <span className="text-sm text-slate-700 dark:text-slate-300">
-                    Auto-create Task
-                  </span>
-                </label>
-              </div>
+                </div>
+                <div>
+                  <SearchableUserSelect
+                    users={users}
+                    value={newAgendaItem.decisionMakerId || null}
+                    onChange={(userId) => setNewAgendaItem({ ...newAgendaItem, decisionMakerId: userId || undefined })}
+                    placeholder="Decision Maker"
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <ModernCalendar
+                    value={newAgendaItem.decisionDate ? new Date(newAgendaItem.decisionDate) : undefined}
+                    onChange={(date) => {
+                      setNewAgendaItem({ ...newAgendaItem, decisionDate: date ? date.toISOString().split('T')[0] : undefined });
+                    }}
+                    placeholder="Decision Date"
+                  />
+                </div>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={addAgendaItem}
+            disabled={!newAgendaItem.title?.trim()}
+            className="w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-indigo-500 dark:hover:bg-indigo-600"
+          >
+            Add Agenda Item
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={addItem}
-          disabled={!newItem.title?.trim()}
-          className="mt-4 w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-indigo-500 dark:hover:bg-indigo-600"
-        >
-          Add Agenda Item
-        </button>
       </div>
     </div>
   );
 };
 
 export default AgendaItemsTable;
-

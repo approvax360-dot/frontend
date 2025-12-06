@@ -118,6 +118,8 @@ const TasksToolbar = ({
     toggleAssignee,
     selectedFlags,
     toggleFlag,
+    selectedDepartments,
+    toggleDepartment,
     startDateFrom,
     startDateTo,
     setStartDateRange,
@@ -126,6 +128,10 @@ const TasksToolbar = ({
     setDueDateRange,
     showOverdueOnly,
     toggleOverdueFilter,
+    showParentRecurringOnly,
+    toggleParentRecurringFilter,
+    showChildTasksOnly,
+    toggleChildTasksFilter,
     clearAllFilters,
   } = useFilterStore();
   
@@ -134,9 +140,13 @@ const TasksToolbar = ({
   const [statusOpen, setStatusOpen] = useState(false);
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const [flagOpen, setFlagOpen] = useState(false);
+  const [departmentOpen, setDepartmentOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [quickFiltersOpen, setQuickFiltersOpen] = useState(false);
   const [flags, setFlags] = useState<Flag[]>([]);
   const [flagsLoading, setFlagsLoading] = useState(false);
+  const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
+  const [departmentsLoading, setDepartmentsLoading] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
@@ -170,6 +180,29 @@ const TasksToolbar = ({
     };
 
     fetchFlags();
+  }, []);
+
+  // Fetch departments from API
+  useEffect(() => {
+    const fetchDepartments = async () => {
+      try {
+        setDepartmentsLoading(true);
+        const response = await api.get('/departments');
+        const departmentsData = Array.isArray(response.data) ? response.data : [];
+        // Filter out discontinued departments and sort by name
+        const activeDepartments = departmentsData
+          .filter((dept: any) => !dept.isDiscontinued)
+          .sort((a: any, b: any) => a.name.localeCompare(b.name));
+        setDepartments(activeDepartments);
+      } catch (error) {
+        console.error('Failed to fetch departments:', error);
+        setDepartments([]);
+      } finally {
+        setDepartmentsLoading(false);
+      }
+    };
+
+    fetchDepartments();
   }, []);
 
   useEffect(() => {
@@ -221,6 +254,15 @@ const TasksToolbar = ({
       });
     });
 
+    selectedDepartments.forEach((departmentId) => {
+      const department = departments.find((d) => d.id === departmentId);
+      chips.push({
+        key: `department-${departmentId}`,
+        label: `Department: ${department?.name ?? departmentId}`,
+        remove: () => toggleDepartment(departmentId),
+      });
+    });
+
     if (startDateFrom || startDateTo) {
       chips.push({
         key: 'start-range',
@@ -245,29 +287,52 @@ const TasksToolbar = ({
       });
     }
 
+    if (showParentRecurringOnly) {
+      chips.push({
+        key: 'parent-recurring',
+        label: 'Parent Recurring Tasks',
+        remove: () => toggleParentRecurringFilter(),
+      });
+    }
+
+    if (showChildTasksOnly) {
+      chips.push({
+        key: 'child-tasks',
+        label: 'Child Tasks',
+        remove: () => toggleChildTasksFilter(),
+      });
+    }
+
     return chips;
   }, [
     selectedStatuses,
     selectedAssignees,
     selectedFlags,
+    selectedDepartments,
     startDateFrom,
     startDateTo,
     dueDateFrom,
     dueDateTo,
     showOverdueOnly,
+    showParentRecurringOnly,
+    showChildTasksOnly,
     users,
     toggleStatus,
     toggleAssignee,
     toggleFlag,
+    toggleDepartment,
     setStartDateRange,
     setDueDateRange,
     toggleOverdueFilter,
+    toggleParentRecurringFilter,
+    toggleChildTasksFilter,
     flags,
+    departments,
   ]);
 
   const hasFilters = filterChips.length > 0;
-  const totalFilterCount = selectedStatuses.length + selectedAssignees.length + selectedFlags.length + 
-    (startDateFrom || startDateTo ? 1 : 0) + (dueDateFrom || dueDateTo ? 1 : 0) + (showOverdueOnly ? 1 : 0);
+  const totalFilterCount = selectedStatuses.length + selectedAssignees.length + selectedFlags.length + selectedDepartments.length + 
+    (startDateFrom || startDateTo ? 1 : 0) + (dueDateFrom || dueDateTo ? 1 : 0) + (showOverdueOnly ? 1 : 0) + (showParentRecurringOnly ? 1 : 0) + (showChildTasksOnly ? 1 : 0);
 
   return (
     <div className="space-y-3 px-4 py-4 sm:px-6">
@@ -286,6 +351,7 @@ const TasksToolbar = ({
                   setStatusOpen(false);
                   setAssigneeOpen(false);
                   setFlagOpen(false);
+                  setDepartmentOpen(false);
                 }}
                 className={`flex w-full items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-cyan-400 ${
                   hasFilters
@@ -395,12 +461,41 @@ const TasksToolbar = ({
                                 <input
                                   type="checkbox"
                                   className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
-                                  checked={selectedFlags.includes(flagIdentifier)}
-                                  onChange={() => toggleFlag(flagIdentifier)}
+                                  checked={selectedFlags.includes(flagIdentifier as TaskFlag)}
+                                  onChange={() => toggleFlag(flagIdentifier as TaskFlag)}
                                 />
                               </label>
                             );
                           })
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Department Filter */}
+                    <div className="mb-4">
+                      <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                        Department
+                      </p>
+                      <div className="max-h-48 overflow-y-auto space-y-1.5">
+                        {departmentsLoading ? (
+                          <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">Loading departments...</div>
+                        ) : departments.length === 0 ? (
+                          <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">No departments available</div>
+                        ) : (
+                          departments.map((department) => (
+                            <label
+                              key={department.id}
+                              className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2.5 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80"
+                            >
+                              <span>{department.name}</span>
+                              <input
+                                type="checkbox"
+                                className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
+                                checked={selectedDepartments.includes(department.id)}
+                                onChange={() => toggleDepartment(department.id)}
+                              />
+                            </label>
+                          ))
                         )}
                       </div>
                     </div>
@@ -510,21 +605,70 @@ const TasksToolbar = ({
               )}
             </div>
 
-            {/* Overdue Filter Button - Mobile */}
+            {/* Quick Filters Dropdown - Mobile */}
+            <div className="relative">
             <button
               type="button"
-              onClick={toggleOverdueFilter}
+                onClick={() => {
+                  setQuickFiltersOpen(!quickFiltersOpen);
+                  setFiltersOpen(false);
+                }}
               className={`flex items-center gap-2 rounded-xl border px-3 py-3 text-sm font-medium transition ${
-                showOverdueOnly
-                  ? 'border-red-500/60 dark:border-red-500/60 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-200'
+                  showOverdueOnly || showParentRecurringOnly || showChildTasksOnly
+                    ? 'border-cyan-500/60 dark:border-cyan-500/60 bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-200'
                   : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-300'
               }`}
             >
               <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
               </svg>
-              <span className="hidden sm:inline">Overdue</span>
+                <span className="hidden sm:inline">Quick</span>
+                {(showOverdueOnly || showParentRecurringOnly || showChildTasksOnly) && (
+                  <span className="rounded-full bg-cyan-100 dark:bg-cyan-500/30 px-2 py-0.5 text-xs text-cyan-700 dark:text-cyan-100">
+                    {(showOverdueOnly ? 1 : 0) + (showParentRecurringOnly ? 1 : 0) + (showChildTasksOnly ? 1 : 0)}
+                  </span>
+                )}
+                <DropdownCaret open={quickFiltersOpen} />
             </button>
+              {quickFiltersOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setQuickFiltersOpen(false)}
+                  />
+                  <div className="absolute right-0 top-full z-40 mt-2 w-56 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-2 shadow-2xl shadow-cyan-900/40 backdrop-blur">
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80">
+                      <span className="flex items-center gap-2">
+                        <svg className="h-4 w-4 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                        </svg>
+                        Overdue Only
+                      </span>
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-red-400 focus:ring-red-400"
+                        checked={showOverdueOnly}
+                        onChange={() => toggleOverdueFilter()}
+                      />
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80">
+                      <span className="flex items-center gap-2">
+                        <span className="inline-flex items-center justify-center rounded-full bg-cyan-100 dark:bg-cyan-900/30 px-1.5 py-0.5">
+                          <span className="text-xs font-semibold text-cyan-600 dark:text-cyan-400">P</span>
+                        </span>
+                        Parent Recurring
+                      </span>
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
+                        checked={showParentRecurringOnly}
+                        onChange={() => toggleParentRecurringFilter()}
+                      />
+                    </label>
+                  </div>
+                </>
+              )}
+            </div>
 
             {/* Me Mode and Refresh - if provided */}
             {onToggleMeMode && (
@@ -610,6 +754,7 @@ const TasksToolbar = ({
                   setStatusOpen((open) => !open);
                   setAssigneeOpen(false);
                   setFlagOpen(false);
+                  setDepartmentOpen(false);
                 }}
               />
               {statusOpen && (
@@ -653,6 +798,7 @@ const TasksToolbar = ({
                   setAssigneeOpen((open) => !open);
                   setStatusOpen(false);
                   setFlagOpen(false);
+                  setDepartmentOpen(false);
                 }}
               />
               {assigneeOpen && (
@@ -696,6 +842,7 @@ const TasksToolbar = ({
                   setFlagOpen((open) => !open);
                   setStatusOpen(false);
                   setAssigneeOpen(false);
+                  setDepartmentOpen(false);
                 }}
               />
               {flagOpen && (
@@ -740,8 +887,8 @@ const TasksToolbar = ({
                           <input
                             type="checkbox"
                             className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
-                                checked={selectedFlags.includes(flagIdentifier)}
-                                onChange={() => toggleFlag(flagIdentifier)}
+                                checked={selectedFlags.includes(flagIdentifier as TaskFlag)}
+                                onChange={() => toggleFlag(flagIdentifier as TaskFlag)}
                           />
                         </label>
                           );
@@ -799,21 +946,86 @@ const TasksToolbar = ({
               </div>
             </div>
 
-            {/* Overdue Filter Button - Desktop */}
+            {/* Quick Filters Dropdown - Desktop */}
+            <div className="relative">
             <button
               type="button"
-              onClick={toggleOverdueFilter}
-              className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-red-400 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-slate-900 ${
-                showOverdueOnly
-                  ? 'border-red-500/60 dark:border-red-500/60 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-200'
+                onClick={() => {
+                  setQuickFiltersOpen(!quickFiltersOpen);
+                  setStatusOpen(false);
+                  setAssigneeOpen(false);
+                  setFlagOpen(false);
+                }}
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-slate-900 ${
+                  showOverdueOnly || showParentRecurringOnly || showChildTasksOnly
+                    ? 'border-cyan-500/60 dark:border-cyan-500/60 bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-200'
                   : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800/80'
               }`}
             >
               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
               </svg>
-              Overdue
+                Quick
+                {(showOverdueOnly || showParentRecurringOnly || showChildTasksOnly) && (
+                  <span className="rounded-full bg-cyan-100 dark:bg-cyan-500/30 px-2 py-0.5 text-xs text-cyan-700 dark:text-cyan-100">
+                    {(showOverdueOnly ? 1 : 0) + (showParentRecurringOnly ? 1 : 0) + (showChildTasksOnly ? 1 : 0)}
+                  </span>
+                )}
+                <DropdownCaret open={quickFiltersOpen} />
             </button>
+              {quickFiltersOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setQuickFiltersOpen(false)}
+                  />
+                  <div className="absolute left-0 top-full z-40 mt-2 w-56 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-2 shadow-2xl shadow-cyan-900/40 backdrop-blur">
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80">
+                      <span className="flex items-center gap-2">
+                        <svg className="h-4 w-4 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                        </svg>
+                        Overdue Only
+                      </span>
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-red-400 focus:ring-red-400"
+                        checked={showOverdueOnly}
+                        onChange={() => toggleOverdueFilter()}
+                      />
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80">
+                      <span className="flex items-center gap-2">
+                        <span className="inline-flex items-center justify-center rounded-full bg-cyan-100 dark:bg-cyan-900/30 px-1.5 py-0.5">
+                          <span className="text-xs font-semibold text-cyan-600 dark:text-cyan-400">P</span>
+                        </span>
+                        Parent Recurring
+                      </span>
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
+                        checked={showParentRecurringOnly}
+                        onChange={() => toggleParentRecurringFilter()}
+                      />
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80">
+                      <span className="flex items-center gap-2">
+                        <svg className="h-4 w-4 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
+                        </svg>
+                        Child Tasks
+                      </span>
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-blue-400 focus:ring-blue-400"
+                        checked={showChildTasksOnly}
+                        onChange={() => toggleChildTasksFilter()}
+                      />
+                    </label>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
 

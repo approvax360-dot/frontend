@@ -25,6 +25,7 @@ const DEFAULT_COLUMNS: ColumnConfig[] = [
   { key: 'title', label: 'Task', visible: true, width: 300, order: 0 },
   { key: 'status', label: 'Status', visible: true, width: 140, order: 1 },
   { key: 'assignee', label: 'Assignee', visible: true, width: 150, order: 2 },
+  { key: 'assigneeDepartment', label: "Assignee's Department", visible: true, width: 180, order: 2.5 },
   { key: 'flag', label: 'Flag', visible: true, width: 120, order: 3 },
   { key: 'startDate', label: 'Start Date', visible: true, width: 120, order: 4 },
   { key: 'dueDate', label: 'End Date', visible: true, width: 120, order: 5 },

@@ -19,15 +19,18 @@ interface Department {
 }
 
 interface AgendaItem {
-  itemNumber: number;
+  id?: string;
+  itemNumber: number | string; // Int in DB, but can be string in frontend
+  displayNumber?: string; // Computed hierarchical display: "1", "1.1", "1.2", etc.
   title: string;
   description: string;
   category: 'discussion' | 'decision' | 'action_item' | 'information';
-  actionRequired: boolean;
+  parentAgendaItemId?: string;
+  parentItemNumber?: string; // For frontend reference when creating
   assignedToId?: string;
+  reportToId?: string;
   dueDate?: string;
   priority?: 'low' | 'medium' | 'high' | 'urgent';
-  autoCreateTask: boolean;
   decision?: string;
   decisionMakerId?: string;
   decisionDate?: string;
@@ -115,9 +118,9 @@ const CreateMOMPage = () => {
       const response = await api.get(`/documents/${id}`);
       const doc = response.data;
       
-      // Check if document is draft and can be edited
-      if (doc.status !== 'draft') {
-        alert('Only draft documents can be edited');
+      // Check if document can be edited (draft or changes_requested)
+      if (doc.status !== 'draft' && doc.status !== 'changes_requested') {
+        alert('Only draft documents or documents with changes requested can be edited');
         navigate('/documents');
         return;
       }
@@ -149,18 +152,21 @@ const CreateMOMPage = () => {
         setCcParticipants(allParticipants.filter((p: Participant) => p.role === 'cc'));
       }
       
-      // Load agenda items
+      // Load agenda items (including action items)
       if (doc.agendaItems) {
         setAgendaItems(doc.agendaItems.map((item: any) => ({
+          id: item.id,
           itemNumber: item.itemNumber || 0,
+          displayNumber: item.displayNumber || String(item.itemNumber || ''),
           title: item.title || '',
           description: item.description || '',
           category: (item.category as any) || 'discussion',
-          actionRequired: item.actionRequired || false,
+          parentAgendaItemId: item.parentAgendaItemId || undefined,
+          parentItemNumber: item.parentAgendaItem?.displayNumber || item.parentAgendaItem?.itemNumber || undefined,
           assignedToId: item.assignedToId || undefined,
+          reportToId: item.reportToId || undefined,
           dueDate: item.dueDate ? new Date(item.dueDate).toISOString().split('T')[0] : undefined,
           priority: item.priority || undefined,
-          autoCreateTask: item.autoCreateTask !== undefined ? item.autoCreateTask : true,
           decision: item.decision || undefined,
           decisionMakerId: item.decisionMakerId || undefined,
           decisionDate: item.decisionDate ? new Date(item.decisionDate).toISOString().split('T')[0] : undefined,
@@ -231,22 +237,26 @@ const CreateMOMPage = () => {
         notes: formData.notes || undefined,
         conclusion: formData.conclusion || undefined,
         participants: [...toParticipants, ...ccParticipants],
-        agendaItems: agendaItems.map((item) => ({
-          title: item.title,
-          description: item.description,
-          category: item.category,
-          actionRequired: item.actionRequired,
-          assignedToId: item.assignedToId || undefined,
-          dueDate: item.dueDate || undefined,
-          status: 'open',
-          priority: item.priority || undefined,
-          autoCreateTask: item.autoCreateTask,
-          decision: item.decision || undefined,
-          decisionMakerId: item.decisionMakerId || undefined,
-          decisionDate: item.decisionDate || undefined,
-          followUpRequired: item.followUpRequired,
-          followUpDate: item.followUpDate || undefined,
-        })),
+        agendaItems: (() => {
+          // Combine all items (agenda items + action items)
+          // Action items will have parentItemNumber set
+          return agendaItems.map((item) => ({
+            title: item.title,
+            description: item.description,
+            category: item.category,
+            parentItemNumber: item.parentItemNumber || undefined, // Frontend uses this to link
+            assignedToId: item.assignedToId || undefined,
+            reportToId: item.reportToId || undefined,
+            dueDate: item.dueDate || undefined,
+            status: 'open',
+            priority: item.priority || undefined,
+            decision: item.decision || undefined,
+            decisionMakerId: item.decisionMakerId || undefined,
+            decisionDate: item.decisionDate || undefined,
+            followUpRequired: item.followUpRequired,
+            followUpDate: item.followUpDate || undefined,
+          }));
+        })(),
       };
 
       if (isEditMode && documentId) {

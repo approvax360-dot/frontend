@@ -51,6 +51,10 @@ interface TasksQueryParams {
   folderId?: string | null;
   status?: string[];
   assigneeId?: string | null;
+  departmentId?: string | null;
+  showOverdueOnly?: boolean;
+  showParentRecurringOnly?: boolean;
+  showChildTasksOnly?: boolean;
 }
 
 interface TasksQueryResult {
@@ -87,6 +91,10 @@ export const useTasksQuery = (
     folderId,
     status = [],
     assigneeId,
+    departmentId,
+    showOverdueOnly = false,
+    showParentRecurringOnly = false,
+    showChildTasksOnly = false,
   } = params;
 
   const {
@@ -105,6 +113,10 @@ export const useTasksQuery = (
       folderId: folderId || null,
       status: status.length > 0 ? status : null,
       assigneeId: assigneeId || null,
+      departmentId: departmentId || null,
+      showOverdueOnly,
+      showParentRecurringOnly,
+      showChildTasksOnly,
     },
   ];
 
@@ -129,6 +141,22 @@ export const useTasksQuery = (
 
       if (assigneeId) {
         queryParams.assigneeId = assigneeId;
+      }
+
+      if (departmentId) {
+        queryParams.departmentId = departmentId;
+      }
+
+      if (showOverdueOnly) {
+        queryParams.showOverdueOnly = 'true';
+      }
+
+      if (showParentRecurringOnly) {
+        queryParams.showParentRecurringOnly = 'true';
+      }
+
+      if (showChildTasksOnly) {
+        queryParams.showChildTasksOnly = 'true';
       }
 
       const response = await api.get('/tasks', { params: queryParams });
@@ -191,5 +219,7 @@ export const useUsersQuery = (
     }
   );
 };
+
+
 
 

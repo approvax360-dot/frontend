@@ -80,9 +80,16 @@ type TaskRow = {
   dueDate?: string | null;
   recurrenceType?: string | null;
   recurrenceRule?: string | null;
+  parentTaskId?: string | null;
   updatedAt: string;
   canEdit?: boolean;
-  assignee?: { id: string; name: string; email: string } | null;
+  assignee?: { 
+    id: string; 
+    name: string; 
+    email: string;
+    departmentId?: string | null;
+    department?: { id: string; name: string } | null;
+  } | null;
   project?: { id: string; name: string; color?: string } | null;
   latestComment?: { id: string; content: string; createdAt: string; user: { id: string; name: string; email: string } } | null;
 };
@@ -273,14 +280,23 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave }: TitleCellProps) =
   };
 
   const isRecurring = task.recurrenceType && task.recurrenceType !== 'none';
+  const isChildTask = task.parentTaskId !== null && task.parentTaskId !== undefined;
 
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-2">
-        {isRecurring && (
+      <div className="flex items-center gap-1.5">
+        {isRecurring && !isChildTask && (
+          <span
+            className="inline-flex items-center justify-center rounded-full bg-cyan-100 dark:bg-cyan-900/30 px-1.5 py-0.5 flex-shrink-0"
+            title={`Parent recurring task (${task.recurrenceType})`}
+          >
+            <span className="text-xs font-semibold text-cyan-600 dark:text-cyan-400">P</span>
+          </span>
+        )}
+        {isChildTask && (
           <span
             className="inline-flex items-center justify-center rounded-full bg-cyan-100 dark:bg-cyan-900/30 p-1 flex-shrink-0"
-            title={`Recurring task (${task.recurrenceType})`}
+            title="Recurring task instance"
           >
             <svg
               className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400"
@@ -321,6 +337,19 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave }: TitleCellProps) =
         />
         {busy && <SpinnerMini />}
         {!busy && justSaved && <CheckMini />}
+        {isChildTask && task.startDate && (
+          <span className="ml-1 text-xs text-slate-500 dark:text-slate-400 font-normal flex-shrink-0">
+            ({(() => {
+              try {
+                const date = new Date(task.startDate);
+                if (isNaN(date.getTime())) return '';
+                return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+              } catch {
+                return '';
+              }
+            })()})
+          </span>
+        )}
       </div>
     </div>
   );
@@ -602,6 +631,10 @@ const TasksTableView = () => {
       folderId: selectedFolderId || null,
       status: statusFilter.length > 0 ? statusFilter : undefined,
       assigneeId: filterStore.selectedAssignees.length > 0 ? filterStore.selectedAssignees[0] : null,
+      departmentId: filterStore.selectedDepartments.length > 0 ? filterStore.selectedDepartments[0] : null,
+      showOverdueOnly: filterStore.showOverdueOnly,
+      showParentRecurringOnly: filterStore.showParentRecurringOnly,
+      showChildTasksOnly: filterStore.showChildTasksOnly,
     },
     {
       staleTime: 30 * 1000, // 30 seconds
@@ -777,6 +810,7 @@ const TasksTableView = () => {
       dueDateFrom,
       dueDateTo,
       showOverdueOnly,
+      showParentRecurringOnly,
     } = filterStore;
 
     return tasks.filter((task) => {
@@ -842,10 +876,8 @@ const TasksTableView = () => {
       if (dueDateFrom && task.dueDate && task.dueDate < dueDateFrom) return false;
       if (dueDateTo && task.dueDate && task.dueDate > dueDateTo) return false;
       
-      // Overdue filter
-      if (showOverdueOnly && !isTaskOverdue(task)) {
-        return false;
-      }
+      // Note: Overdue and Parent Recurring filters are now handled by the backend
+      // No need for client-side filtering here
       
       return true;
     });
@@ -1057,6 +1089,24 @@ const TasksTableView = () => {
               users={users}
               onChange={(assigneeId) => updateAssignee(task.id, assigneeId)}
             />
+          );
+        },
+      }),
+      columnHelper.accessor((row) => row.assignee?.department?.name || '', {
+        id: 'assigneeDepartment',
+        header: () => "Assignee's Department",
+        size: columnSizing.assigneeDepartment ?? 180,
+        cell: (info) => {
+          const departmentName = info.getValue() as string;
+          
+          if (!departmentName || departmentName === '') {
+            return <span className="text-sm text-slate-400">—</span>;
+          }
+          
+          return (
+            <span className="text-sm text-slate-900 dark:text-slate-200">
+              {departmentName}
+            </span>
           );
         },
       }),

@@ -64,11 +64,16 @@ interface Task {
   flag?: string;
   startDate?: string;
   dueDate?: string;
+  recurrenceType?: string | null;
+  recurrenceRule?: string | null;
+  parentTaskId?: string | null;
   updatedAt: string;
   assignee?: {
     id: string;
     name: string;
     email: string;
+    departmentId?: string | null;
+    department?: { id: string; name: string } | null;
   };
   creator?: {
     id: string;
@@ -138,6 +143,10 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       folderId: selectedFolderId || null,
       status: statusFilter.length > 0 ? statusFilter : undefined,
       assigneeId: filters.selectedAssignees.length > 0 ? filters.selectedAssignees[0] : null,
+      departmentId: filters.selectedDepartments.length > 0 ? filters.selectedDepartments[0] : null,
+      showOverdueOnly: filters.showOverdueOnly,
+      showParentRecurringOnly: filters.showParentRecurringOnly,
+      showChildTasksOnly: filters.showChildTasksOnly,
     },
     {
       staleTime: 30 * 1000, // 30 seconds
@@ -316,6 +325,9 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
         (task) => task.dueDate && task.dueDate <= filters.dueDateTo!
       );
     }
+
+    // Note: Overdue and Parent Recurring filters are now handled by the backend
+    // No need for client-side filtering here
 
     return result;
   }, [tasks, filters, meMode, user]);

@@ -6,6 +6,7 @@ interface FormData {
   email: string;
   password?: string;
   role: string;
+  additionalRoles?: string[];
   departmentId?: string;
   active: boolean;
 }
@@ -99,19 +100,31 @@ const UserFormModal: React.FC<UserFormModalProps> = ({
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-300">Role</label>
+              <label className="block text-sm font-medium text-slate-300 mb-1">
+                Role
+                <span className="ml-2 text-xs text-slate-400 font-normal">
+                  (Primary role - determines main access)
+                </span>
+              </label>
               <select
                 name="role"
                 value={formData.role}
                 onChange={onInputChange}
                 className="mt-1 block w-full bg-slate-700 border border-slate-600 rounded-md shadow-sm px-3 py-2 text-slate-100 focus:ring-cyan-500 focus:border-cyan-500"
               >
-                <option value="assignee">Assignee</option>
-                <option value="creator">Creator</option>
-                <option value="hod">HOD</option>
-                <option value="cfo">CFO</option>
-                <option value="admin">Admin</option>
+                <optgroup label="Task Management Roles">
+                  <option value="assignee">Assignee - Can be assigned tasks</option>
+                  <option value="creator">Creator - Can create and manage tasks</option>
+                  <option value="hod">HOD - Department Head (task approver)</option>
+                  <option value="cfo">CFO - Chief Financial Officer (task approver)</option>
+                </optgroup>
+                <optgroup label="System Roles">
+                  <option value="admin">Admin - Full system access</option>
+                </optgroup>
               </select>
+              <p className="mt-1 text-xs text-slate-400">
+                💡 Tip: Cheque management roles (creator, director, accounts, approver, reception) are assigned in Cheque Workflow Templates, not here.
+              </p>
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-300">Department</label>
@@ -131,6 +144,55 @@ const UserFormModal: React.FC<UserFormModalProps> = ({
                     </option>
                   ))}
               </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-300 mb-2">
+                Additional Roles
+                <span className="ml-2 text-xs text-slate-400 font-normal">
+                  (Optional - users can have multiple roles)
+                </span>
+              </label>
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-3">
+                  {['assignee', 'creator', 'hod', 'cfo', 'director', 'accounts', 'reception'].map((role) => (
+                    <label key={role} className="flex items-center space-x-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={formData.additionalRoles?.includes(role) || false}
+                        onChange={(e) => {
+                          const currentRoles = formData.additionalRoles || [];
+                          if (e.target.checked) {
+                            onInputChange({
+                              target: {
+                                name: 'additionalRoles',
+                                value: [...currentRoles, role],
+                              },
+                            } as any);
+                          } else {
+                            onInputChange({
+                              target: {
+                                name: 'additionalRoles',
+                                value: currentRoles.filter((r) => r !== role),
+                              },
+                            } as any);
+                          }
+                        }}
+                        disabled={formData.role === role}
+                        className="h-4 w-4 text-cyan-600 bg-slate-700 border-slate-600 rounded focus:ring-cyan-500"
+                      />
+                      <span className="text-sm text-slate-300 capitalize">
+                        {role}
+                        {formData.role === role && (
+                          <span className="ml-1 text-xs text-slate-500">(primary)</span>
+                        )}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs text-slate-400 mt-1">
+                  Select additional roles this user should have. Primary role is already set above.
+                </p>
+              </div>
             </div>
             <div className="flex items-center">
               <input

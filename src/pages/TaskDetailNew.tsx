@@ -10,7 +10,9 @@ import CommentsPanel from '../components/CommentsPanel';
 import TimelinePanel from '../components/TimelinePanel';
 import ApprovalBox from '../components/ApprovalBox';
 import RejectionModal from '../components/RejectionModal';
+import StopRecurringModal from '../components/StopRecurringModal';
 import SearchableUserSelect from '../components/SearchableUserSelect';
+import ChecklistCard from '../components/ChecklistCard';
 
 interface TaskUser {
   id: string;
@@ -36,6 +38,7 @@ interface Task {
   dueDate?: string | null;
   recurrenceType?: string | null;
   recurrenceRule?: string | null;
+  parentTaskId?: string | null; // ID of parent recurring task (null for parent tasks)
   amount?: number | null;
   requiresResubmission?: boolean;
   rejectionReason?: string | null;
@@ -270,6 +273,8 @@ const TaskDetailNew = () => {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [approvers, setApprovers] = useState<any[]>([]);
   const [users, setUsers] = useState<UserOption[]>([]);
+  const [hasBeenForwarded, setHasBeenForwarded] = useState(false);
+  const [checklistItems, setChecklistItems] = useState<Array<{ id: string; title: string; completed: boolean }>>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [comment, setComment] = useState('');
   const [commentBusy, setCommentBusy] = useState(false);
@@ -284,6 +289,9 @@ const TaskDetailNew = () => {
   const [rejectBusy, setRejectBusy] = useState(false);
   const [showRejectionModal, setShowRejectionModal] = useState(false);
   const [rejectionType, setRejectionType] = useState<'reject' | 'suggest_changes'>('reject');
+  const [stopRecurringBusy, setStopRecurringBusy] = useState(false);
+  const [showStopRecurringModal, setShowStopRecurringModal] = useState(false);
+  const [incompleteChildrenCount, setIncompleteChildrenCount] = useState(0);
 
   const handleSuggestChanges = async (reason: string = '') => {
     if (!id || rejectBusy) return;
@@ -316,7 +324,7 @@ const TaskDetailNew = () => {
     const loadInitial = async () => {
       try {
         setIsLoading(true);
-        await Promise.all([fetchTask(), fetchTimeline(), fetchAttachments(), fetchUsers(), fetchApprovers(), fetchApprovalBucket()]);
+        await Promise.all([fetchTask(), fetchTimeline(), fetchAttachments(), fetchUsers(), fetchApprovers(), fetchApprovalBucket(), fetchChecklistItems()]);
       } finally {
         setIsLoading(false);
       }
@@ -330,15 +338,36 @@ const TaskDetailNew = () => {
     setTask(response.data);
   };
 
+  const fetchChecklistItems = async () => {
+    if (!id) return;
+    try {
+      const response = await api.get(`/tasks/${id}/checklist`);
+      setChecklistItems(response.data || []);
+    } catch (error) {
+      console.error('Failed to fetch checklist items:', error);
+      setChecklistItems([]);
+    }
+  };
+
   const fetchTimeline = async () => {
     if (!id) return;
     try {
       const response = await api.get(`/tasks/${id}/timeline`);
-      setTimeline(response.data);
+      const timelineData = response.data || [];
+      setTimeline(timelineData);
+      
+      // Check if task has been forwarded (has any forwarding action in timeline)
+      const forwarded = timelineData.some((item: any) => 
+        item.action === 'forwarded' || 
+        item.action === 'task_forwarded' ||
+        item.description?.toLowerCase().includes('forwarded')
+      );
+      setHasBeenForwarded(forwarded);
     } catch (error: any) {
       console.error('Failed to fetch timeline:', error);
       // Set empty timeline instead of crashing
       setTimeline([]);
+      setHasBeenForwarded(false);
       // Only log non-404 errors (404 might mean route doesn't exist yet)
       if (error.response?.status !== 404) {
         console.warn('Timeline fetch failed:', error.response?.data?.error || error.message);
@@ -457,9 +486,20 @@ const TaskDetailNew = () => {
 
   const submitForApproval = async () => {
     if (!id) return;
+    
+    // Check if there are checklist items
+    if (checklistItems.length > 0) {
+      // Check if all checklist items are completed
+      const incompleteItems = checklistItems.filter(item => !item.completed);
+      if (incompleteItems.length > 0) {
+        alert(`⚠️ Cannot submit for approval: ${incompleteItems.length} checklist item(s) are not completed. Please complete all checklist items before submitting.`);
+        return;
+      }
+    }
+    
     try {
       await api.post(`/tasks/${id}/complete`);
-      await Promise.all([fetchTask(), fetchTimeline()]);
+      await Promise.all([fetchTask(), fetchTimeline(), fetchChecklistItems()]);
     } catch (error: any) {
       alert(error.response?.data?.error || 'Failed to submit for approval');
     }
@@ -623,6 +663,55 @@ const TaskDetailNew = () => {
     }
   };
 
+  const handleStopRecurringClick = async () => {
+    if (!id || !task) return;
+    
+    // Check for incomplete children
+    try {
+      // Query with parentTaskId and include all statuses to get accurate count
+      // Pass status as array to include all statuses
+      const childTasksResponse = await api.get(`/tasks?parentTaskId=${id}&status=open&status=in_progress&status=pending_approval&status=completed&status=rejected&status=overdue`);
+      const childTasks = childTasksResponse.data?.tasks || childTasksResponse.data || [];
+      console.log('[Stop Recurring] Child tasks fetched:', childTasks.length);
+      const incomplete = childTasks.filter(
+        (child: any) => child.status !== 'completed' && child.status !== 'rejected'
+      );
+      console.log('[Stop Recurring] Incomplete children:', incomplete.length);
+      setIncompleteChildrenCount(incomplete.length);
+    } catch (error) {
+      console.error('Failed to fetch child tasks:', error);
+      setIncompleteChildrenCount(0);
+    }
+    
+    setShowStopRecurringModal(true);
+  };
+
+  const handleStopRecurring = async (reason: string) => {
+    if (!id || stopRecurringBusy) return;
+    
+    console.log('[Stop Recurring Frontend] Reason to send:', reason);
+    
+    setStopRecurringBusy(true);
+    try {
+      const requestBody = {
+        reason: reason && reason.trim() ? reason.trim() : undefined,
+        forceStop: true,
+      };
+      console.log('[Stop Recurring Frontend] Request body:', requestBody);
+      
+      await api.post(`/tasks/${id}/stop-recurring`, requestBody);
+      await Promise.all([fetchTask(), fetchTimeline()]);
+      setShowStopRecurringModal(false);
+      alert('Recurring task stopped successfully');
+    } catch (error: any) {
+      const errorMsg = error.response?.data?.error || 'Failed to stop recurring task';
+      alert(errorMsg);
+      console.error('Stop recurring error:', error);
+    } finally {
+      setStopRecurringBusy(false);
+    }
+  };
+
   const handleReject = async (reason: string = '') => {
     if (!id || rejectBusy) return;
     
@@ -717,10 +806,31 @@ const TaskDetailNew = () => {
                 </>
               )}
               <span className="text-slate-400 dark:text-slate-500">/</span>
+              <div className="flex items-center gap-2">
+                {task?.parentTaskId && (
+                  <span
+                    className="inline-flex items-center justify-center w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 flex-shrink-0"
+                    title="Recurring task instance"
+                  />
+                )}
               <span className="text-lg text-slate-900 dark:text-slate-100 font-semibold break-words" title={task?.title}>
                 {task?.title || 'Loading...'}
               </span>
+                {task?.parentTaskId && task?.startDate && (
+                  <span className="text-sm text-slate-500 dark:text-slate-400 font-normal">
+                    • {format(new Date(task.startDate), 'MMM dd, yyyy')}
+                  </span>
+                )}
+              </div>
             </nav>
+            {task?.parentTaskId && (
+              <div className="mt-1 flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                  <span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500" />
+                  Recurring instance
+                </span>
+              </div>
+            )}
           </div>
           <div className="flex items-center gap-2" />
         </div>
@@ -931,9 +1041,32 @@ const TaskDetailNew = () => {
               </div>
               <div>
                 <p className="text-xs uppercase tracking-wide text-slate-400">Repeats</p>
-                <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+                <div className="mt-1 flex items-center gap-2">
+                  <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
                   {parseRecurrenceSummary(task.recurrenceType, task.recurrenceRule)}
                 </p>
+                  {/* Only show stop button on parent tasks (not child instances) */}
+                  {task.recurrenceType && 
+                   task.recurrenceType !== 'none' && 
+                   !task.parentTaskId && // Only parent tasks can stop recurrence
+                   (user?.id === task.creator.id || user?.role === 'admin') && (
+                    <button
+                      type="button"
+                      onClick={handleStopRecurringClick}
+                      disabled={stopRecurringBusy}
+                      className="ml-2 rounded px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-900/20 disabled:opacity-50"
+                      title="Stop recurring task (prevents future instances)"
+                    >
+                      {stopRecurringBusy ? 'Stopping...' : 'Stop'}
+                    </button>
+                  )}
+                  {/* Show info for child tasks */}
+                  {task.parentTaskId && task.recurrenceType && task.recurrenceType !== 'none' && (
+                    <span className="ml-2 text-xs text-slate-500 dark:text-slate-400" title="This is a recurring task instance. Stop recurrence on the parent task.">
+                      (Instance)
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
             {task.priorityNotes && (
@@ -942,6 +1075,15 @@ const TaskDetailNew = () => {
               </div>
             )}
           </SectionCard>
+
+          <ChecklistCard 
+            taskId={task.id} 
+            canEdit={canEdit || isAssignee} 
+            users={users}
+            taskCreatorId={task.creator.id}
+            hasBeenForwarded={hasBeenForwarded}
+            onItemsChange={fetchChecklistItems}
+          />
 
           <SectionCard title="Attachments" subtitle="Share invoices, briefs, or other context.">
             <div className="space-y-3 sm:space-y-4">
@@ -1134,6 +1276,15 @@ const TaskDetailNew = () => {
         isLoading={rejectBusy}
         title={rejectionType === 'suggest_changes' ? 'Suggest Changes' : 'Reject Task'}
         placeholder={rejectionType === 'suggest_changes' ? 'Please provide suggestions for changes (optional)...' : 'Please provide a reason for rejection (optional)...'}
+      />
+
+      {/* Stop Recurring Modal */}
+      <StopRecurringModal
+        isOpen={showStopRecurringModal}
+        onClose={() => setShowStopRecurringModal(false)}
+        onConfirm={handleStopRecurring}
+        isLoading={stopRecurringBusy}
+        incompleteChildrenCount={incompleteChildrenCount}
       />
     </div>
   );

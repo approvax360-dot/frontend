@@ -62,8 +62,10 @@ const ReceptionDashboard: React.FC = () => {
 
   const getStatusBadge = (status: string) => {
     const statusConfig: Record<string, { bg: string; text: string }> = {
+      PRINTED: { bg: 'bg-cyan-500/20', text: 'text-cyan-400' },
       SIGNED: { bg: 'bg-slate-500/20', text: 'text-slate-400' },
-      READY_FOR_DISPATCH: { bg: 'bg-blue-500/20', text: 'text-blue-400' },
+      PENDING_ACCOUNTS: { bg: 'bg-yellow-500/20', text: 'text-yellow-400' },
+      PENDING_APPROVER: { bg: 'bg-orange-500/20', text: 'text-orange-400' },
       WITH_RECEPTION: { bg: 'bg-violet-500/20', text: 'text-violet-400' },
       ISSUED: { bg: 'bg-green-500/20', text: 'text-green-400' },
       CANCELLED: { bg: 'bg-red-500/20', text: 'text-red-400' },
@@ -80,8 +82,17 @@ const ReceptionDashboard: React.FC = () => {
     );
   };
 
-  const isOverdue = (dueDate: string) => {
-    return new Date(dueDate) < new Date();
+  const isOverdue = (chequeDate: string | undefined) => {
+    if (!chequeDate) return false;
+    const date = new Date(chequeDate);
+    return !isNaN(date.getTime()) && date < new Date();
+  };
+
+  const formatDate = (dateString: string | undefined) => {
+    if (!dateString) return 'N/A';
+    const date = new Date(dateString);
+    if (isNaN(date.getTime())) return 'Invalid Date';
+    return format(date, 'MMM dd, yyyy');
   };
 
   return (
@@ -173,7 +184,7 @@ const ReceptionDashboard: React.FC = () => {
                       Bank
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-slate-300 uppercase tracking-wider">
-                      Due Date
+                      Cheque Date
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-slate-300 uppercase tracking-wider">
                       Status
@@ -214,15 +225,15 @@ const ReceptionDashboard: React.FC = () => {
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div
                           className={
-                            isOverdue(cheque.dueDate)
+                            isOverdue(cheque.chequeDate)
                               ? 'text-red-400 font-medium'
                               : 'text-slate-100'
                           }
                         >
-                          {format(new Date(cheque.dueDate), 'MMM dd, yyyy')}
+                          {formatDate(cheque.chequeDate)}
                         </div>
-                        {isOverdue(cheque.dueDate) && (
-                          <div className="text-xs text-red-400">Overdue</div>
+                        {isOverdue(cheque.chequeDate) && (
+                          <div className="text-xs text-red-400">Past Date</div>
                         )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">

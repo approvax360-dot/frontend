@@ -13,8 +13,12 @@ export interface Cheque {
   branch: string;
   payerName: string;
   payeeName: string;
-  dueDate: string;
-  status: 'SIGNED' | 'READY_FOR_DISPATCH' | 'WITH_RECEPTION' | 'ISSUED' | 'CANCELLED';
+  vendorName?: string;
+  vendorMobile?: string;
+  vendorEmail?: string;
+  chequeDate: string; // Changed from dueDate
+  bankBalance?: number;
+  status: 'PRINTED' | 'SIGNED' | 'PENDING_ACCOUNTS' | 'PENDING_APPROVER' | 'WITH_RECEPTION' | 'ISSUED' | 'CANCELLED';
   initiatorId: string;
   attachments?: string[];
   createdAt: string;
@@ -116,9 +120,14 @@ export interface CreateChequeData {
   amount: number;
   bank: string;
   branch: string;
+  accountNumber?: string;
   payerName: string;
   payeeName: string;
-  dueDate: string;
+  vendorName?: string;
+  vendorMobile?: string;
+  vendorEmail?: string;
+  chequeDate: string; // Changed from dueDate
+  bankBalance?: number;
   attachments?: string[];
 }
 
@@ -150,11 +159,11 @@ class ChequeService {
    */
   async createCheque(data: CreateChequeData): Promise<Cheque> {
     const response = await axios.post(
-      `${API_BASE_URL}/documents/cheques`,
+      `${API_BASE_URL}/cheques`,
       data,
       { headers: this.getAuthHeaders() }
     );
-    return response.data.data;
+    return response.data;
   }
 
   /**
@@ -162,8 +171,8 @@ class ChequeService {
    */
   async listCheques(params?: {
     status?: string;
-    dueDateFrom?: string;
-    dueDateTo?: string;
+    chequeDateFrom?: string;
+    chequeDateTo?: string;
     search?: string;
     limit?: number;
     offset?: number;
@@ -173,11 +182,11 @@ class ChequeService {
     limit: number;
     offset: number;
   }> {
-    const response = await axios.get(`${API_BASE_URL}/documents/cheques`, {
+    const response = await axios.get(`${API_BASE_URL}/cheques`, {
       headers: this.getAuthHeaders(),
       params,
     });
-    return response.data.data;
+    return response.data;
   }
 
   /**
@@ -185,34 +194,34 @@ class ChequeService {
    */
   async getChequeById(id: string): Promise<Cheque> {
     const response = await axios.get(
-      `${API_BASE_URL}/documents/cheques/${id}`,
+      `${API_BASE_URL}/cheques/${id}`,
       { headers: this.getAuthHeaders() }
     );
-    return response.data.data;
+    return response.data;
   }
 
   /**
-   * Mark cheque as ready for dispatch
+   * Issue cheque (Director to Accounts Collector)
    */
-  async markReady(id: string): Promise<Cheque> {
+  async issueCheque(id: string, toUserId: string, notes?: string): Promise<Cheque> {
     const response = await axios.post(
-      `${API_BASE_URL}/documents/cheques/${id}/mark-ready`,
-      {},
+      `${API_BASE_URL}/cheques/${id}/issue`,
+      { toUserId, notes },
       { headers: this.getAuthHeaders() }
     );
-    return response.data.data;
+    return response.data;
   }
 
   /**
-   * Forward cheque to reception
+   * Accept cheque (internal transfer)
    */
-  async forwardToReception(id: string, notes?: string): Promise<Cheque> {
+  async acceptCheque(id: string, notes?: string, metadata?: Record<string, any>): Promise<Cheque> {
     const response = await axios.post(
-      `${API_BASE_URL}/documents/cheques/${id}/forward-to-reception`,
-      { notes },
+      `${API_BASE_URL}/cheques/${id}/accept`,
+      { notes, metadata },
       { headers: this.getAuthHeaders() }
     );
-    return response.data.data;
+    return response.data;
   }
 
   /**
@@ -228,7 +237,7 @@ class ChequeService {
     otpCode?: string; // Only in development
   }> {
     const response = await axios.post(
-      `${API_BASE_URL}/documents/cheques/${id}/generate-otp`,
+      `${API_BASE_URL}/cheques/${id}/generate-otp`,
       data,
       { headers: this.getAuthHeaders() }
     );
@@ -242,28 +251,15 @@ class ChequeService {
     id: string,
     data: VerifyOtpData
   ): Promise<{
-    message: string;
     cheque: Cheque;
     handoverRecord: HandoverRecord;
   }> {
     const response = await axios.post(
-      `${API_BASE_URL}/documents/cheques/${id}/verify-otp`,
+      `${API_BASE_URL}/cheques/${id}/verify-otp`,
       data,
       { headers: this.getAuthHeaders() }
     );
-    return response.data.data;
-  }
-
-  /**
-   * Request handover override
-   */
-  async requestOverride(id: string, reason: string): Promise<HandoverOverride> {
-    const response = await axios.post(
-      `${API_BASE_URL}/documents/cheques/${id}/handover-override`,
-      { reason },
-      { headers: this.getAuthHeaders() }
-    );
-    return response.data.data;
+    return response.data;
   }
 
   /**
@@ -271,11 +267,11 @@ class ChequeService {
    */
   async cancelCheque(id: string, reason: string): Promise<Cheque> {
     const response = await axios.post(
-      `${API_BASE_URL}/documents/cheques/${id}/cancel`,
+      `${API_BASE_URL}/cheques/${id}/cancel`,
       { reason },
       { headers: this.getAuthHeaders() }
     );
-    return response.data.data;
+    return response.data;
   }
 
   /**
@@ -283,71 +279,34 @@ class ChequeService {
    */
   async getAuditTrail(id: string): Promise<AuditLog[]> {
     const response = await axios.get(
-      `${API_BASE_URL}/documents/cheques/${id}/audit`,
+      `${API_BASE_URL}/cheques/${id}/audit`,
       { headers: this.getAuthHeaders() }
     );
-    return response.data.data;
+    return response.data;
   }
 
   /**
-   * Get override history for a cheque
+   * Get custody history for cheque
    */
-  async getChequeOverrides(id: string): Promise<HandoverOverride[]> {
+  async getCustodyHistory(id: string): Promise<CustodyLog[]> {
     const response = await axios.get(
-      `${API_BASE_URL}/documents/cheques/${id}/overrides`,
+      `${API_BASE_URL}/cheques/${id}/custody`,
       { headers: this.getAuthHeaders() }
     );
-    return response.data.data;
+    return response.data;
   }
 
   /**
-   * Get pending override requests (for HOD)
+   * Get workflow stages for cheque
    */
-  async getPendingOverrides(params?: {
-    limit?: number;
-    offset?: number;
-  }): Promise<{
-    overrides: HandoverOverride[];
-    total: number;
-    limit: number;
-    offset: number;
-  }> {
+  async getChequeWorkflow(id: string): Promise<any[]> {
     const response = await axios.get(
-      `${API_BASE_URL}/documents/handover-override/pending`,
-      {
-        headers: this.getAuthHeaders(),
-        params,
-      }
-    );
-    return response.data.data;
-  }
-
-  /**
-   * Approve override request
-   */
-  async approveOverride(overrideId: string): Promise<HandoverOverride> {
-    const response = await axios.post(
-      `${API_BASE_URL}/documents/handover-override/${overrideId}/approve`,
-      {},
+      `${API_BASE_URL}/cheques/${id}/workflow`,
       { headers: this.getAuthHeaders() }
     );
-    return response.data.data;
+    return response.data;
   }
 
-  /**
-   * Reject override request
-   */
-  async rejectOverride(
-    overrideId: string,
-    rejectedReason: string
-  ): Promise<HandoverOverride> {
-    const response = await axios.post(
-      `${API_BASE_URL}/documents/handover-override/${overrideId}/reject`,
-      { rejectedReason },
-      { headers: this.getAuthHeaders() }
-    );
-    return response.data.data;
-  }
 
   /**
    * Upload file (for photos and signatures)

@@ -16,11 +16,14 @@ interface Task {
   dueDate?: string;
   recurrenceType?: string | null;
   recurrenceRule?: string | null;
+  parentTaskId?: string | null;
   updatedAt: string;
   assignee?: {
     id: string;
     name: string;
     email: string;
+    departmentId?: string | null;
+    department?: { id: string; name: string } | null;
   };
   project?: {
     id: string;
@@ -116,12 +119,22 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
     switch (columnKey) {
       case 'title': {
         const isRecurring = task.recurrenceType && task.recurrenceType !== 'none';
+        const isChildTask = task.parentTaskId !== null && task.parentTaskId !== undefined;
+        
         return (
           <div className="flex items-center gap-2">
-            {isRecurring && (
+            {isRecurring && !isChildTask && (
+              <span
+                className="inline-flex items-center justify-center rounded-full bg-cyan-100 dark:bg-cyan-900/30 px-1.5 py-0.5 flex-shrink-0"
+                title={`Parent recurring task (${task.recurrenceType})`}
+              >
+                <span className="text-xs font-semibold text-cyan-600 dark:text-cyan-400">P</span>
+              </span>
+            )}
+            {isChildTask && (
               <span
                 className="inline-flex items-center justify-center rounded-full bg-cyan-100 dark:bg-cyan-900/30 p-1 flex-shrink-0"
-                title={`Recurring task (${task.recurrenceType})`}
+                title="Recurring task instance"
               >
                 <svg
                   className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400"
@@ -140,6 +153,11 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
             )}
             <span className="truncate font-medium text-slate-900 dark:text-slate-100">
               {task.title}
+              {isChildTask && task.startDate && (
+                <span className="ml-1.5 text-xs text-slate-500 dark:text-slate-400 font-normal">
+                  ({formatDate(task.startDate)})
+                </span>
+              )}
             </span>
           </div>
         );
@@ -196,6 +214,13 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
               <span className="text-slate-400">Unassigned</span>
             )}
           </div>
+        );
+
+      case 'assigneeDepartment':
+        return (
+          <span className="text-sm text-slate-600 dark:text-slate-400">
+            {task.assignee?.department?.name || '—'}
+          </span>
         );
 
       case 'flag':

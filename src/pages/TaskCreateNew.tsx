@@ -7,11 +7,31 @@ const TaskCreateNew = () => {
   const navigate = useNavigate();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = async (payload: any, files: File[], initialComment: string) => {
+  const handleSubmit = async (
+    payload: any, 
+    files: File[], 
+    initialComment: string,
+    checklistItems: Array<{ title: string; assigneeId: string }>
+  ) => {
     setIsSubmitting(true);
     try {
       const response = await api.post('/tasks', payload);
       const taskId: string = response.data.id;
+
+      // Create checklist items if any
+      if (checklistItems.length > 0) {
+        for (const item of checklistItems) {
+          try {
+            await api.post(`/tasks/${taskId}/checklist`, {
+              title: item.title,
+              assigneeId: item.assigneeId || null,
+            });
+          } catch (checklistError) {
+            console.error(`Failed to create checklist item "${item.title}":`, checklistError);
+            // Continue with other checklist items even if one fails
+          }
+        }
+      }
 
       if (files.length > 0) {
         for (const file of files) {

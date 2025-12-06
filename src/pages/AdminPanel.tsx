@@ -9,6 +9,7 @@ import StatusManager from '../components/admin/StatusManager';
 import FlagManager from '../components/admin/FlagManager';
 import DepartmentManager from '../components/admin/DepartmentManager';
 import RoleManager from '../components/admin/RoleManager';
+import RecurringTasksManager from '../components/admin/RecurringTasksManager';
 import {
   AdminUser,
   AdminUserPayload,
@@ -24,7 +25,7 @@ const AdminPanel = () => {
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const [formData, setFormData] = useState<AdminUserPayload>(createEmptyUserPayload());
   const [expandedSections, setExpandedSections] = useState<Set<string>>(
-    new Set(['users', 'departments', 'roles', 'status', 'flags'])
+    new Set(['users', 'departments', 'roles', 'status', 'flags', 'recurringTasks'])
   );
   const [allowBackDatedEntries, setAllowBackDatedEntries] = useState(false);
   const [settingsLoading, setSettingsLoading] = useState(false);
@@ -70,6 +71,7 @@ const AdminPanel = () => {
       email: user.email,
       password: '',
       role: user.role,
+      additionalRoles: user.additionalRoles || [],
       departmentId: user.departmentId || '',
       active: user.active,
     });
@@ -194,6 +196,15 @@ const AdminPanel = () => {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
               </svg>
               Holiday Calendar
+            </Link>
+            <Link
+              to="/admin/cheque-workflows"
+              className="inline-flex items-center gap-2 rounded-lg border border-violet-500/30 bg-violet-500/10 px-4 py-2 text-sm font-medium text-violet-400 transition-all hover:border-violet-500/50 hover:bg-violet-500/20"
+            >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              Cheque Workflows
             </Link>
           </div>
         </div>
@@ -353,6 +364,31 @@ const AdminPanel = () => {
               </div>
             )}
           </div>
+        </div>
+
+        {/* Recurring Tasks Management - Collapsible */}
+        <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm mb-6">
+          <button
+            onClick={() => toggleSection('recurringTasks')}
+            className="w-full px-6 py-4 border-b border-slate-700 flex justify-between items-center hover:bg-slate-700/30 transition"
+          >
+            <h2 className="text-xl font-semibold text-slate-100">Recurring Tasks Management</h2>
+            <svg
+              className={`h-5 w-5 text-slate-400 transition-transform ${
+                expandedSections.has('recurringTasks') ? 'rotate-90' : ''
+              }`}
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+          {expandedSections.has('recurringTasks') && (
+            <div className="p-6">
+              <RecurringTasksManager />
+            </div>
+          )}
         </div>
 
         {/* Task Settings - Collapsible */}
