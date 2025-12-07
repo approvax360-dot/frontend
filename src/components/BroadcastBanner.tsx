@@ -18,9 +18,13 @@ const BroadcastBanner = () => {
     const fetchBroadcasts = async () => {
       try {
         const response = await api.get('/broadcasts/active');
+        console.log('[BroadcastBanner] Fetched broadcasts:', response.data);
         setBroadcasts(response.data || []);
-      } catch (error) {
-        console.error('Failed to fetch broadcasts:', error);
+      } catch (error: any) {
+        console.error('[BroadcastBanner] Failed to fetch broadcasts:', error);
+        console.error('[BroadcastBanner] Error details:', error.response?.status, error.response?.data);
+        // Don't set loading to false on error, so it keeps trying
+        setBroadcasts([]);
       } finally {
         setLoading(false);
       }
@@ -77,7 +81,20 @@ const BroadcastBanner = () => {
     };
   }, [broadcasts]);
 
-  if (loading || broadcasts.length === 0) return null;
+  // Debug logging
+  useEffect(() => {
+    console.log('[BroadcastBanner] State:', { loading, broadcastsCount: broadcasts.length, broadcasts });
+  }, [loading, broadcasts]);
+
+  if (loading) {
+    // Don't show anything while loading to avoid flicker
+    return null;
+  }
+
+  if (broadcasts.length === 0) {
+    // No broadcasts to show
+    return null;
+  }
 
   // Combine all messages into one scrolling text with type indicators
   const combinedMessages = broadcasts
