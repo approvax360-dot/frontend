@@ -97,6 +97,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
     const [checklistItems, setChecklistItems] = useState<Array<{ title: string; assigneeId: string }>>([]);
     const [newChecklistTitle, setNewChecklistTitle] = useState('');
     const [newChecklistAssigneeId, setNewChecklistAssigneeId] = useState('');
+    const [editingIndex, setEditingIndex] = useState<number | null>(null);
+    const [editingTitle, setEditingTitle] = useState('');
 
     const [formData, setFormData] = useState<TaskFormData>({
         title: '',
@@ -339,6 +341,27 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
 
     const removeChecklistItem = (index: number) => {
         setChecklistItems((prev) => prev.filter((_, idx) => idx !== index));
+    };
+
+    const handleStartEdit = (index: number) => {
+        setEditingIndex(index);
+        setEditingTitle(checklistItems[index].title);
+    };
+
+    const handleSaveEdit = (index: number) => {
+        if (!editingTitle.trim()) return;
+        setChecklistItems((prev) =>
+            prev.map((item, idx) =>
+                idx === index ? { ...item, title: editingTitle.trim() } : item
+            )
+        );
+        setEditingIndex(null);
+        setEditingTitle('');
+    };
+
+    const handleCancelEdit = () => {
+        setEditingIndex(null);
+        setEditingTitle('');
     };
 
     const buildRecurrenceRule = () => {
@@ -590,40 +613,40 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                   <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 sm:gap-8">
                     {/* Date Range */}
                     <div>
-                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                        Date Range
-                      </label>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+                    Date Range
+                  </label>
                       <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
-                        <div className="flex-1">
-                          <label htmlFor="startDate" className="sr-only">Start Date</label>
-                          <ModernCalendar
-                            id="startDate"
-                            name="startDate"
-                            value={formData.startDate}
-                            onChange={(date) => setFormData(prev => ({...prev, startDate: date}))}
-                            placeholder="Start date"
-                            excludeWeekends={true}
-                            excludeHolidays={true}
-                          />
-                        </div>
-                        <span className="hidden text-slate-400 sm:inline-block">→</span>
-                        <div className="flex-1">
-                          <label htmlFor="dueDate" className="sr-only">Due Date</label>
-                          <ModernCalendar
-                            id="dueDate"
-                            name="dueDate"
-                            value={formData.dueDate}
-                            onChange={(date) => setFormData(prev => ({...prev, dueDate: date}))}
-                            placeholder="Due date *"
-                            required
-                            excludeWeekends={true}
-                            excludeHolidays={true}
-                          />
-                        </div>
-                      </div>
-                      <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-                        Due date is required and must be after start date.
-                      </p>
+                    <div className="flex-1">
+                      <label htmlFor="startDate" className="sr-only">Start Date</label>
+                      <ModernCalendar
+                        id="startDate"
+                        name="startDate"
+                        value={formData.startDate}
+                        onChange={(date) => setFormData(prev => ({...prev, startDate: date}))}
+                        placeholder="Start date"
+                        excludeWeekends={true}
+                        excludeHolidays={true}
+                      />
+                    </div>
+                    <span className="hidden text-slate-400 sm:inline-block">→</span>
+                    <div className="flex-1">
+                      <label htmlFor="dueDate" className="sr-only">Due Date</label>
+                      <ModernCalendar
+                        id="dueDate"
+                        name="dueDate"
+                        value={formData.dueDate}
+                        onChange={(date) => setFormData(prev => ({...prev, dueDate: date}))}
+                        placeholder="Due date *"
+                        required
+                        excludeWeekends={true}
+                        excludeHolidays={true}
+                      />
+                    </div>
+                  </div>
+                  <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                    Due date is required and must be after start date.
+                  </p>
                     </div>
 
                     {/* Priority Flag */}
@@ -707,36 +730,36 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                               return (
                                 <>
                                   <label className={`block text-sm font-medium ${isRequired ? 'text-slate-900 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'}`}>
-                                    Task Completion Duration
+                              Task Completion Duration
                                     {isRequired && (
-                                      <span className="text-red-500 ml-1">*</span>
-                                    )}
-                                  </label>
-                                  <div className="mt-1 flex items-center gap-2">
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      max={365}
+                                <span className="text-red-500 ml-1">*</span>
+                              )}
+                            </label>
+                            <div className="mt-1 flex items-center gap-2">
+                              <input
+                                type="number"
+                                min={1}
+                                max={365}
                                       required={isRequired}
-                                      value={recurrence.durationDays || ''}
-                                      onChange={(event) => {
-                                        const value = event.target.value;
-                                        setRecurrence((prev) => ({
-                                          ...prev,
-                                          durationDays: value ? Math.max(Number(value) || 1, 1) : undefined,
-                                        }));
-                                      }}
-                                      placeholder={recurrence.type === 'daily' ? "Auto (default: 1 day)" : "Required"}
-                                      className={`w-24 rounded-lg border px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
+                                value={recurrence.durationDays || ''}
+                                onChange={(event) => {
+                                  const value = event.target.value;
+                                  setRecurrence((prev) => ({
+                                    ...prev,
+                                    durationDays: value ? Math.max(Number(value) || 1, 1) : undefined,
+                                  }));
+                                }}
+                                placeholder={recurrence.type === 'daily' ? "Auto (default: 1 day)" : "Required"}
+                                className={`w-24 rounded-lg border px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
                                         isRequired && !recurrence.durationDays
-                                          ? 'border-red-300 bg-red-50 dark:border-red-700 dark:bg-red-900/20 text-slate-900 dark:text-slate-100'
-                                          : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:border-indigo-500'
-                                      }`}
-                                    />
-                                    <span className="text-sm text-slate-600 dark:text-slate-300">
-                                      day(s)
-                                    </span>
-                                  </div>
+                                    ? 'border-red-300 bg-red-50 dark:border-red-700 dark:bg-red-900/20 text-slate-900 dark:text-slate-100'
+                                    : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:border-indigo-500'
+                                }`}
+                              />
+                              <span className="text-sm text-slate-600 dark:text-slate-300">
+                                day(s)
+                              </span>
+                            </div>
                                 </>
                               );
                             })()}
@@ -1265,41 +1288,112 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                 </SectionCard>
 
                 <SectionCard title="Checklist" subtitle="Add to-do items for this task">
-                    <div className="space-y-3">
-                        {/* Existing Checklist Items */}
+                    <div className="space-y-4">
+                        {/* Progress Bar */}
                         {checklistItems.length > 0 && (
-                            <div className="space-y-2">
-                                {checklistItems.map((item, index) => (
+                            <div>
+                                <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700">
                                     <div
-                                        key={index}
-                                        className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
-                                    >
-                                        <div className="flex-1 min-w-0">
-                                            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                                                {item.title}
-                                            </p>
-                                            {item.assigneeId && (
-                                                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                                                    Assigned to: {users.find((u) => u.id === item.assigneeId)?.name || '—'}
-                                                </p>
-                                            )}
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => removeChecklistItem(index)}
-                                            className="ml-2 rounded p-1 text-slate-400 transition hover:bg-slate-200 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-300"
-                                        >
-                                            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                            </svg>
-                                        </button>
-                                    </div>
-                                ))}
+                                        className="h-2 rounded-full bg-indigo-600 transition-all duration-300"
+                                        style={{ width: '0%' }} // Always 0% in creation mode since items aren't completed yet
+                                    />
+                                </div>
                             </div>
                         )}
 
-                        {/* Add New Checklist Item */}
-                        <div className="space-y-2 rounded-lg border border-dashed border-slate-300 p-3 dark:border-slate-600">
+                        {/* Checklist Items - Single Line with Assignee */}
+                        <div className="space-y-1.5">
+                            {checklistItems.length === 0 ? (
+                                <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-4">
+                                    No checklist items yet. Add one below to get started.
+                                </p>
+                            ) : (
+                                checklistItems.map((item, index) => (
+                                    <div
+                                        key={index}
+                                        className="group flex items-center gap-2 rounded px-2 py-1.5 transition hover:bg-slate-50 dark:hover:bg-slate-900/50"
+                                    >
+                                        {/* Checkbox (disabled in creation mode) */}
+                                        <input
+                                            type="checkbox"
+                                            disabled
+                                            className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                                        />
+                                        
+                                        {/* Title - Single Line or Edit Mode */}
+                                        {editingIndex === index ? (
+                                            <div className="flex items-center gap-2 flex-1">
+                                                <input
+                                                    type="text"
+                                                    value={editingTitle}
+                                                    onChange={(e) => setEditingTitle(e.target.value)}
+                                                    className="flex-1 rounded border border-slate-300 px-2 py-1 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                                                    autoFocus
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') handleSaveEdit(index);
+                                                        if (e.key === 'Escape') handleCancelEdit();
+                                                    }}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleSaveEdit(index)}
+                                                    className="rounded px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400"
+                                                >
+                                                    Save
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={handleCancelEdit}
+                                                    className="rounded px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-400"
+                                                >
+                                                    Cancel
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <>
+                                                <span className="flex-1 text-sm text-slate-900 dark:text-slate-100">
+                                                    {item.title}
+                                                </span>
+
+                                                {/* Assignee Badge - Compact */}
+                                                {item.assigneeId && (
+                                                    <span className="text-xs px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+                                                        {users.find((u) => u.id === item.assigneeId)?.name || '—'}
+                                                    </span>
+                                                )}
+
+                                                {/* Actions - Only show on hover */}
+                                                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleStartEdit(index)}
+                                                        className="p-1 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+                                                        title="Edit"
+                                                    >
+                                                        <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                                        </svg>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => removeChecklistItem(index)}
+                                                        className="p-1 text-xs text-rose-400 hover:text-rose-600"
+                                                        title="Delete"
+                                                    >
+                                                        <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                        </svg>
+                                                    </button>
+                                                </div>
+                                            </>
+                                        )}
+                                    </div>
+                                ))
+                            )}
+                        </div>
+
+                        {/* Add New Item - Single Line Form (always visible) */}
+                        <div className="flex items-center gap-2 rounded-lg border border-slate-300 p-2 dark:border-slate-600">
                             <input
                                 type="text"
                                 value={newChecklistTitle}
@@ -1311,26 +1405,24 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                     }
                                 }}
                                 placeholder="Add checklist item..."
-                                className="w-full rounded border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                                className="flex-1 rounded border border-slate-300 px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
                             />
-                            <div className="flex items-center gap-2">
-                                <div className="flex-1">
-                                    <SearchableUserSelect
-                                        users={users}
-                                        value={newChecklistAssigneeId || null}
-                                        onChange={(userId) => setNewChecklistAssigneeId(userId || '')}
-                                        placeholder="Assign to (optional)"
-                                    />
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={addChecklistItem}
-                                    disabled={!newChecklistTitle.trim()}
-                                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                    Add
-                                </button>
+                            <div className="w-40">
+                                <SearchableUserSelect
+                                    users={users}
+                                    value={newChecklistAssigneeId || null}
+                                    onChange={(userId) => setNewChecklistAssigneeId(userId || '')}
+                                    placeholder="Assign (optional)"
+                                />
                             </div>
+                            <button
+                                type="button"
+                                onClick={addChecklistItem}
+                                disabled={!newChecklistTitle.trim()}
+                                className="rounded bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                Add
+                            </button>
                         </div>
                     </div>
                 </SectionCard>

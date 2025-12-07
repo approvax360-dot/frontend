@@ -24,7 +24,7 @@ interface ChecklistCardProps {
   onItemsChange?: () => void; // Callback when checklist items change
 }
 
-const ChecklistCard = ({ taskId, canEdit, users, hasBeenForwarded = false }: ChecklistCardProps) => {
+const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded = false, onItemsChange }: ChecklistCardProps) => {
   const { user } = useAuth();
   const [items, setItems] = useState<ChecklistItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -33,7 +33,6 @@ const ChecklistCard = ({ taskId, canEdit, users, hasBeenForwarded = false }: Che
   const [addingItem, setAddingItem] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
-  const [showAddForm, setShowAddForm] = useState(false);
 
   useEffect(() => {
     fetchChecklistItems();
@@ -60,13 +59,29 @@ const ChecklistCard = ({ taskId, canEdit, users, hasBeenForwarded = false }: Che
         title: newItemTitle.trim(),
         assigneeId: newItemAssigneeId || null,
       });
+      
+      // Validate response data
+      if (!response.data || !response.data.id) {
+        throw new Error('Invalid response from server');
+      }
+      
       setItems([...items, response.data]);
       setNewItemTitle('');
       setNewItemAssigneeId('');
-      setShowAddForm(false); // Hide form after adding
-      onItemsChange?.(); // Notify parent component
+      
+      // Notify parent component (handle errors silently to not break the flow)
+      if (onItemsChange) {
+        try {
+          await onItemsChange();
+        } catch (callbackError) {
+          console.error('Error in onItemsChange callback:', callbackError);
+          // Don't show error to user as item was successfully added
+        }
+      }
     } catch (error: any) {
-      alert(error.response?.data?.error || 'Failed to add checklist item');
+      console.error('Failed to add checklist item:', error);
+      const errorMessage = error.response?.data?.error || error.message || 'Failed to add checklist item';
+      alert(errorMessage);
     } finally {
       setAddingItem(false);
     }
@@ -83,7 +98,15 @@ const ChecklistCard = ({ taskId, canEdit, users, hasBeenForwarded = false }: Che
         completed: !item.completed,
       });
       setItems(items.map(i => i.id === item.id ? response.data : i));
-      onItemsChange?.(); // Notify parent component
+      
+      // Notify parent component (handle errors silently)
+      if (onItemsChange) {
+        try {
+          await onItemsChange();
+        } catch (callbackError) {
+          console.error('Error in onItemsChange callback:', callbackError);
+        }
+      }
     } catch (error: any) {
       alert(error.response?.data?.error || 'Failed to update checklist item');
     }
@@ -111,7 +134,15 @@ const ChecklistCard = ({ taskId, canEdit, users, hasBeenForwarded = false }: Che
     try {
       await api.delete(`/tasks/${taskId}/checklist/${itemId}`);
       setItems(items.filter(i => i.id !== itemId));
-      onItemsChange?.(); // Notify parent component
+      
+      // Notify parent component (handle errors silently)
+      if (onItemsChange) {
+        try {
+          await onItemsChange();
+        } catch (callbackError) {
+          console.error('Error in onItemsChange callback:', callbackError);
+        }
+      }
     } catch (error: any) {
       alert(error.response?.data?.error || 'Failed to delete checklist item');
     }
@@ -292,73 +323,38 @@ const ChecklistCard = ({ taskId, canEdit, users, hasBeenForwarded = false }: Che
           )}
         </div>
 
-        {/* Add New Item - Simple Toggle */}
+        {/* Add New Item - Single Line Form */}
         {canEdit && (
-          <>
-            {!showAddForm ? (
-              <button
-                type="button"
-                onClick={() => setShowAddForm(true)}
-                className="w-full flex items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-sm text-slate-600 transition hover:border-indigo-400 hover:bg-indigo-50 hover:text-indigo-600 dark:border-slate-600 dark:text-slate-400 dark:hover:border-indigo-400 dark:hover:bg-indigo-900/20"
-              >
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                </svg>
-                Add item
-              </button>
-            ) : (
-              <div className="flex items-center gap-2 rounded-lg border border-slate-300 p-2 dark:border-slate-600">
-                <input
-                  type="text"
-                  value={newItemTitle}
-                  onChange={(e) => setNewItemTitle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && newItemTitle.trim()) {
-                      handleAddItem();
-                    }
-                    if (e.key === 'Escape') {
-                      setShowAddForm(false);
-                      setNewItemTitle('');
-                      setNewItemAssigneeId('');
-                    }
-                  }}
-                  placeholder="Add checklist item..."
-                  className="flex-1 rounded border border-slate-300 px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
-                  autoFocus
-                />
-                <div className="w-40">
-                  <SearchableUserSelect
-                    users={users}
-                    value={newItemAssigneeId || null}
-                    onChange={(userId) => setNewItemAssigneeId(userId || '')}
-                    placeholder="Assign (optional)"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={handleAddItem}
-                  disabled={!newItemTitle.trim() || addingItem}
-                  className="rounded bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {addingItem ? '...' : 'Add'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAddForm(false);
-                    setNewItemTitle('');
-                    setNewItemAssigneeId('');
-                  }}
-                  className="rounded px-2 py-1.5 text-sm text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
-                  title="Cancel"
-                >
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-            )}
-          </>
+          <div className="flex items-center gap-2 rounded-lg border border-slate-300 p-2 dark:border-slate-600">
+            <input
+              type="text"
+              value={newItemTitle}
+              onChange={(e) => setNewItemTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && newItemTitle.trim()) {
+                  handleAddItem();
+                }
+              }}
+              placeholder="Add checklist item..."
+              className="flex-1 rounded border border-slate-300 px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+            />
+            <div className="w-40">
+              <SearchableUserSelect
+                users={users}
+                value={newItemAssigneeId || null}
+                onChange={(userId) => setNewItemAssigneeId(userId || '')}
+                placeholder="Assign (optional)"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleAddItem}
+              disabled={!newItemTitle.trim() || addingItem}
+              className="rounded bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {addingItem ? '...' : 'Add'}
+            </button>
+          </div>
         )}
       </div>
     </div>

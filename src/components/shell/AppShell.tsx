@@ -7,6 +7,7 @@ import ThemeToggle from '../ThemeToggle';
 import NotificationBell from '../notifications/NotificationBell';
 import FloatingChatButton from '../chat/FloatingChatButton';
 import ChatPanel from '../chat/ChatPanel';
+import BroadcastBanner from '../BroadcastBanner';
 
 interface AppShellProps {
   header?: ReactNode;
@@ -53,6 +54,9 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
             </button>
             {header ?? <BrandLogo />}
           </div>
+
+          {/* Broadcast Ticker - Between logo and notifications */}
+          <BroadcastBanner />
 
           {/* User Profile Section */}
           <div className="flex items-center gap-2">

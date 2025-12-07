@@ -139,6 +139,7 @@ const TasksToolbar = ({
 
   const [statusOpen, setStatusOpen] = useState(false);
   const [assigneeOpen, setAssigneeOpen] = useState(false);
+  const [assigneeSearchQuery, setAssigneeSearchQuery] = useState('');
   const [flagOpen, setFlagOpen] = useState(false);
   const [departmentOpen, setDepartmentOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -350,6 +351,7 @@ const TasksToolbar = ({
                   setFiltersOpen(!filtersOpen);
                   setStatusOpen(false);
                   setAssigneeOpen(false);
+                  setAssigneeSearchQuery('');
                   setFlagOpen(false);
                   setDepartmentOpen(false);
                 }}
@@ -753,6 +755,7 @@ const TasksToolbar = ({
                 onClick={() => {
                   setStatusOpen((open) => !open);
                   setAssigneeOpen(false);
+                  setAssigneeSearchQuery('');
                   setFlagOpen(false);
                   setDepartmentOpen(false);
                 }}
@@ -795,7 +798,11 @@ const TasksToolbar = ({
                 active={selectedAssignees.length > 0}
                 open={assigneeOpen}
                 onClick={() => {
-                  setAssigneeOpen((open) => !open);
+                  const wasOpen = assigneeOpen;
+                  setAssigneeOpen(!wasOpen);
+                  if (wasOpen) {
+                    setAssigneeSearchQuery('');
+                  }
                   setStatusOpen(false);
                   setFlagOpen(false);
                   setDepartmentOpen(false);
@@ -805,27 +812,60 @@ const TasksToolbar = ({
                 <>
                   <div
                     className="fixed inset-0 z-30"
-                    onClick={() => setAssigneeOpen(false)}
+                    onClick={() => {
+                      setAssigneeOpen(false);
+                      setAssigneeSearchQuery('');
+                    }}
                   />
                   <div className="absolute left-0 top-full z-40 mt-2 w-72 max-h-72 overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-3 shadow-2xl shadow-cyan-900/40 backdrop-blur">
                     <p className="mb-2 px-1 text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-500">
                       Filter by assignee
                     </p>
+                    
+                    {/* Search Input */}
+                    <div className="mb-3">
+                      <input
+                        type="text"
+                        value={assigneeSearchQuery}
+                        onChange={(e) => setAssigneeSearchQuery(e.target.value)}
+                        placeholder="Search assignees..."
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm transition focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-400"
+                        autoFocus
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </div>
+                    
                     <div className="space-y-1.5">
-                      {users.map((option) => (
-                        <label
-                          key={option.id}
-                          className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80"
-                        >
-                          <span>{option.name}</span>
-                          <input
-                            type="checkbox"
-                            className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
-                            checked={selectedAssignees.includes(option.id)}
-                            onChange={() => toggleAssignee(option.id)}
-                          />
-                        </label>
-                      ))}
+                      {users
+                        .filter((user) =>
+                          user.name.toLowerCase().includes(assigneeSearchQuery.toLowerCase()) ||
+                          user.email.toLowerCase().includes(assigneeSearchQuery.toLowerCase())
+                        )
+                        .map((option) => (
+                          <label
+                            key={option.id}
+                            className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80"
+                          >
+                            <div className="flex-1 min-w-0">
+                              <div className="font-medium text-slate-900 dark:text-slate-100">{option.name}</div>
+                              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{option.email}</div>
+                            </div>
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400 ml-2 flex-shrink-0"
+                              checked={selectedAssignees.includes(option.id)}
+                              onChange={() => toggleAssignee(option.id)}
+                            />
+                          </label>
+                        ))}
+                      {users.filter((user) =>
+                        user.name.toLowerCase().includes(assigneeSearchQuery.toLowerCase()) ||
+                        user.email.toLowerCase().includes(assigneeSearchQuery.toLowerCase())
+                      ).length === 0 && (
+                        <p className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400 text-center">
+                          No assignees found
+                        </p>
+                      )}
                     </div>
                   </div>
                 </>
@@ -842,6 +882,7 @@ const TasksToolbar = ({
                   setFlagOpen((open) => !open);
                   setStatusOpen(false);
                   setAssigneeOpen(false);
+                  setAssigneeSearchQuery('');
                   setDepartmentOpen(false);
                 }}
               />
@@ -954,6 +995,7 @@ const TasksToolbar = ({
                   setQuickFiltersOpen(!quickFiltersOpen);
                   setStatusOpen(false);
                   setAssigneeOpen(false);
+                  setAssigneeSearchQuery('');
                   setFlagOpen(false);
                 }}
                 className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-slate-900 ${
@@ -1088,6 +1130,7 @@ const TasksToolbar = ({
               clearAllFilters();
               setStatusOpen(false);
               setAssigneeOpen(false);
+              setAssigneeSearchQuery('');
               setFlagOpen(false);
               setFiltersOpen(false);
             }}

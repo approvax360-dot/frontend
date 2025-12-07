@@ -10,6 +10,7 @@ import FlagManager from '../components/admin/FlagManager';
 import DepartmentManager from '../components/admin/DepartmentManager';
 import RoleManager from '../components/admin/RoleManager';
 import RecurringTasksManager from '../components/admin/RecurringTasksManager';
+import BroadcastManager from '../components/admin/BroadcastManager';
 import {
   AdminUser,
   AdminUserPayload,
@@ -25,7 +26,7 @@ const AdminPanel = () => {
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const [formData, setFormData] = useState<AdminUserPayload>(createEmptyUserPayload());
   const [expandedSections, setExpandedSections] = useState<Set<string>>(
-    new Set(['users', 'departments', 'roles', 'status', 'flags', 'recurringTasks'])
+    new Set(['users', 'departments', 'roles', 'status', 'flags', 'recurringTasks', 'broadcasts'])
   );
   const [allowBackDatedEntries, setAllowBackDatedEntries] = useState(false);
   const [settingsLoading, setSettingsLoading] = useState(false);
@@ -448,6 +449,31 @@ const AdminPanel = () => {
                   )}
                 </div>
               )}
+            </div>
+          )}
+        </div>
+
+        {/* Broadcast Manager - Collapsible */}
+        <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm mb-6">
+          <button
+            onClick={() => toggleSection('broadcasts')}
+            className="w-full px-6 py-4 border-b border-slate-700 flex justify-between items-center hover:bg-slate-700/30 transition"
+          >
+            <h2 className="text-xl font-semibold text-slate-100">Broadcast Messages</h2>
+            <svg
+              className={`h-5 w-5 text-slate-400 transition-transform ${
+                expandedSections.has('broadcasts') ? 'rotate-90' : ''
+              }`}
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+          {expandedSections.has('broadcasts') && (
+            <div>
+              <BroadcastManager />
             </div>
           )}
         </div>

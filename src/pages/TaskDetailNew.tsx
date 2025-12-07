@@ -352,7 +352,7 @@ const TaskDetailNew = () => {
   const fetchTimeline = async () => {
     if (!id) return;
     try {
-      const response = await api.get(`/tasks/${id}/timeline`);
+    const response = await api.get(`/tasks/${id}/timeline`);
       const timelineData = response.data || [];
       setTimeline(timelineData);
       
@@ -599,20 +599,20 @@ const TaskDetailNew = () => {
       });
       
       // Validate file size after compression (2MB limit)
-      const MAX_FILE_SIZE = 2 * 1024 * 1024; // 2MB in bytes
-      const invalidFiles: string[] = [];
-      
+    const MAX_FILE_SIZE = 2 * 1024 * 1024; // 2MB in bytes
+    const invalidFiles: string[] = [];
+    
       for (const file of compressedFiles) {
-        if (file.size > MAX_FILE_SIZE) {
-          invalidFiles.push(file.name);
-        }
+      if (file.size > MAX_FILE_SIZE) {
+        invalidFiles.push(file.name);
       }
-      
-      if (invalidFiles.length > 0) {
+    }
+    
+    if (invalidFiles.length > 0) {
         alert(`File size limit exceeded (2MB max) after compression:\n${invalidFiles.join('\n')}`);
-        return;
-      }
-      
+      return;
+    }
+    
       // Upload compressed files
       for (const file of compressedFiles) {
         const data = new FormData();
@@ -872,19 +872,19 @@ const TaskDetailNew = () => {
             status={
               // Status for desktop header - compact version
               <>
-                <span
+                                  <span
                   className={`${STATUS_PILL_COMPACT} ${
-                    statusBadgeStyles[task.status] ?? 'bg-slate-200 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200'
-                  }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`h-2 w-2 flex-shrink-0 rounded-full ${
-                      statusAccentStyles[task.status] ?? 'bg-slate-400'
+                      statusBadgeStyles[task.status] ?? 'bg-slate-200 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200'
                     }`}
-                  />
+                  >
+                    <span
+                      aria-hidden="true"
+                    className={`h-2 w-2 flex-shrink-0 rounded-full ${
+                        statusAccentStyles[task.status] ?? 'bg-slate-400'
+                      }`}
+                    />
                   <span>{getStatusLabel(task.status)}</span>
-                </span>
+                  </span>
                 {task.approvalStatus && task.approvalStatus !== 'none' && (
                   <Badge variant={task.approvalStatus} />
                 )}
@@ -892,16 +892,16 @@ const TaskDetailNew = () => {
             }
             right={
               canEdit ? (
-                <button
-                  onClick={() => {
-                    setStatusMenuOpen(false);
-                    navigate(`/tasks/${id}/edit`);
-                  }}
+                  <button
+                    onClick={() => {
+                      setStatusMenuOpen(false);
+                      navigate(`/tasks/${id}/edit`);
+                    }}
                   className="inline-flex items-center justify-center rounded-lg p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition focus:outline-none focus:ring-2 focus:ring-cyan-400 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
                   aria-label="Edit task"
-                >
+                  >
                   <EditIcon />
-                </button>
+                  </button>
               ) : null
             }
           >

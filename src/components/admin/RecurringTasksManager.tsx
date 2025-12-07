@@ -46,20 +46,45 @@ const RecurringTasksManager = () => {
         console.log('[RecurringTasksManager] First task recurrenceActive:', allTasks[0].recurrenceActive);
       }
       
-      // Filter to only get parent recurring tasks (those with recurrenceType and no parentTaskId)
+      // Filter to only get parent recurring tasks
+      // A parent recurring task must:
+      // 1. Have a recurrenceType that is not null, undefined, or 'none'
+      // 2. NOT have a parentTaskId (meaning it's a parent, not a child instance)
+      // OR be a stopped recurring task (no recurrenceType but has child tasks)
       const parentRecurringTasks = allTasks.filter((task: any) => {
-        const isRecurring = task.recurrenceType && 
+        // Check if it has a valid recurrenceType (active recurring)
+        const hasRecurrenceType = task.recurrenceType && 
           task.recurrenceType !== 'none' && 
           task.recurrenceType !== null &&
-          task.recurrenceType !== undefined;
-        const isParent = !task.parentTaskId || task.parentTaskId === null;
-        const matches = isRecurring && isParent;
-        if (!matches && isRecurring) {
-          console.log('[RecurringTasksManager] Skipping child task:', task.id, task.title, 'parentTaskId:', task.parentTaskId);
+          task.recurrenceType !== undefined &&
+          ['daily', 'weekly', 'monthly', 'yearly'].includes(task.recurrenceType);
+        
+        // Check if it's a parent (no parentTaskId)
+        const isParent = !task.parentTaskId || task.parentTaskId === null || task.parentTaskId === undefined;
+        
+        // Check if it's a stopped recurring task (no recurrenceType but has child tasks)
+        // This handles cases where recurrence was stopped but task still exists as parent
+        const hasChildTasks = (task._count && task._count.childTasks > 0) || 
+                              (task.childTasks && task.childTasks.length > 0) ||
+                              (typeof task.childTasksCount === 'number' && task.childTasksCount > 0);
+        const isStoppedRecurring = !task.recurrenceType && isParent && hasChildTasks;
+        
+        const matches = (hasRecurrenceType && isParent) || isStoppedRecurring;
+        
+        // Enhanced logging for debugging
+        if (!matches && allTasks.length > 0) {
+          console.log('[RecurringTasksManager] Filtered out task:', {
+            id: task.id,
+            title: task.title?.substring(0, 50),
+            recurrenceType: task.recurrenceType,
+            parentTaskId: task.parentTaskId,
+            hasRecurrenceType,
+            isParent,
+            isStoppedRecurring,
+            childTasksCount: task._count?.childTasks || task.childTasks?.length || task.childTasksCount || 0
+          });
         }
-        if (!matches && isParent && !isRecurring) {
-          console.log('[RecurringTasksManager] Skipping non-recurring parent:', task.id, task.title, 'recurrenceType:', task.recurrenceType);
-        }
+        
         return matches;
       });
       
@@ -68,7 +93,15 @@ const RecurringTasksManager = () => {
         console.log('[RecurringTasksManager] Sample filtered task:', parentRecurringTasks[0]);
       } else if (allTasks.length > 0) {
         console.warn('[RecurringTasksManager] No parent recurring tasks found, but API returned', allTasks.length, 'tasks');
-        console.warn('[RecurringTasksManager] Sample of returned tasks:', allTasks.slice(0, 3));
+        console.warn('[RecurringTasksManager] Sample of returned tasks:', allTasks.slice(0, 3).map((t: any) => ({
+          id: t.id,
+          title: t.title?.substring(0, 50),
+          recurrenceType: t.recurrenceType,
+          parentTaskId: t.parentTaskId,
+          hasRecurrenceType: t.recurrenceType && t.recurrenceType !== 'none' && ['daily', 'weekly', 'monthly', 'yearly'].includes(t.recurrenceType),
+          isParent: !t.parentTaskId,
+          childTasksCount: t._count?.childTasks || t.childTasks?.length || t.childTasksCount || 0
+        })));
       }
       setTasks(parentRecurringTasks);
     } catch (err: any) {
