@@ -13,6 +13,7 @@ import RejectionModal from '../components/RejectionModal';
 import StopRecurringModal from '../components/StopRecurringModal';
 import SearchableUserSelect from '../components/SearchableUserSelect';
 import ChecklistCard from '../components/ChecklistCard';
+import ModernCalendar from '../components/shared/ModernCalendar';
 
 interface TaskUser {
   id: string;
@@ -49,6 +50,14 @@ interface Task {
   department?: TaskDepartment | null;
   project?: { id: string; name: string; color?: string } | null;
   folder?: { id: string; name: string; color?: string } | null;
+  reminderType?: string | null;
+  reminderFrequency?: number;
+  reminderStartDate?: string | null;
+  reminderEndDate?: string | null;
+  nextReminderDate?: string | null;
+  reminderAcknowledgedAt?: string | null;
+  lastReminderSentAt?: string | null;
+  reminderCount?: number;
 }
 
 interface TimelineItem {
@@ -250,6 +259,18 @@ const parseRecurrenceSummary = (type?: string | null, rule?: string | null) => {
   }
 };
 
+const parseReminderSummary = (type?: string | null, frequency?: number) => {
+  if (!type || type === 'none') return 'No reminders';
+  
+  const typeLabel = type.charAt(0).toUpperCase() + type.slice(1);
+  const freq = frequency || 1;
+  
+  if (freq === 1) {
+    return `${typeLabel}`;
+  }
+  return `Every ${freq} ${type === 'daily' ? 'days' : type === 'weekly' ? 'weeks' : 'months'}`;
+};
+
 const resolveAttachmentUrl = (filepath: string) => {
   if (!filepath) return '#';
   if (filepath.startsWith('http')) return filepath;
@@ -292,6 +313,23 @@ const TaskDetailNew = () => {
   const [stopRecurringBusy, setStopRecurringBusy] = useState(false);
   const [showStopRecurringModal, setShowStopRecurringModal] = useState(false);
   const [incompleteChildrenCount, setIncompleteChildrenCount] = useState(0);
+  const [showAcknowledgeModal, setShowAcknowledgeModal] = useState(false);
+  const [acknowledgeComment, setAcknowledgeComment] = useState('');
+  const [acknowledgeBusy, setAcknowledgeBusy] = useState(false);
+  const [editingReminder, setEditingReminder] = useState(false);
+  const [reminderEditData, setReminderEditData] = useState({
+    reminderType: 'none' as 'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly',
+    reminderFrequency: 1,
+    reminderStartDate: null as Date | null,
+    reminderEndDate: null as Date | null,
+  });
+  const [reminderEditBusy, setReminderEditBusy] = useState(false);
+  const [showDueDateRequestModal, setShowDueDateRequestModal] = useState(false);
+  const [dueDateRequestNewDate, setDueDateRequestNewDate] = useState<Date | null>(null);
+  const [dueDateRequestReason, setDueDateRequestReason] = useState('');
+  const [dueDateRequestBusy, setDueDateRequestBusy] = useState(false);
+  const [dueDateChangeRequests, setDueDateChangeRequests] = useState<any[]>([]);
+  const [showDueDateRequests, setShowDueDateRequests] = useState(false);
 
   const handleSuggestChanges = async (reason: string = '') => {
     if (!id || rejectBusy) return;
@@ -324,13 +362,29 @@ const TaskDetailNew = () => {
     const loadInitial = async () => {
       try {
         setIsLoading(true);
-        await Promise.all([fetchTask(), fetchTimeline(), fetchAttachments(), fetchUsers(), fetchApprovers(), fetchApprovalBucket(), fetchChecklistItems()]);
+        await Promise.all([fetchTask(), fetchTimeline(), fetchAttachments(), fetchUsers(), fetchApprovers(), fetchApprovalBucket(), fetchChecklistItems(), fetchDueDateChangeRequests()]);
       } finally {
         setIsLoading(false);
       }
     };
     loadInitial();
   }, [id]);
+
+  // Initialize reminder edit data when task loads or editing starts
+  useEffect(() => {
+    if (task && editingReminder) {
+      setReminderEditData({
+        reminderType: (task.reminderType as any) || 'none',
+        reminderFrequency: task.reminderFrequency || 1,
+        reminderStartDate: task.reminderStartDate 
+          ? new Date(task.reminderStartDate)
+          : (task.startDate ? new Date(task.startDate) : null),
+        reminderEndDate: task.reminderEndDate
+          ? new Date(task.reminderEndDate)
+          : (task.dueDate ? new Date(task.dueDate) : null),
+      });
+    }
+  }, [task, editingReminder]);
 
   const fetchTask = async () => {
     if (!id) return;
@@ -346,6 +400,67 @@ const TaskDetailNew = () => {
     } catch (error) {
       console.error('Failed to fetch checklist items:', error);
       setChecklistItems([]);
+    }
+  };
+
+  const fetchDueDateChangeRequests = async () => {
+    if (!id) return;
+    try {
+      const response = await api.get(`/tasks/${id}/due-date-change-requests`);
+      setDueDateChangeRequests(response.data || []);
+    } catch (error) {
+      console.error('Failed to fetch due date change requests:', error);
+      setDueDateChangeRequests([]);
+    }
+  };
+
+  const handleRequestDueDateChange = async () => {
+    if (!id || !dueDateRequestNewDate) {
+      alert('Please select a new due date');
+      return;
+    }
+
+    try {
+      setDueDateRequestBusy(true);
+      await api.post(`/tasks/${id}/request-due-date-change`, {
+        newDueDate: dueDateRequestNewDate.toISOString().split('T')[0],
+        reason: dueDateRequestReason.trim() || undefined,
+      });
+      setShowDueDateRequestModal(false);
+      setDueDateRequestNewDate(null);
+      setDueDateRequestReason('');
+      await Promise.all([fetchTask(), fetchTimeline(), fetchDueDateChangeRequests()]);
+      alert('Due date change request submitted successfully');
+    } catch (error: any) {
+      alert(error.response?.data?.error || 'Failed to submit due date change request');
+    } finally {
+      setDueDateRequestBusy(false);
+    }
+  };
+
+  const handleApproveDueDateRequest = async (requestId: string, comment?: string) => {
+    if (!id) return;
+    try {
+      await api.post(`/tasks/${id}/due-date-change-requests/${requestId}/approve`, {
+        reviewComment: comment || undefined,
+      });
+      await Promise.all([fetchTask(), fetchTimeline(), fetchDueDateChangeRequests()]);
+      alert('Due date change request approved');
+    } catch (error: any) {
+      alert(error.response?.data?.error || 'Failed to approve request');
+    }
+  };
+
+  const handleRejectDueDateRequest = async (requestId: string, comment?: string) => {
+    if (!id) return;
+    try {
+      await api.post(`/tasks/${id}/due-date-change-requests/${requestId}/reject`, {
+        reviewComment: comment || undefined,
+      });
+      await Promise.all([fetchTask(), fetchTimeline(), fetchDueDateChangeRequests()]);
+      alert('Due date change request rejected');
+    } catch (error: any) {
+      alert(error.response?.data?.error || 'Failed to reject request');
     }
   };
 
@@ -415,6 +530,7 @@ const TaskDetailNew = () => {
   const isAssignee = task && user?.id === task.assignee?.id;
   const isAdmin = user?.role === 'admin';
   const canEdit = isAdmin || isAssignee;
+  const isCreator = task?.creator.id === user?.id;
 
   // Helper function to check if task is overdue
   const isTaskOverdue = (task: Task | null): boolean => {
@@ -712,6 +828,48 @@ const TaskDetailNew = () => {
     }
   };
 
+  const handleAcknowledgeReminder = async () => {
+    if (!id || acknowledgeBusy) return;
+    
+    setAcknowledgeBusy(true);
+    try {
+      await api.post(`/tasks/${id}/acknowledge-reminder`, {
+        comment: acknowledgeComment.trim() || undefined
+      });
+      await Promise.all([fetchTask(), fetchTimeline()]);
+      setShowAcknowledgeModal(false);
+      setAcknowledgeComment('');
+    } catch (error: any) {
+      alert(error.response?.data?.error || 'Failed to acknowledge reminder');
+    } finally {
+      setAcknowledgeBusy(false);
+    }
+  };
+
+  const handleSaveReminderSettings = async () => {
+    if (!id || reminderEditBusy) return;
+    
+    setReminderEditBusy(true);
+    try {
+      await api.put(`/tasks/${id}/reminder-settings`, {
+        reminderType: reminderEditData.reminderType,
+        reminderFrequency: reminderEditData.reminderFrequency,
+        reminderStartDate: reminderEditData.reminderStartDate 
+          ? reminderEditData.reminderStartDate.toISOString().split('T')[0]
+          : null,
+        reminderEndDate: reminderEditData.reminderEndDate
+          ? reminderEditData.reminderEndDate.toISOString().split('T')[0]
+          : null,
+      });
+      await fetchTask();
+      setEditingReminder(false);
+    } catch (error: any) {
+      alert(error.response?.data?.error || 'Failed to update reminder settings');
+    } finally {
+      setReminderEditBusy(false);
+    }
+  };
+
   const handleReject = async (reason: string = '') => {
     if (!id || rejectBusy) return;
     
@@ -971,9 +1129,37 @@ const TaskDetailNew = () => {
               </div>
               <div>
                 <p className="text-xs uppercase tracking-wide text-slate-400">Due Date</p>
-                <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-                  {formatDate(task.dueDate)}
-                </p>
+                <div className="mt-1 flex items-center gap-2">
+                  <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                    {formatDate(task.dueDate)}
+                  </p>
+                  {!isCreator && canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDueDateRequestNewDate(task.dueDate ? new Date(task.dueDate) : new Date());
+                        setShowDueDateRequestModal(true);
+                      }}
+                      className="text-xs text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
+                      title="Request to change due date"
+                    >
+                      Request Change
+                    </button>
+                  )}
+                  {isCreator && dueDateChangeRequests.filter((r) => r.status === 'pending').length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowDueDateRequests(true)}
+                      className="relative inline-flex items-center rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800 hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:hover:bg-amber-900/50"
+                      title="View pending due date change requests"
+                    >
+                      <svg className="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                      </svg>
+                      {dueDateChangeRequests.filter((r) => r.status === 'pending').length} Pending
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
             {task.description && (
@@ -1029,10 +1215,100 @@ const TaskDetailNew = () => {
             rejectBusy={rejectBusy}
           />
 
+          {/* Reminder Acknowledgment Box - appears between Task Details and Priority & Recurrence */}
+          {task && 
+           task.reminderType && 
+           task.reminderType !== 'none' && 
+           task.nextReminderDate && 
+           new Date(task.nextReminderDate) <= new Date() && 
+           !task.reminderAcknowledgedAt && (
+            <div className="rounded-2xl border-2 border-amber-200 bg-gradient-to-br from-amber-50 to-yellow-50/60 p-4 sm:p-6 shadow-sm dark:border-amber-800/50 dark:from-amber-900/20 dark:to-yellow-900/20">
+              <div className="flex items-start gap-4">
+                <div className="flex-shrink-0">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/40">
+                    <svg
+                      className="h-6 w-6 text-amber-600 dark:text-amber-400"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+                      />
+                    </svg>
+                  </div>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h3 className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                    Reminder Pending Acknowledgment
+                  </h3>
+                  <p className="mt-1 text-sm text-amber-700 dark:text-amber-300">
+                    A reminder was sent for this task. Please acknowledge to confirm you've seen it.
+                    {task.lastReminderSentAt && (
+                      <span className="block mt-1 text-xs text-amber-600 dark:text-amber-400">
+                        Reminder sent: {formatDate(task.lastReminderSentAt, true)}
+                      </span>
+                    )}
+                  </p>
+                  <button
+                    onClick={() => setShowAcknowledgeModal(true)}
+                    className="mt-3 inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-amber-700 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 dark:bg-amber-500 dark:hover:bg-amber-600"
+                  >
+                    <svg
+                      className="h-4 w-4"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M5 13l4 4L19 7"
+                      />
+                    </svg>
+                    Acknowledge Reminder
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Priority & Recurrence remains under overview */}
 
-          <SectionCard title="Priority & Recurrence">
-            <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2">
+          <SectionCard 
+            title="Priority & Recurrence"
+            right={
+              canEdit && !editingReminder ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    // Initialize with task values or defaults
+                    setReminderEditData({
+                      reminderType: (task.reminderType as any) || 'none',
+                      reminderFrequency: task.reminderFrequency || 1,
+                      reminderStartDate: task.reminderStartDate 
+                        ? new Date(task.reminderStartDate)
+                        : (task.startDate ? new Date(task.startDate) : null),
+                      reminderEndDate: task.reminderEndDate
+                        ? new Date(task.reminderEndDate)
+                        : (task.dueDate ? new Date(task.dueDate) : null),
+                    });
+                    setEditingReminder(true);
+                  }}
+                  className="inline-flex items-center justify-center rounded-lg p-2 text-amber-600 hover:bg-amber-50 hover:text-amber-700 transition focus:outline-none focus:ring-2 focus:ring-amber-400 dark:text-amber-400 dark:hover:bg-amber-900/20 dark:hover:text-amber-300"
+                  aria-label={task.reminderType && task.reminderType !== 'none' ? 'Edit reminder' : 'Enable reminder'}
+                  title={task.reminderType && task.reminderType !== 'none' ? 'Edit reminder' : 'Enable reminder'}
+                >
+                  <EditIcon />
+                </button>
+              ) : null
+            }
+          >
+            <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-3">
               <div>
                 <p className="text-xs uppercase tracking-wide text-slate-400">Priority</p>
                 <p className="mt-1 text-sm font-medium capitalize text-slate-700 dark:text-slate-200">
@@ -1068,7 +1344,155 @@ const TaskDetailNew = () => {
                   )}
                 </div>
               </div>
+              
+              {/* Reminder Frequency Display */}
+              <div>
+                <p className="text-xs uppercase tracking-wide text-slate-400">Reminder</p>
+                <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+                  {parseReminderSummary(task.reminderType, task.reminderFrequency)}
+                </p>
+              </div>
             </div>
+            
+            {/* Collapsible Reminder Edit Form */}
+            {editingReminder && (
+              <div className="mt-4 space-y-3 rounded-lg border border-amber-200 bg-amber-50/50 p-4 dark:border-amber-800 dark:bg-amber-900/20">
+                    <div>
+                      <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                        Frequency
+                      </label>
+                      <select
+                        value={reminderEditData.reminderType}
+                        onChange={(e) => setReminderEditData(prev => ({ 
+                          ...prev, 
+                          reminderType: e.target.value as any 
+                        }))}
+                        className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                      >
+                        <option value="none">No reminders</option>
+                        <option value="daily">Daily</option>
+                        <option value="weekly">Weekly</option>
+                        <option value="monthly">Monthly</option>
+                      </select>
+                    </div>
+                    {reminderEditData.reminderType !== 'none' && (
+                      <>
+                        <div>
+                          <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                            Every
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="number"
+                              min={1}
+                              max={30}
+                              value={reminderEditData.reminderFrequency}
+                              onChange={(e) => setReminderEditData(prev => ({ 
+                                ...prev, 
+                                reminderFrequency: Math.max(1, parseInt(e.target.value) || 1) 
+                              }))}
+                              className="w-20 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                            />
+                            <span className="text-xs text-amber-700 dark:text-amber-300">
+                              {reminderEditData.reminderType === 'daily' ? 'day(s)' :
+                               reminderEditData.reminderType === 'weekly' ? 'week(s)' :
+                               'month(s)'}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="space-y-3">
+                          <div>
+                            <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                              Start Date
+                            </label>
+                            <ModernCalendar
+                              value={reminderEditData.reminderStartDate}
+                              onChange={(date) => setReminderEditData(prev => ({ ...prev, reminderStartDate: date }))}
+                              placeholder="Start date"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                              End Date
+                            </label>
+                            <ModernCalendar
+                              value={reminderEditData.reminderEndDate}
+                              onChange={(date) => setReminderEditData(prev => ({ ...prev, reminderEndDate: date }))}
+                              minDate={reminderEditData.reminderStartDate || undefined}
+                              placeholder="End date"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={handleSaveReminderSettings}
+                            disabled={reminderEditBusy}
+                            className="flex-1 rounded-lg bg-amber-600 px-3 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50 dark:bg-amber-500 dark:hover:bg-amber-600"
+                          >
+                            {reminderEditBusy ? 'Saving...' : 'Save'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingReminder(false);
+                              // Reset to task values
+                              if (task) {
+                                setReminderEditData({
+                                  reminderType: (task.reminderType as any) || 'none',
+                                  reminderFrequency: task.reminderFrequency || 1,
+                                  reminderStartDate: task.reminderStartDate 
+                                    ? new Date(task.reminderStartDate)
+                                    : (task.startDate ? new Date(task.startDate) : null),
+                                  reminderEndDate: task.reminderEndDate
+                                    ? new Date(task.reminderEndDate)
+                                    : (task.dueDate ? new Date(task.dueDate) : null),
+                                });
+                              }
+                            }}
+                            className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </>
+                    )}
+                    {reminderEditData.reminderType === 'none' && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleSaveReminderSettings}
+                          disabled={reminderEditBusy}
+                          className="flex-1 rounded-lg bg-amber-600 px-3 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50 dark:bg-amber-500 dark:hover:bg-amber-600"
+                        >
+                          {reminderEditBusy ? 'Saving...' : 'Save'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingReminder(false);
+                            // Reset to task values
+                            if (task) {
+                              setReminderEditData({
+                                reminderType: (task.reminderType as any) || 'none',
+                                reminderFrequency: task.reminderFrequency || 1,
+                                reminderStartDate: task.reminderStartDate 
+                                  ? new Date(task.reminderStartDate)
+                                  : (task.startDate ? new Date(task.startDate) : null),
+                                reminderEndDate: task.reminderEndDate
+                                  ? new Date(task.reminderEndDate)
+                                  : (task.dueDate ? new Date(task.dueDate) : null),
+                              });
+                            }
+                          }}
+                          className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+              </div>
+            )}
             {task.priorityNotes && (
               <div className="mt-3 sm:mt-4 rounded-lg bg-amber-50 p-2 sm:p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
                 {task.priorityNotes}
@@ -1286,6 +1710,216 @@ const TaskDetailNew = () => {
         isLoading={stopRecurringBusy}
         incompleteChildrenCount={incompleteChildrenCount}
       />
+
+      {/* Request Due Date Change Modal */}
+      {showDueDateRequestModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-2xl">
+            <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Request to Change Due Date</h3>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              Request the task creator to change the due date.
+            </p>
+            <div className="mt-4 space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  New Due Date
+                </label>
+                <ModernCalendar
+                  value={dueDateRequestNewDate}
+                  onChange={(date) => setDueDateRequestNewDate(date)}
+                  placeholder="Select new due date"
+                  minDate={task?.startDate ? new Date(task.startDate) : undefined}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  Reason (Optional)
+                </label>
+                <textarea
+                  value={dueDateRequestReason}
+                  onChange={(e) => setDueDateRequestReason(e.target.value)}
+                  placeholder="Explain why you need to change the due date..."
+                  rows={3}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </div>
+            </div>
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={handleRequestDueDateChange}
+                disabled={dueDateRequestBusy || !dueDateRequestNewDate}
+                className="flex-1 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50 dark:bg-indigo-500 dark:hover:bg-indigo-600"
+              >
+                {dueDateRequestBusy ? 'Submitting...' : 'Submit Request'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDueDateRequestModal(false);
+                  setDueDateRequestNewDate(null);
+                  setDueDateRequestReason('');
+                }}
+                disabled={dueDateRequestBusy}
+                className="flex-1 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Due Date Change Requests Section (for creator) */}
+      {showDueDateRequests && isCreator && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-2xl max-h-[80vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Due Date Change Requests</h3>
+              <button
+                type="button"
+                onClick={() => setShowDueDateRequests(false)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            {dueDateChangeRequests.filter((req) => req.status === 'pending').length === 0 ? (
+              <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-8">No pending requests</p>
+            ) : (
+              <div className="space-y-3">
+                {dueDateChangeRequests
+                  .filter((req) => req.status === 'pending')
+                  .map((request) => (
+                    <div
+                      key={request.id}
+                      className="rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900/50"
+                    >
+                      <div className="flex items-start justify-between">
+                        <div className="flex-1">
+                          <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                            Requested by {request.requestedBy.name}
+                          </p>
+                          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                            Change due date to: <span className="font-medium">{format(new Date(request.newDueDate), 'MMM dd, yyyy')}</span>
+                          </p>
+                          {request.reason && (
+                            <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+                              Reason: {request.reason}
+                            </p>
+                          )}
+                          <p className="mt-1 text-xs text-slate-500 dark:text-slate-500">
+                            Requested on {format(new Date(request.requestedDate), 'MMM dd, yyyy')}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 ml-4">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const comment = prompt('Add a comment (optional):');
+                              handleApproveDueDateRequest(request.id, comment || undefined);
+                            }}
+                            className="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700 dark:bg-green-500 dark:hover:bg-green-600"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const comment = prompt('Add a comment (optional):');
+                              handleRejectDueDateRequest(request.id, comment || undefined);
+                            }}
+                            className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-700 dark:bg-rose-500 dark:hover:bg-rose-600"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Acknowledge Reminder Modal */}
+      {showAcknowledgeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-800">
+            <div className="border-b border-slate-200 px-6 py-4 dark:border-slate-700">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/40">
+                  <svg
+                    className="h-6 w-6 text-amber-600 dark:text-amber-400"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+                    />
+                  </svg>
+                </div>
+                <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                  Acknowledge Reminder
+                </h3>
+              </div>
+            </div>
+            <div className="px-6 py-4">
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                Add an optional comment about this reminder acknowledgment.
+              </p>
+              <textarea
+                value={acknowledgeComment}
+                onChange={(e) => setAcknowledgeComment(e.target.value)}
+                placeholder="e.g., Reviewed, will follow up next week..."
+                rows={4}
+                className="mt-4 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-3 border-t border-slate-200 px-6 py-4 dark:border-slate-700">
+              <button
+                onClick={() => {
+                  setShowAcknowledgeModal(false);
+                  setAcknowledgeComment('');
+                }}
+                disabled={acknowledgeBusy}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-2 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleAcknowledgeReminder}
+                disabled={acknowledgeBusy}
+                className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-amber-700 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 disabled:opacity-50 dark:bg-amber-500 dark:hover:bg-amber-600"
+              >
+                {acknowledgeBusy ? (
+                  <>
+                    <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                    </svg>
+                    Acknowledging...
+                  </>
+                ) : (
+                  <>
+                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                    </svg>
+                    Acknowledge
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

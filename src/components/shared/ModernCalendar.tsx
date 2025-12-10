@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useId } from 'react';
 import { format, getDay, getDate, startOfMonth } from 'date-fns';
 import api from '../../services/api';
 
@@ -27,6 +27,10 @@ const ModernCalendar = ({
   id,
   name,
 }: ModernCalendarProps) => {
+  // Auto-generate id and name if not provided
+  const autoId = useId();
+  const finalId = id || `calendar-${autoId}`;
+  const finalName = name || `calendar-${autoId}`;
   const [holidayDates, setHolidayDates] = useState<string[]>([]);
   const [saturdayConfig, setSaturdayConfig] = useState<'none' | 'all' | 'alternate' | '2nd_4th'>('none');
   const [isFetched, setIsFetched] = useState(false);
@@ -236,8 +240,8 @@ const ModernCalendar = ({
         </svg>
         <input
           type="date"
-          id={id}
-          name={name}
+          id={finalId}
+          name={finalName}
           value={dateValue}
           onChange={handleChange}
           onFocus={handleFocus}

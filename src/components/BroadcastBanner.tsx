@@ -81,11 +81,6 @@ const BroadcastBanner = () => {
     };
   }, [broadcasts]);
 
-  // Debug logging
-  useEffect(() => {
-    console.log('[BroadcastBanner] State:', { loading, broadcastsCount: broadcasts.length, broadcasts });
-  }, [loading, broadcasts]);
-
   if (loading) {
     // Don't show anything while loading to avoid flicker
     return null;

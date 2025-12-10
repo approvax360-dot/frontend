@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import api from '../../services/api';
 import { TASK_FLAGS, type TaskFlag } from '../../types/task';
 import { useProjectStore } from '../../stores/projectStore';
@@ -128,6 +128,17 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         durationDays: undefined as number | undefined, // Task completion duration in days
       });
 
+      const [reminder, setReminder] = useState({
+        type: 'none' as 'none' | 'daily' | 'weekly' | 'monthly',
+        frequency: 1,
+        startDate: null as Date | null,
+        endDate: null as Date | null,
+      });
+
+      // Refs for click-outside detection
+      const recurrenceRef = useRef<HTMLDivElement>(null);
+      const reminderRef = useRef<HTMLDivElement>(null);
+
       const isMobile = useMemo(() => {
         if (typeof window === 'undefined') return false;
         return window.matchMedia('(max-width: 768px)').matches;
@@ -192,6 +203,49 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             }
         }
     }, [selectedFolderId, selectedProjectId, initialData?.folderId, initialData?.projectId]);
+
+    // Click outside to collapse forms
+    useEffect(() => {
+        const handleClickOutside = (event: MouseEvent) => {
+            // Collapse recurrence if clicking outside
+            if (recurrenceRef.current && !recurrenceRef.current.contains(event.target as Node)) {
+                if (recurrence.type !== 'none') {
+                    // Only collapse if form is empty (no meaningful data)
+                    const hasData = recurrence.interval > 1 || 
+                                   recurrence.durationDays || 
+                                   recurrence.weekdays.length > 0 ||
+                                   recurrence.ends !== 'never' ||
+                                   recurrence.endDate !== null;
+                    if (!hasData) {
+                        setRecurrence((prev) => ({ ...prev, type: 'none' }));
+                    }
+                }
+            }
+            
+            // Collapse reminder if clicking outside
+            if (reminderRef.current && !reminderRef.current.contains(event.target as Node)) {
+                if (reminder.type !== 'none') {
+                    // Only collapse if form is empty (no meaningful data)
+                    const hasData = reminder.frequency > 1 || 
+                                   reminder.startDate !== null ||
+                                   reminder.endDate !== null;
+                    if (!hasData) {
+                        setReminder({
+                            type: 'none',
+                            frequency: 1,
+                            startDate: null,
+                            endDate: null,
+                        });
+                    }
+                }
+            }
+        };
+
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside);
+        };
+    }, [recurrence, reminder]);
 
     // Fetch folders when project is selected
     useEffect(() => {
@@ -417,6 +471,12 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             return;
         }
         
+        // Validation: Recurrence and Reminder are mutually exclusive
+        if (recurrence.type !== 'none' && reminder.type !== 'none') {
+            alert('Task cannot have both recurrence and reminder. Please choose one.');
+            return;
+        }
+        
         const payload: any = {
             title: formData.title.trim(),
             description: formData.description.trim() || null,
@@ -440,6 +500,21 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             })() : null,
             recurrenceType: recurrence.type,
             recurrenceRule: buildRecurrenceRule(),
+            // Reminder fields
+            reminderType: reminder.type,
+            reminderFrequency: reminder.frequency,
+            reminderStartDate: reminder.startDate ? (() => {
+              const year = reminder.startDate.getFullYear();
+              const month = String(reminder.startDate.getMonth() + 1).padStart(2, '0');
+              const day = String(reminder.startDate.getDate()).padStart(2, '0');
+              return `${year}-${month}-${day}`;
+            })() : null,
+            reminderEndDate: reminder.endDate ? (() => {
+              const year = reminder.endDate.getFullYear();
+              const month = String(reminder.endDate.getMonth() + 1).padStart(2, '0');
+              const day = String(reminder.endDate.getDate()).padStart(2, '0');
+              return `${year}-${month}-${day}`;
+            })() : null,
             projectId: formData.projectId || null,
             folderId: formData.folderId || null,
         };
@@ -664,23 +739,87 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                   </div>
                 </div>
 
-                {/* Recurrence inline (replaces separate section and budget field) */}
+                {/* Recurrence & Reminder Configuration */}
                 <div className="sm:col-span-2">
-                  <label className="block text-sm font-medium text-slate-600 dark:text-slate-300">
-                    Recurrence
+                  <label className="block text-sm font-medium text-slate-600 dark:text-slate-300 mb-2">
+                    Recurrence & Reminder
                   </label>
-                  <div className="mt-2 space-y-4 rounded-xl border border-slate-100 bg-slate-50/60 p-4 dark:border-slate-700 dark:bg-slate-900/40">
+                  
+                  {/* Buttons Row - Show when both are 'none' */}
+                  {recurrence.type === 'none' && reminder.type === 'none' && (
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReminder((prev) => ({ ...prev, type: 'none' }));
+                          setRecurrence((prev) => ({ ...prev, type: 'daily' }));
+                        }}
+                        className="inline-flex items-center gap-2 rounded-lg border border-indigo-300 bg-white px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50 transition focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-700 dark:bg-slate-900 dark:text-indigo-400 dark:hover:bg-indigo-900/20"
+                      >
+                        <svg
+                          className="h-4 w-4"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth={2}
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M12 4v16m8-8H4"
+                          />
+                        </svg>
+                        Add Recurrence
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecurrence((prev) => ({ ...prev, type: 'none' }));
+                          setReminder((prev) => ({
+                            ...prev,
+                            type: 'daily',
+                            startDate: formData.startDate ? new Date(formData.startDate) : null,
+                            endDate: formData.dueDate ? new Date(formData.dueDate) : null,
+                          }));
+                        }}
+                        className="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-white px-4 py-2 text-sm font-medium text-amber-700 hover:bg-amber-50 transition focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-400 dark:hover:bg-amber-900/20"
+                      >
+                        <svg
+                          className="h-4 w-4"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth={2}
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M12 4v16m8-8H4"
+                          />
+                        </svg>
+                        Add Reminder
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Recurrence Form */}
+                  {recurrence.type !== 'none' && (
+                  <div ref={recurrenceRef} className="mt-2 space-y-4 rounded-xl border border-slate-100 bg-slate-50/60 p-4 dark:border-slate-700 dark:bg-slate-900/40">
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {(['none', 'daily', 'weekly', 'monthly'] as RecurrenceType[]).map((type) => (
                         <button
                           key={type}
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            // Disable reminder when enabling recurrence (mutually exclusive)
+                            if (type !== 'none') {
+                              setReminder((prev) => ({ ...prev, type: 'none' }));
+                            }
                             setRecurrence((prev) => ({
                               ...prev,
                               type,
-                            }))
-                          }
+                            }));
+                          }}
                           className={`rounded-lg border px-3 py-2 text-sm font-medium capitalize transition focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
                             recurrence.type === type
                               ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
@@ -901,6 +1040,118 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                       </>
                     )}
                   </div>
+                  )}
+
+                  {/* Reminder Form */}
+                  {reminder.type !== 'none' && (
+                    <div ref={reminderRef} className="mt-2 space-y-3 rounded-lg border border-amber-200 bg-amber-50/50 p-3 dark:border-amber-800 dark:bg-amber-900/20">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-sm font-medium text-amber-900 dark:text-amber-200">
+                          Reminder Settings
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReminder({
+                              type: 'none',
+                              frequency: 1,
+                              startDate: null,
+                              endDate: null,
+                            });
+                          }}
+                          className="text-amber-600 hover:text-amber-700 dark:text-amber-400"
+                          title="Remove reminder"
+                        >
+                          <svg
+                            className="h-5 w-5"
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                            strokeWidth={2}
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M6 18L18 6M6 6l12 12"
+                            />
+                          </svg>
+                        </button>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                          Frequency
+                        </label>
+                        <select
+                          value={reminder.type}
+                          onChange={(e) => setReminder((prev) => ({ 
+                            ...prev, 
+                            type: e.target.value as any 
+                          }))}
+                          className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                        >
+                          <option value="none">No reminders</option>
+                          <option value="daily">Daily</option>
+                          <option value="weekly">Weekly</option>
+                          <option value="monthly">Monthly</option>
+                        </select>
+                      </div>
+                      {reminder.type !== 'none' && (
+                        <>
+                          <div>
+                            <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                              Every
+                            </label>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="number"
+                                min={1}
+                                max={30}
+                                value={reminder.frequency}
+                                onChange={(e) => setReminder((prev) => ({ 
+                                  ...prev, 
+                                  frequency: Math.max(1, parseInt(e.target.value) || 1) 
+                                }))}
+                                className="w-20 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                              />
+                              <span className="text-xs text-amber-700 dark:text-amber-300">
+                                {reminder.type === 'daily' ? 'day(s)' :
+                                 reminder.type === 'weekly' ? 'week(s)' :
+                                 'month(s)'}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                                Start Date
+                              </label>
+                              <ModernCalendar
+                                id="reminderStartDate"
+                                name="reminderStartDate"
+                                value={reminder.startDate}
+                                onChange={(date) => setReminder((prev) => ({ ...prev, startDate: date }))}
+                                minDate={formData.startDate || undefined}
+                                placeholder="Start date"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                                End Date
+                              </label>
+                              <ModernCalendar
+                                id="reminderEndDate"
+                                name="reminderEndDate"
+                                value={reminder.endDate}
+                                onChange={(date) => setReminder((prev) => ({ ...prev, endDate: date }))}
+                                minDate={reminder.startDate || formData.startDate || undefined}
+                                placeholder="End date"
+                              />
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Approval Type + Manual Approvers inline */}
