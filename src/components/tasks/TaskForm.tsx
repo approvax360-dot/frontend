@@ -133,6 +133,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         frequency: 1,
         startDate: null as Date | null,
         endDate: null as Date | null,
+        weekdays: [] as string[],
+        monthlyDay: 1,
       });
 
       // Refs for click-outside detection
@@ -448,6 +450,34 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         return JSON.stringify(rule);
     };
 
+    const buildReminderRule = () => {
+        if (reminder.type === 'none') return null;
+        
+        const rule: any = {};
+        
+        if (reminder.type === 'weekly' && reminder.weekdays.length > 0) {
+            rule.weekdays = reminder.weekdays;
+        }
+        
+        if (reminder.type === 'monthly') {
+            rule.monthlyDay = reminder.monthlyDay;
+        }
+        
+        return Object.keys(rule).length > 0 ? JSON.stringify(rule) : null;
+    };
+
+    const toggleReminderWeekday = (weekday: string) => {
+        setReminder((prev) => {
+            const exists = prev.weekdays.includes(weekday);
+            return {
+                ...prev,
+                weekdays: exists
+                    ? prev.weekdays.filter((d) => d !== weekday)
+                    : [...prev.weekdays, weekday],
+            };
+        });
+    };
+
     const handleFormSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         
@@ -503,6 +533,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             // Reminder fields
             reminderType: reminder.type,
             reminderFrequency: reminder.frequency,
+            reminderRule: buildReminderRule(),
             reminderStartDate: reminder.startDate ? (() => {
               const year = reminder.startDate.getFullYear();
               const month = String(reminder.startDate.getMonth() + 1).padStart(2, '0');
@@ -1057,6 +1088,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                               frequency: 1,
                               startDate: null,
                               endDate: null,
+                              weekdays: [],
+                              monthlyDay: 1,
                             });
                           }}
                           className="text-amber-600 hover:text-amber-700 dark:text-amber-400"
@@ -1097,29 +1130,126 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                       </div>
                       {reminder.type !== 'none' && (
                         <>
-                          <div>
-                            <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
-                              Every
-                            </label>
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="number"
-                                min={1}
-                                max={30}
-                                value={reminder.frequency}
-                                onChange={(e) => setReminder((prev) => ({ 
-                                  ...prev, 
-                                  frequency: Math.max(1, parseInt(e.target.value) || 1) 
-                                }))}
-                                className="w-20 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
-                              />
-                              <span className="text-xs text-amber-700 dark:text-amber-300">
-                                {reminder.type === 'daily' ? 'day(s)' :
-                                 reminder.type === 'weekly' ? 'week(s)' :
-                                 'month(s)'}
-                              </span>
+                          {reminder.type === 'daily' && (
+                            <div>
+                              <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                                Every
+                              </label>
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={30}
+                                  value={reminder.frequency}
+                                  onChange={(e) => setReminder((prev) => ({ 
+                                    ...prev, 
+                                    frequency: Math.max(1, parseInt(e.target.value) || 1) 
+                                  }))}
+                                  className="w-20 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                                />
+                                <span className="text-xs text-amber-700 dark:text-amber-300">
+                                  day(s)
+                                </span>
+                              </div>
                             </div>
-                          </div>
+                          )}
+
+                          {reminder.type === 'weekly' && (
+                            <div className="space-y-2">
+                              <div className="flex items-end gap-3">
+                                <div className="flex-1">
+                                  <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                                    Every
+                                  </label>
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={30}
+                                      value={reminder.frequency}
+                                      onChange={(e) => setReminder((prev) => ({ 
+                                        ...prev, 
+                                        frequency: Math.max(1, parseInt(e.target.value) || 1) 
+                                      }))}
+                                      className="w-20 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                                    />
+                                    <span className="text-xs text-amber-700 dark:text-amber-300">
+                                      week(s)
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="flex-1">
+                                  <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                                    On days
+                                  </label>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {WEEKDAYS.map((day) => {
+                                      const active = reminder.weekdays.includes(day.value);
+                                      return (
+                                        <button
+                                          key={day.value}
+                                          type="button"
+                                          onClick={() => toggleReminderWeekday(day.value)}
+                                          className={`rounded-full border px-2.5 py-1 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-amber-200 ${
+                                            active
+                                              ? 'border-amber-500 bg-amber-50 text-amber-700 dark:border-amber-400 dark:bg-amber-900/30 dark:text-amber-300'
+                                              : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                                          }`}
+                                        >
+                                          {day.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {reminder.type === 'monthly' && (
+                            <div className="flex items-end gap-3">
+                              <div className="flex-1">
+                                <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                                  Every
+                                </label>
+                                <div className="flex items-center gap-2">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={30}
+                                    value={reminder.frequency}
+                                    onChange={(e) => setReminder((prev) => ({ 
+                                      ...prev, 
+                                      frequency: Math.max(1, parseInt(e.target.value) || 1) 
+                                    }))}
+                                    className="w-20 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                                  />
+                                  <span className="text-xs text-amber-700 dark:text-amber-300">
+                                    month(s)
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="flex-1">
+                                <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                                  Day of month
+                                </label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={31}
+                                  value={reminder.monthlyDay}
+                                  onChange={(e) =>
+                                    setReminder((prev) => ({
+                                      ...prev,
+                                      monthlyDay: Math.min(Math.max(Number(e.target.value) || 1, 1), 31),
+                                    }))
+                                  }
+                                  className="w-24 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                                />
+                              </div>
+                            </div>
+                          )}
+                          
                           <div className="grid grid-cols-2 gap-2">
                             <div>
                               <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
