@@ -1,0 +1,160 @@
+diff --git a/backend/src/controllers/taskController.ts b/backend/src/controllers/taskController.ts
+index 0000000..1111111 100644
+--- a/backend/src/controllers/taskController.ts
++++ b/backend/src/controllers/taskController.ts
+@@ -70,7 +70,15 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void
+ 
+     res.status(201).json(task);
+   } catch (error: any) {
+     console.error('Create task error:', error);
+-    res.status(500).json({ error: 'Failed to create task' });
++    const errorMessage = error.message || 'Failed to create task';
++    const errorCode = error.code || 'UNKNOWN_ERROR';
++    
++    // Return detailed error in development, generic in production
++    res.status(500).json({ 
++      error: process.env.NODE_ENV === 'development' ? errorMessage : 'Failed to create task',
++      code: errorCode,
++      details: process.env.NODE_ENV === 'development' ? error.stack : undefined
++    });
+   }
+ };
+ 
+diff --git a/backend/src/controllers/userController.ts b/backend/src/controllers/userController.ts
+index 0000000..1111111 100644
+--- a/backend/src/controllers/userController.ts
++++ b/backend/src/controllers/userController.ts
+@@ -111,7 +111,15 @@ export const createUser = async (req: AuthRequest, res: Response): Promise<void
+ 
+     res.status(201).json(user);
+   } catch (error: any) {
+     console.error('Create user error:', error);
+-    res.status(500).json({ error: 'Failed to create user' });
++    const errorMessage = error.message || 'Failed to create user';
++    const errorCode = error.code || 'UNKNOWN_ERROR';
++    
++    res.status(500).json({ 
++      error: process.env.NODE_ENV === 'development' ? errorMessage : 'Failed to create user',
++      code: errorCode,
++      details: process.env.NODE_ENV === 'development' ? error.stack : undefined
++    });
+   }
+ };
+ 
+@@ -148,7 +156,15 @@ export const updateUser = async (req: AuthRequest, res: Response): Promise<voi
+ 
+     res.json(user);
+   } catch (error: any) {
+     console.error('Update user error:', error);
+-    res.status(500).json({ error: 'Failed to update user' });
++    const errorMessage = error.message || 'Failed to update user';
++    const errorCode = error.code || 'UNKNOWN_ERROR';
++    
++    res.status(500).json({ 
++      error: process.env.NODE_ENV === 'development' ? errorMessage : 'Failed to update user',
++      code: errorCode,
++      details: process.env.NODE_ENV === 'development' ? error.stack : undefined
++    });
+   }
+ };
+ 
+diff --git a/backend/src/routes/health.ts b/backend/src/routes/health.ts
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/backend/src/routes/health.ts
+@@ -0,0 +1,20 @@
++import { Router } from 'express';
++import prisma from '../database';
++
++const router = Router();
++
++router.get('/db', async (req, res) => {
++  try {
++    // Test database connection with a simple query
++    await prisma.$queryRaw`SELECT 1`;
++    res.json({ 
++      status: 'healthy', 
++      database: 'mongodb',
++      connected: true,
++      timestamp: new Date().toISOString()
++    });
++  } catch (error: any) {
++    res.status(503).json({ 
++      status: 'unhealthy', 
++      database: 'mongodb',
++      connected: false,
++      error: error.message,
++      timestamp: new Date().toISOString()
++    });
++  }
++});
++
++export default router;
++
+diff --git a/backend/src/server.ts b/backend/src/server.ts
+index 0000000..1111111 100644
+--- a/backend/src/server.ts
++++ b/backend/src/server.ts
+@@ -18,6 +18,7 @@ import documentRoutes from './routes/documents';
+ import settingsRoutes from './routes/settings';
+ import personalTaskRoutes from './routes/personalTasks';
+ import prisma from './database';
++import healthRoutes from './routes/health';
+ 
+ // Load environment variables
+ dotenv.config();
+@@ -150,6 +151,7 @@ app.use(express.json({ limit: '10mb' }));
+ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+ 
+ // Routes
++app.use('/api/health', healthRoutes);
+ app.use('/api/auth', authRoutes);
+ app.use('/api/users', userRoutes);
+ app.use('/api/departments', departmentRoutes);
+diff --git a/backend/src/config/env.ts b/backend/src/config/env.ts
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/backend/src/config/env.ts
+@@ -0,0 +1,15 @@
++const requiredEnvVars = ['DATABASE_URL'];
++
++export const validateEnv = () => {
++  const missing = requiredEnvVars.filter(key => !process.env[key]);
++  if (missing.length > 0) {
++    throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
++  }
++  
++  // Validate DATABASE_URL format
++  const dbUrl = process.env.DATABASE_URL;
++  if (dbUrl && !dbUrl.startsWith('mongodb://') && !dbUrl.startsWith('mongodb+srv://')) {
++    console.warn('⚠️  DATABASE_URL does not appear to be a valid MongoDB connection string');
++  }
++};
++
++export default validateEnv;
++
+diff --git a/backend/src/server.ts b/backend/src/server.ts
+index 0000000..1111111 100644
+--- a/backend/src/server.ts
++++ b/backend/src/server.ts
+@@ -20,6 +20,7 @@ import personalTaskRoutes from './routes/personalTasks';
+ import prisma from './database';
+ import healthRoutes from './routes/health';
++import validateEnv from './config/env';
+ 
+ // Load environment variables
+ dotenv.config();
++
++// Validate environment variables on startup
++try {
++  validateEnv();
++  console.log('✅ Environment variables validated');
++} catch (error: any) {
++  console.error('❌ Environment validation failed:', error.message);
++  process.exit(1);
++}
+ 
+ const app = express();
+
