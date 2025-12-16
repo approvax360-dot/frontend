@@ -93,6 +93,8 @@ const EagleEyeApp = () => {
         <Route path="/signup" element={<Signup />} />
         <Route path="/signup/organization" element={<OrganizationSignup />} />
         <Route path="/test-login" element={<TestLogin />} />
+        {/* Redirect /dashboard to /workspace for backward compatibility */}
+        <Route path="/dashboard" element={<Navigate to="/workspace" replace />} />
         {/* Persistent AppShell wrapper for all EagleEye routes */}
         <Route
           element={
