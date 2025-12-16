@@ -35,6 +35,12 @@ import AdminTemplates from '../pages/AdminTemplates';
 import HolidayCalendar from '../pages/Admin/HolidayCalendar';
 import ChequeWorkflowTemplates from '../pages/Admin/ChequeWorkflowTemplates';
 import ProfilePage from '../pages/Settings/ProfilePage';
+import WebsiteLayout from '../components/website/WebsiteLayout';
+import WebsiteHome from '../pages/Website/Home';
+import WebsiteFeatures from '../pages/Website/Features';
+import WebsitePricing from '../pages/Website/Pricing';
+import WebsiteSecurity from '../pages/Website/Security';
+import WebsiteContact from '../pages/Website/Contact';
 
 const PrivateRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated } = useAuth();
@@ -73,6 +79,16 @@ const RoleRoute = ({
 const EagleEyeApp = () => {
   return (
     <Routes>
+        {/* Public website routes */}
+        <Route element={<WebsiteLayout />}>
+          <Route path="/" element={<WebsiteHome />} />
+          <Route path="/features" element={<WebsiteFeatures />} />
+          <Route path="/pricing" element={<WebsitePricing />} />
+          <Route path="/security" element={<WebsiteSecurity />} />
+          <Route path="/contact" element={<WebsiteContact />} />
+        </Route>
+        
+        {/* Auth routes */}
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/signup/organization" element={<OrganizationSignup />} />
@@ -249,7 +265,8 @@ const EagleEyeApp = () => {
           />
           <Route path="/settings/profile" element={<ProfilePage />} />
         </Route>
-        <Route path="*" element={<Navigate to="/workspace" replace />} />
+        {/* Catch-all - redirect to homepage (portfolio) */}
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
   );
 };

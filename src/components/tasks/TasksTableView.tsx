@@ -273,7 +273,7 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave }: TitleCellProps) =
   useEffect(() => {
     // Only sync when not focused to prevent interrupting user typing
     if (!isFocused) {
-      setValue(task.title);
+    setValue(task.title);
     }
   }, [task.title, isFocused]);
 
