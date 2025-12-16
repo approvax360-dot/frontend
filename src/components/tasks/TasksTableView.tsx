@@ -88,6 +88,7 @@ type TaskRow = {
   lastReminderSentAt?: string | null;
   updatedAt: string;
   canEdit?: boolean;
+  creatorId?: string;
   assignee?: { 
     id: string; 
     name: string; 
@@ -270,8 +271,11 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave }: TitleCellProps) =
   const [isFocused, setIsFocused] = useState(false);
 
   useEffect(() => {
-    setValue(task.title);
-  }, [task.title]);
+    // Only sync when not focused to prevent interrupting user typing
+    if (!isFocused) {
+      setValue(task.title);
+    }
+  }, [task.title, isFocused]);
 
   const handleCommit = () => {
     if (!canEdit) return;
@@ -530,6 +534,7 @@ const isTaskOverdue = (task: TaskRow): boolean => {
 };
 
 const DueDateCell = ({ task, canEdit, busy, justSaved, onChange }: DueDateCellProps) => {
+  const { user } = useAuth();
   const dateValue = task.dueDate ? (() => {
     try {
       const date = new Date(task.dueDate);
@@ -540,15 +545,22 @@ const DueDateCell = ({ task, canEdit, busy, justSaved, onChange }: DueDateCellPr
   })() : null;
   
   const overdue = isTaskOverdue(task);
+  const isCreator = task.creatorId === user?.id;
+  const canEditDueDate = canEdit && isCreator;
   
   return (
     <div className="flex items-center gap-2">
-      <div className={cn('flex-1', (!canEdit || busy) && 'pointer-events-none opacity-60')}>
+      <div className={cn('flex-1', (!canEditDueDate || busy) && 'pointer-events-none opacity-60')}>
         <ModernCalendar
           id={`dueDate-${task.id}`}
           name={`dueDate-${task.id}`}
           value={dateValue}
           onChange={(date) => {
+            // Check if user is creator
+            if (!isCreator) {
+              alert('Only the task creator can change the due date. Please use "Request to change due date" option.');
+              return;
+            }
             // Convert to date-only string (YYYY-MM-DD) to avoid timezone issues
             if (date) {
               const year = date.getFullYear();
