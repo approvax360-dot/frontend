@@ -23,6 +23,7 @@ const ChequeCreate = lazy(() => import('../pages/Cheques/ChequeCreate'));
 const ReceptionDashboard = lazy(() => import('../pages/Reception/ReceptionDashboard'));
 import CreateMOMPage from '../pages/CreateMOMPage';
 import DocumentDetailPage from '../pages/DocumentDetailPage';
+import MeetingInvitationPage from '../pages/MeetingInvitationPage';
 import SuperAdminDashboard from '../pages/SuperAdmin/Dashboard';
 import Organizations from '../pages/SuperAdmin/Organizations';
 import OrganizationDetail from '../pages/SuperAdmin/OrganizationDetail';
@@ -192,6 +193,7 @@ const EagleEyeApp = () => {
           />
           <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/documents/folder/:folderId" element={<DocumentsPage />} />
+          <Route path="/documents/:documentId/invitation" element={<MeetingInvitationPage />} />
           <Route path="/documents/:id" element={<DocumentDetailPage />} />
           <Route path="/documents/:id/edit" element={<CreateMOMPage />} />
           <Route path="/documents/create-mom" element={<CreateMOMPage />} />

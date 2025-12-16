@@ -1,0 +1,32 @@
+warning: in the working copy of 'src/App.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/dashboard/ApprovalQueueWidget.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/mom/AgendaItemsTable.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/tasks/TaskForm.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/eagleeye/EagleEyeApp.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/index.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/pages/CreateMOMPage.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/pages/DocumentDetailPage.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/pages/TaskDetailNew.tsx', LF will be replaced by CRLF the next time Git touches it
+ public/screenshots/README.txt                    |  13 [31m--[m
+ src/App.tsx                                      |  48 [32m++[m[31m---[m
+ src/components/admin/BroadcastManager.tsx        |   1 [32m+[m
+ src/components/dashboard/ApprovalQueueWidget.tsx |  26 [32m++[m[31m-[m
+ src/components/mom/AgendaItemsTable.tsx          |  41 [32m+++[m[31m-[m
+ src/components/tasks/TaskForm.tsx                | 174 [32m++[m[31m-------------[m
+ src/components/website/AppScreenshotMock.tsx     | 204 [31m------------------[m
+ src/components/website/ScreenshotCard.tsx        |  29 [31m---[m
+ src/components/website/TiltCard.tsx              |  43 [31m----[m
+ src/components/website/WebsiteFooter.tsx         |  58 [31m-----[m
+ src/components/website/WebsiteLayout.tsx         |  24 [31m---[m
+ src/components/website/WebsiteNavbar.tsx         |  56 [31m-----[m
+ src/eagleeye/EagleEyeApp.tsx                     |   2 [32m+[m
+ src/index.css                                    |  34 [31m---[m
+ src/pages/CreateMOMPage.tsx                      | 107 [32m++++++++[m[31m-[m
+ src/pages/DocumentDetailPage.tsx                 |  55 [32m+++++[m
+ src/pages/TaskDetailNew.tsx                      | 200 [32m+++[m[31m--------------[m
+ src/pages/Website/Contact.tsx                    |  52 [31m-----[m
+ src/pages/Website/Features.tsx                   |  79 [31m-------[m
+ src/pages/Website/Home.tsx                       | 263 [31m-----------------------[m
+ src/pages/Website/Pricing.tsx                    |  88 [31m--------[m
+ src/pages/Website/Security.tsx                   |  41 [31m----[m
+ 22 files changed, 277 insertions(+), 1361 deletions(-)

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { format } from 'date-fns';
 import ModernCalendar from '../shared/ModernCalendar';
 import SearchableUserSelect from '../SearchableUserSelect';
 
@@ -45,6 +46,30 @@ const AgendaItemsTable = ({
     followUpRequired: false,
   });
   const [newActionItems, setNewActionItems] = useState<Map<string, Partial<AgendaItem>>>(new Map());
+
+  // Parse date value from backend (YYYY-MM-DD string) to Date object at local midnight
+  const parseDateValue = (value: string | null | undefined) => {
+    if (!value) return null;
+    // If it's already YYYY-MM-DD format, create date at local midnight
+    if (value.match(/^\d{4}-\d{2}-\d{2}$/)) {
+      const [year, month, day] = value.split('-').map(Number);
+      return new Date(year, month - 1, day, 0, 0, 0, 0); // Local midnight, no timezone conversion
+    }
+    // If it's an ISO string from backend, extract date part
+    if (value.includes('T')) {
+      const datePart = value.split('T')[0];
+      const [year, month, day] = datePart.split('-').map(Number);
+      return new Date(year, month - 1, day, 0, 0, 0, 0); // Local midnight
+    }
+    // Fallback: try parsing as-is
+    const date = new Date(value);
+    if (isNaN(date.getTime())) return null;
+    // Extract date components and create at local midnight
+    const year = date.getFullYear();
+    const month = date.getMonth();
+    const day = date.getDate();
+    return new Date(year, month, day, 0, 0, 0, 0);
+  };
 
   // Separate agenda items from action items
   const agendaItems = items.filter((item) => item.category !== 'action_item' && !item.parentAgendaItemId);
@@ -301,9 +326,9 @@ const AgendaItemsTable = ({
                         </div>
                         <div>
                           <ModernCalendar
-                            value={item.decisionDate ? new Date(item.decisionDate) : undefined}
+                            value={parseDateValue(item.decisionDate)}
                             onChange={(date) => {
-                              updateItem(item.itemNumber, 'decisionDate', date ? date.toISOString().split('T')[0] : undefined);
+                              updateItem(item.itemNumber, 'decisionDate', date ? format(date, 'yyyy-MM-dd') : undefined);
                             }}
                             placeholder="Decision Date"
                           />
@@ -368,9 +393,9 @@ const AgendaItemsTable = ({
                               </div>
                               <div>
                                 <ModernCalendar
-                                  value={actionItem.dueDate ? new Date(actionItem.dueDate) : undefined}
+                                  value={parseDateValue(actionItem.dueDate)}
                                   onChange={(date) => {
-                                    updateItem(actionItem.itemNumber, 'dueDate', date ? date.toISOString().split('T')[0] : undefined);
+                                    updateItem(actionItem.itemNumber, 'dueDate', date ? format(date, 'yyyy-MM-dd') : undefined);
                                   }}
                                   placeholder="Due Date"
                                 />
@@ -448,10 +473,10 @@ const AgendaItemsTable = ({
                           </div>
                           <div>
                             <ModernCalendar
-                              value={newActionItem.dueDate ? new Date(newActionItem.dueDate) : undefined}
+                              value={parseDateValue(newActionItem.dueDate)}
                               onChange={(date) => {
                                 const newMap = new Map(newActionItems);
-                                newMap.set(item.itemNumber, { ...newActionItem, dueDate: date ? date.toISOString().split('T')[0] : undefined });
+                                newMap.set(item.itemNumber, { ...newActionItem, dueDate: date ? format(date, 'yyyy-MM-dd') : undefined });
                                 setNewActionItems(newMap);
                               }}
                               placeholder="Due Date"
@@ -580,9 +605,9 @@ const AgendaItemsTable = ({
                 </div>
                 <div>
                   <ModernCalendar
-                    value={newAgendaItem.decisionDate ? new Date(newAgendaItem.decisionDate) : undefined}
+                    value={parseDateValue(newAgendaItem.decisionDate)}
                     onChange={(date) => {
-                      setNewAgendaItem({ ...newAgendaItem, decisionDate: date ? date.toISOString().split('T')[0] : undefined });
+                      setNewAgendaItem({ ...newAgendaItem, decisionDate: date ? format(date, 'yyyy-MM-dd') : undefined });
                     }}
                     placeholder="Decision Date"
                   />
