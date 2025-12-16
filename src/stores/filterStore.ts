@@ -16,6 +16,7 @@ interface FilterStore {
   showOverdueOnly: boolean;
   showParentRecurringOnly: boolean; // Filter to show only parent recurring tasks
   showChildTasksOnly: boolean; // Filter to show only child task instances
+  showPendingRemindersOnly: boolean; // Filter to show only tasks with pending reminders (bell icon)
 
   setSearchQuery: (query: string) => void;
   toggleStatus: (status: string) => void;
@@ -28,6 +29,7 @@ interface FilterStore {
   toggleOverdueFilter: () => void;
   toggleParentRecurringFilter: () => void;
   toggleChildTasksFilter: () => void;
+  togglePendingRemindersFilter: () => void;
   clearAllFilters: () => void;
 }
 
@@ -47,6 +49,7 @@ export const useFilterStore = create<FilterStore>()(
       showOverdueOnly: false,
       showParentRecurringOnly: false,
       showChildTasksOnly: false,
+      showPendingRemindersOnly: false,
 
       setSearchQuery: (query) => set({ searchQuery: query }),
 
@@ -94,6 +97,9 @@ export const useFilterStore = create<FilterStore>()(
       toggleChildTasksFilter: () =>
         set((state) => ({ showChildTasksOnly: !state.showChildTasksOnly })),
 
+      togglePendingRemindersFilter: () =>
+        set((state) => ({ showPendingRemindersOnly: !state.showPendingRemindersOnly })),
+
       clearAllFilters: () =>
         set({
           searchQuery: '',
@@ -108,6 +114,7 @@ export const useFilterStore = create<FilterStore>()(
           showOverdueOnly: false,
           showParentRecurringOnly: false,
           showChildTasksOnly: false,
+          showPendingRemindersOnly: false,
         }),
     }),
     {

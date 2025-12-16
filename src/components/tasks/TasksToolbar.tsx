@@ -132,6 +132,8 @@ const TasksToolbar = ({
     toggleParentRecurringFilter,
     showChildTasksOnly,
     toggleChildTasksFilter,
+    showPendingRemindersOnly,
+    togglePendingRemindersFilter,
     clearAllFilters,
   } = useFilterStore();
   
@@ -304,6 +306,14 @@ const TasksToolbar = ({
       });
     }
 
+    if (showPendingRemindersOnly) {
+      chips.push({
+        key: 'pending-reminders',
+        label: 'Pending Reminders',
+        remove: () => togglePendingRemindersFilter(),
+      });
+    }
+
     return chips;
   }, [
     selectedStatuses,
@@ -317,6 +327,7 @@ const TasksToolbar = ({
     showOverdueOnly,
     showParentRecurringOnly,
     showChildTasksOnly,
+    showPendingRemindersOnly,
     users,
     toggleStatus,
     toggleAssignee,
@@ -327,13 +338,14 @@ const TasksToolbar = ({
     toggleOverdueFilter,
     toggleParentRecurringFilter,
     toggleChildTasksFilter,
+    togglePendingRemindersFilter,
     flags,
     departments,
   ]);
 
   const hasFilters = filterChips.length > 0;
   const totalFilterCount = selectedStatuses.length + selectedAssignees.length + selectedFlags.length + selectedDepartments.length + 
-    (startDateFrom || startDateTo ? 1 : 0) + (dueDateFrom || dueDateTo ? 1 : 0) + (showOverdueOnly ? 1 : 0) + (showParentRecurringOnly ? 1 : 0) + (showChildTasksOnly ? 1 : 0);
+    (startDateFrom || startDateTo ? 1 : 0) + (dueDateFrom || dueDateTo ? 1 : 0) + (showOverdueOnly ? 1 : 0) + (showParentRecurringOnly ? 1 : 0) + (showChildTasksOnly ? 1 : 0) + (showPendingRemindersOnly ? 1 : 0);
 
   return (
     <div className="space-y-3 px-4 py-4 sm:px-6">
@@ -616,7 +628,7 @@ const TasksToolbar = ({
                   setFiltersOpen(false);
                 }}
               className={`flex items-center gap-2 rounded-xl border px-3 py-3 text-sm font-medium transition ${
-                  showOverdueOnly || showParentRecurringOnly || showChildTasksOnly
+                  showOverdueOnly || showParentRecurringOnly || showChildTasksOnly || showPendingRemindersOnly
                     ? 'border-cyan-500/60 dark:border-cyan-500/60 bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-200'
                   : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-300'
               }`}
@@ -625,9 +637,9 @@ const TasksToolbar = ({
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
               </svg>
                 <span className="hidden sm:inline">Quick</span>
-                {(showOverdueOnly || showParentRecurringOnly || showChildTasksOnly) && (
+                {(showOverdueOnly || showParentRecurringOnly || showChildTasksOnly || showPendingRemindersOnly) && (
                   <span className="rounded-full bg-cyan-100 dark:bg-cyan-500/30 px-2 py-0.5 text-xs text-cyan-700 dark:text-cyan-100">
-                    {(showOverdueOnly ? 1 : 0) + (showParentRecurringOnly ? 1 : 0) + (showChildTasksOnly ? 1 : 0)}
+                    {(showOverdueOnly ? 1 : 0) + (showParentRecurringOnly ? 1 : 0) + (showChildTasksOnly ? 1 : 0) + (showPendingRemindersOnly ? 1 : 0)}
                   </span>
                 )}
                 <DropdownCaret open={quickFiltersOpen} />
@@ -665,6 +677,20 @@ const TasksToolbar = ({
                         className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
                         checked={showParentRecurringOnly}
                         onChange={() => toggleParentRecurringFilter()}
+                      />
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80">
+                      <span className="flex items-center gap-2">
+                        <svg className="h-4 w-4 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                        </svg>
+                        Pending Reminders
+                      </span>
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-amber-400 focus:ring-amber-400"
+                        checked={showPendingRemindersOnly}
+                        onChange={() => togglePendingRemindersFilter()}
                       />
                     </label>
                   </div>
@@ -999,7 +1025,7 @@ const TasksToolbar = ({
                   setFlagOpen(false);
                 }}
                 className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-slate-900 ${
-                  showOverdueOnly || showParentRecurringOnly || showChildTasksOnly
+                  showOverdueOnly || showParentRecurringOnly || showChildTasksOnly || showPendingRemindersOnly
                     ? 'border-cyan-500/60 dark:border-cyan-500/60 bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-200'
                   : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800/80'
               }`}
@@ -1008,9 +1034,9 @@ const TasksToolbar = ({
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
               </svg>
                 Quick
-                {(showOverdueOnly || showParentRecurringOnly || showChildTasksOnly) && (
+                {(showOverdueOnly || showParentRecurringOnly || showChildTasksOnly || showPendingRemindersOnly) && (
                   <span className="rounded-full bg-cyan-100 dark:bg-cyan-500/30 px-2 py-0.5 text-xs text-cyan-700 dark:text-cyan-100">
-                    {(showOverdueOnly ? 1 : 0) + (showParentRecurringOnly ? 1 : 0) + (showChildTasksOnly ? 1 : 0)}
+                    {(showOverdueOnly ? 1 : 0) + (showParentRecurringOnly ? 1 : 0) + (showChildTasksOnly ? 1 : 0) + (showPendingRemindersOnly ? 1 : 0)}
                   </span>
                 )}
                 <DropdownCaret open={quickFiltersOpen} />
@@ -1062,6 +1088,20 @@ const TasksToolbar = ({
                         className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-blue-400 focus:ring-blue-400"
                         checked={showChildTasksOnly}
                         onChange={() => toggleChildTasksFilter()}
+                      />
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80">
+                      <span className="flex items-center gap-2">
+                        <svg className="h-4 w-4 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                        </svg>
+                        Pending Reminders
+                      </span>
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-amber-400 focus:ring-amber-400"
+                        checked={showPendingRemindersOnly}
+                        onChange={() => togglePendingRemindersFilter()}
                       />
                     </label>
                   </div>

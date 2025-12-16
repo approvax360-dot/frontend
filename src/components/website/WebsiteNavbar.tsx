@@ -13,9 +13,7 @@ export default function WebsiteNavbar() {
     <header className="sticky top-0 z-40 border-b border-white/10 bg-slate-950/60 backdrop-blur supports-[backdrop-filter]:bg-slate-950/40">
       <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between px-3 py-3 sm:px-4">
         <div className="flex items-center gap-3">
-          <Link to="/" className="inline-flex items-center gap-2">
-            <BrandLogo />
-          </Link>
+          <BrandLogo />
         </div>
 
         <nav className="hidden md:flex items-center gap-6">

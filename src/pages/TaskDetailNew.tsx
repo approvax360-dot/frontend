@@ -1148,7 +1148,7 @@ const TaskDetailNew = () => {
         </div>
       )}
 
-      <main className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-12 gap-3 sm:gap-6 px-3 pt-[100px] py-4 sm:px-6 sm:py-6 ${isMobile ? 'pb-20' : ''}`}>
+      <main className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-12 gap-3 sm:gap-6 px-3 pt-[124px] sm:pt-[104px] py-4 sm:px-6 sm:py-6 ${isMobile ? 'pb-20' : ''}`}>
         {( !isMobile || mobileTab === 'comments') && (
         <div className="col-span-12 md:col-span-8 flex min-w-0 flex-col gap-3 sm:gap-6 pb-20 lg:pb-0">
           <SectionCard
@@ -1345,9 +1345,10 @@ const TaskDetailNew = () => {
           {task && 
            task.reminderType && 
            task.reminderType !== 'none' && 
-           task.nextReminderDate && 
-           new Date(task.nextReminderDate) <= new Date() && 
-           !task.reminderAcknowledgedAt && (
+           task.lastReminderSentAt && // Check if reminder was sent (not nextReminderDate)
+           !task.reminderAcknowledgedAt && // Check if not yet acknowledged
+           task.assignee?.id === user?.id && // Only show for assignee
+           (
             <div className="rounded-2xl border-2 border-amber-200 bg-gradient-to-br from-amber-50 to-yellow-50/60 p-4 sm:p-6 shadow-sm dark:border-amber-800/50 dark:from-amber-900/20 dark:to-yellow-900/20">
               <div className="flex items-start gap-4">
                 <div className="flex-shrink-0">
