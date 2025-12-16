@@ -1,25 +1,14 @@
 # Dependencies
 node_modules/
-*/node_modules/
 
 # Build outputs
 dist/
 build/
-*/dist/
-*/build/
-
-# Database
-*.db
-*.db-journal
-data/
-*/data/
 
 # Environment files
 .env
 .env.local
 .env.*.local
-*/.env
-*/.env.local
 
 # IDE
 .vscode/
