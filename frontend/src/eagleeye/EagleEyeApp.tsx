@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import Login from '../pages/Login';
 import Signup from '../pages/Signup';
 import OrganizationSignup from '../pages/OrganizationSignup';
@@ -15,12 +15,15 @@ import TaskEdit from '../pages/TaskEdit';
 import AdminPanel from '../pages/AdminPanel';
 import AdminDashboard from '../pages/AdminDashboard';
 import TestLogin from '../pages/TestLogin';
-import ReceptionDashboard from '../pages/Reception/ReceptionDashboard';
-import ChequeCreate from '../pages/Cheques/ChequeCreate';
 import MyTasksPage from '../pages/MyTasksPage';
 import DocumentsPage from '../pages/DocumentsPage';
+
+// Lazy load cheque module - only loads when user navigates to cheque routes
+const ChequeCreate = lazy(() => import('../pages/Cheques/ChequeCreate'));
+const ReceptionDashboard = lazy(() => import('../pages/Reception/ReceptionDashboard'));
 import CreateMOMPage from '../pages/CreateMOMPage';
 import DocumentDetailPage from '../pages/DocumentDetailPage';
+import MeetingInvitationPage from '../pages/MeetingInvitationPage';
 import SuperAdminDashboard from '../pages/SuperAdmin/Dashboard';
 import Organizations from '../pages/SuperAdmin/Organizations';
 import OrganizationDetail from '../pages/SuperAdmin/OrganizationDetail';
@@ -29,6 +32,9 @@ import SubscriptionManagement from '../pages/SuperAdmin/SubscriptionManagement';
 import SubscriptionPlans from '../pages/SuperAdmin/SubscriptionPlans';
 import ApprovalTemplates from '../pages/SuperAdmin/ApprovalTemplates';
 import AdminTemplates from '../pages/AdminTemplates';
+import HolidayCalendar from '../pages/Admin/HolidayCalendar';
+import ChequeWorkflowTemplates from '../pages/Admin/ChequeWorkflowTemplates';
+import ProfilePage from '../pages/Settings/ProfilePage';
 
 const PrivateRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated } = useAuth();
@@ -91,15 +97,37 @@ const EagleEyeApp = () => {
             path="/reception/cheques"
             element={
               <RoleRoute roles={['reception', 'admin']}>
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-screen items-center justify-center">
+                      <div className="text-center">
+                        <div className="mb-4 text-4xl animate-spin">⚙️</div>
+                        <p className="text-slate-600">Loading reception module...</p>
+                      </div>
+                    </div>
+                  }
+                >
                 <ReceptionDashboard />
+                </Suspense>
               </RoleRoute>
             }
           />
           <Route
             path="/cheques/new"
             element={
-              <RoleRoute roles={['accounts', 'director', 'admin']}>
+              <RoleRoute roles={['accounts', 'admin']}>
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-screen items-center justify-center">
+                      <div className="text-center">
+                        <div className="mb-4 text-4xl animate-spin">⚙️</div>
+                        <p className="text-slate-600">Loading cheque module...</p>
+                      </div>
+                    </div>
+                  }
+                >
                 <ChequeCreate />
+                </Suspense>
               </RoleRoute>
             }
           />
@@ -136,6 +164,22 @@ const EagleEyeApp = () => {
             }
           />
           <Route
+            path="/admin/holiday-calendar"
+            element={
+              <AdminRoute>
+                <HolidayCalendar />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/cheque-workflows"
+            element={
+              <AdminRoute>
+                <ChequeWorkflowTemplates />
+              </AdminRoute>
+            }
+          />
+          <Route
             path="/super-admin/approval-templates"
             element={
               <SuperAdminRoute>
@@ -149,6 +193,7 @@ const EagleEyeApp = () => {
           />
           <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/documents/folder/:folderId" element={<DocumentsPage />} />
+          <Route path="/documents/:documentId/invitation" element={<MeetingInvitationPage />} />
           <Route path="/documents/:id" element={<DocumentDetailPage />} />
           <Route path="/documents/:id/edit" element={<CreateMOMPage />} />
           <Route path="/documents/create-mom" element={<CreateMOMPage />} />
@@ -202,6 +247,7 @@ const EagleEyeApp = () => {
               </SuperAdminRoute>
             }
           />
+          <Route path="/settings/profile" element={<ProfilePage />} />
         </Route>
         <Route path="*" element={<Navigate to="/workspace" replace />} />
       </Routes>

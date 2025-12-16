@@ -3,12 +3,26 @@ import { AuthRequest } from '../middleware/auth';
 import prisma from '../database';
 import { createTaskFromActionItem } from '../services/documentService';
 import { buildOrganizationFilter, verifyOrganizationAccess } from '../utils/organizationFilter';
+import { createNotification, NotificationTypes, createNotificationsForUsers } from '../services/notificationService';
+import { format } from 'date-fns';
+
+// Helper function to compute displayNumber from itemNumber and parent
+const computeDisplayNumber = (itemNumber: number, parentItemNumber?: number | null): string => {
+  if (parentItemNumber) {
+    // Action item: extract sub-index from itemNumber (e.g., 101 -> 1.1, 102 -> 1.2)
+    const subIndex = itemNumber % 100;
+    return `${parentItemNumber}.${subIndex}`;
+  }
+  // Main agenda item
+  return String(itemNumber);
+};
 
 // Get all documents by project and document type (projectId is optional)
 export const getDocumentsByProjectAndType = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { projectId, documentTypeId } = req.params;
     const { departmentId } = req.query; // Optional department filter
+    const userId = req.user!.userId;
 
     const where: any = {
       documentTypeId,
@@ -24,14 +38,51 @@ export const getDocumentsByProjectAndType = async (req: AuthRequest, res: Respon
     }
 
     // Add organization filtering via project
+    // BUT: Only apply if projectId is not specified (to avoid conflicts)
+    // OR: If projectId is specified, verify it belongs to user's org
     const orgFilter = buildOrganizationFilter(req);
     if (orgFilter.organizationId) {
-      where.project = {
-        organizationId: orgFilter.organizationId,
-      };
+      // If a specific project is selected, verify it belongs to the org
+      if (projectId && projectId !== 'all') {
+        const project = await prisma.project.findUnique({
+          where: { id: projectId },
+          select: { organizationId: true },
+        });
+        
+        // If project exists but doesn't belong to user's org, deny access
+        if (project && project.organizationId && project.organizationId !== orgFilter.organizationId) {
+          res.status(403).json({ error: 'Access denied: Project belongs to a different organization' });
+          return;
+        }
+        
+        // If project doesn't have organizationId, allow access (backward compatibility)
+        // Don't add organization filter in this case
+      } else {
+        // No specific project - filter by organization
+        where.project = {
+          organizationId: orgFilter.organizationId,
+        };
+      }
     }
 
-    const documents = await prisma.document.findMany({
+    // Check if this is a MOM document type
+    const documentType = await prisma.documentType.findUnique({
+      where: { id: documentTypeId },
+      select: { id: true, name: true, displayName: true },
+    });
+
+    const isMOMDocumentType = documentType && (
+      documentType.name?.toLowerCase().includes('mom') ||
+      documentType.name?.toLowerCase().includes('minutes') ||
+      documentType.displayName?.toLowerCase().includes('mom') ||
+      documentType.displayName?.toLowerCase().includes('minutes')
+    );
+
+    let documents;
+    try {
+      // Try to fetch documents with project relation
+      // Include participants and sourceTasks for MOM access filtering
+      documents = await prisma.document.findMany({
       where,
       include: {
         documentType: {
@@ -64,6 +115,23 @@ export const getDocumentsByProjectAndType = async (req: AuthRequest, res: Respon
             email: true,
           },
         },
+        ...(isMOMDocumentType && {
+          participants: {
+            select: {
+              userId: true,
+              role: true,
+              name: true,
+              email: true,
+            },
+          },
+          sourceTasks: {
+            select: {
+              id: true,
+              assigneeId: true,
+              creatorId: true,
+            },
+          },
+        }),
         _count: {
           select: {
             agendaItems: true,
@@ -76,11 +144,183 @@ export const getDocumentsByProjectAndType = async (req: AuthRequest, res: Respon
         sequenceNumber: 'desc',
       },
     });
+    } catch (queryError: any) {
+      // If error is due to null/invalid project references, handle gracefully
+      if (queryError.message?.includes('Field project is required') || 
+          queryError.message?.includes('got `null` instead')) {
+        console.warn('Some documents have invalid project references. Filtering out orphaned documents...');
+        
+        // Step 1: Fetch documents without project relation to get all matching documents
+        const docsWithoutProject = await prisma.document.findMany({
+          where: {
+            documentTypeId: where.documentTypeId,
+            ...(where.projectId && { projectId: where.projectId }),
+            ...(where.departmentId && { departmentId: where.departmentId }),
+            // Don't include project filter here - we'll filter manually
+          },
+          select: {
+            id: true,
+            projectId: true,
+          },
+        });
+        
+        // Step 2: Get all unique projectIds from documents
+        const projectIds = [...new Set(docsWithoutProject.map(d => d.projectId).filter(Boolean))];
+        
+        if (projectIds.length === 0) {
+          // No valid documents found
+          res.json([]);
+          return;
+        }
+        
+        // Step 3: Verify which projects exist
+        const projectIdParam = req.params.projectId;
+        const validProjects = await prisma.project.findMany({
+          where: {
+            id: { in: projectIds },
+            ...(orgFilter.organizationId && !projectIdParam && {
+              organizationId: orgFilter.organizationId,
+            }),
+          },
+          select: { id: true },
+        });
+        
+        const validProjectIdSet = new Set(validProjects.map(p => p.id));
+        
+        // Step 4: Filter documents to only those with valid projects
+        const validDocumentIds = docsWithoutProject
+          .filter(d => d.projectId && validProjectIdSet.has(d.projectId))
+          .map(d => d.id);
+        
+        if (validDocumentIds.length === 0) {
+          // No valid documents after filtering
+          res.json([]);
+          return;
+        }
+        
+        // Step 5: Fetch full document data with relations, only for valid documents
+        documents = await prisma.document.findMany({
+          where: {
+            id: { in: validDocumentIds },
+            documentTypeId: where.documentTypeId,
+            ...(where.departmentId && { departmentId: where.departmentId }),
+          },
+          include: {
+            documentType: {
+              select: {
+                id: true,
+                name: true,
+                displayName: true,
+                icon: true,
+                color: true,
+              },
+            },
+            project: {
+              select: {
+                id: true,
+                name: true,
+                color: true,
+                organizationId: true,
+              },
+            },
+            department: {
+              select: {
+                id: true,
+                name: true,
+              },
+            },
+            createdBy: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+            ...(isMOMDocumentType && {
+              participants: {
+                select: {
+                  userId: true,
+                  role: true,
+                  name: true,
+                  email: true,
+                },
+              },
+              sourceTasks: {
+                select: {
+                  id: true,
+                  assigneeId: true,
+                  creatorId: true,
+                },
+              },
+            }),
+            _count: {
+              select: {
+                agendaItems: true,
+                participants: true,
+                attachments: true,
+              },
+            },
+          },
+          orderBy: {
+            sequenceNumber: 'desc',
+          },
+        });
+      } else {
+        // Re-throw if it's a different error
+        throw queryError;
+      }
+    }
+
+    // Filter MOM documents based on user access
+    if (isMOMDocumentType) {
+      // User can only see MOM documents if they are:
+      // 1. Creator
+      // 2. Participant (any role: attendee, guest, cc)
+      // 3. Have a related task (assignee or creator of task from this document)
+      documents = documents.filter((doc: any) => {
+        // Check if user is creator
+        if (doc.createdById === userId) {
+          return true;
+        }
+
+        // Check if user is a participant (any role)
+        const isParticipant = doc.participants?.some(
+          (p: any) => p.userId === userId
+        );
+        if (isParticipant) {
+          return true;
+        }
+
+        // Check if user has a related task (assignee or creator)
+        const hasRelatedTask = doc.sourceTasks?.some(
+          (task: any) => task.assigneeId === userId || task.creatorId === userId
+        );
+        if (hasRelatedTask) {
+          return true;
+        }
+
+        // User doesn't have access
+        return false;
+      });
+
+      // Remove sourceTasks from response (not needed in frontend)
+      documents = documents.map((doc: any) => {
+        const { sourceTasks, ...rest } = doc;
+        return rest;
+      });
+    }
 
     res.json(documents);
   } catch (error: any) {
     console.error('Get documents error:', error);
-    res.status(500).json({ error: 'Failed to fetch documents' });
+    console.error('Error details:', {
+      message: error.message,
+      code: error.code,
+    });
+    res.status(500).json({ 
+      error: 'Failed to fetch documents',
+      ...(process.env.NODE_ENV === 'development' && { details: error.message })
+    });
   }
 };
 
@@ -148,6 +388,7 @@ export const getDocumentsByFolder = async (req: AuthRequest, res: Response): Pro
 export const getDocumentById = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
+    const userId = req.user!.userId;
 
     if (!id) {
       res.status(400).json({ error: 'Document ID is required' });
@@ -218,11 +459,25 @@ export const getDocumentById = async (req: AuthRequest, res: Response): Promise<
                 email: true,
               },
             },
+            reportTo: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
             decisionMaker: {
               select: {
                 id: true,
                 name: true,
                 email: true,
+              },
+            },
+            parentAgendaItem: {
+              select: {
+                id: true,
+                itemNumber: true,
+                title: true,
               },
             },
           },
@@ -242,6 +497,13 @@ export const getDocumentById = async (req: AuthRequest, res: Response): Promise<
           },
           orderBy: {
             role: 'asc',
+          },
+        },
+        sourceTasks: {
+          select: {
+            id: true,
+            assigneeId: true,
+            creatorId: true,
           },
         },
         // Note: approvers are fetched separately to handle deleted users
@@ -279,6 +541,33 @@ export const getDocumentById = async (req: AuthRequest, res: Response): Promise<
       return;
     }
 
+    // Check MOM document access restriction
+    const isMOMDocumentType = document.documentType && (
+      document.documentType.name?.toLowerCase().includes('mom') ||
+      document.documentType.name?.toLowerCase().includes('minutes') ||
+      document.documentType.displayName?.toLowerCase().includes('mom') ||
+      document.documentType.displayName?.toLowerCase().includes('minutes')
+    );
+
+    if (isMOMDocumentType) {
+      // User can only access MOM documents if they are:
+      // 1. Creator
+      // 2. Participant (any role: attendee, guest, cc)
+      // 3. Have a related task (assignee or creator of task from this document)
+      const isCreator = document.createdById === userId;
+      const isParticipant = document.participants?.some(
+        (p: any) => p.userId === userId
+      );
+      const hasRelatedTask = document.sourceTasks?.some(
+        (task: any) => task.assigneeId === userId || task.creatorId === userId
+      );
+
+      if (!isCreator && !isParticipant && !hasRelatedTask) {
+        res.status(403).json({ error: 'Access denied: You can only view MOM documents where you are the creator, a participant, or have a related task' });
+        return;
+      }
+    }
+
     // Fetch approvers separately to handle cases where approver user was deleted
     // We use a try-catch here because some approvers might reference deleted users
     let approvers: any[] = [];
@@ -307,10 +596,22 @@ export const getDocumentById = async (req: AuthRequest, res: Response): Promise<
       // Continue without approvers if there's an error
     }
 
-    // Add approvers to document
+    // Compute displayNumber for agenda items if not present
+    const agendaItemsWithDisplay = document.agendaItems.map((item: any) => {
+      if (!item.displayNumber) {
+        const parentItemNumber = item.parentAgendaItem?.itemNumber;
+        item.displayNumber = computeDisplayNumber(item.itemNumber, parentItemNumber);
+      }
+      return item;
+    });
+
+    // Add approvers and updated agenda items to document
+    // Remove sourceTasks from response (not needed in frontend)
+    const { sourceTasks, ...documentWithoutSourceTasks } = document;
     const documentWithApprovers = {
-      ...document,
+      ...documentWithoutSourceTasks,
       approvers,
+      agendaItems: agendaItemsWithDisplay,
     };
 
     res.json(documentWithApprovers);
@@ -409,13 +710,18 @@ export const createDocument = async (req: AuthRequest, res: Response): Promise<v
       }
     }
 
-    // Create document with relations
+    // Separate agenda items from action items
+    const allItems = agendaItems || [];
+    const mainAgendaItems = allItems.filter((item: any) => !item.parentAgendaItemId && item.category !== 'action_item');
+    const actionItems = allItems.filter((item: any) => item.parentAgendaItemId || item.category === 'action_item');
+
+    // Create document with main agenda items and participants first
     const document = await prisma.document.create({
       data: {
         projectId,
         documentTypeId,
         departmentId: departmentId || null,
-        folderId: folderId || null, // Optional: for backward compatibility
+        folderId: folderId || null,
         templateId: templateId || null,
         title,
         sequenceNumber,
@@ -437,17 +743,19 @@ export const createDocument = async (req: AuthRequest, res: Response): Promise<v
           })),
         },
         agendaItems: {
-          create: (agendaItems || []).map((item: any, index: number) => ({
+          create: mainAgendaItems.map((item: any, index: number) => ({
             itemNumber: index + 1,
+            displayNumber: String(index + 1),
             title: item.title,
             description: item.description || null,
             category: item.category || 'discussion',
-            actionRequired: item.actionRequired || false,
-            assignedToId: item.assignedToId || null,
-            dueDate: item.dueDate ? new Date(item.dueDate) : null,
-            status: item.status || 'open',
-            priority: item.priority || null,
-            autoCreateTask: item.autoCreateTask !== undefined ? item.autoCreateTask : true,
+            parentAgendaItemId: null,
+            assignedToId: null,
+            reportToId: null,
+            dueDate: null,
+            status: 'open',
+            priority: null,
+            autoCreateTask: false,
             decision: item.decision || null,
             decisionMakerId: item.decisionMakerId || null,
             decisionDate: item.decisionDate ? new Date(item.decisionDate) : null,
@@ -464,18 +772,176 @@ export const createDocument = async (req: AuthRequest, res: Response): Promise<v
             displayName: true,
           },
         },
-        agendaItems: true,
+        agendaItems: {
+          orderBy: { itemNumber: 'asc' },
+        },
         participants: true,
       },
     });
 
-    // Create tasks from action items if document is submitted
-    // (We'll handle this in submitDocument function)
+    // Now create action items with parent references
+    if (actionItems.length > 0) {
+      // Create a map of parent item numbers to their IDs
+      const parentMap = new Map<number, string>();
+      document.agendaItems.forEach((item) => {
+        parentMap.set(item.itemNumber, item.id);
+      });
 
-    res.status(201).json(document);
+      // Group action items by parent and create with hierarchical numbering
+      const actionItemsByParent = new Map<string, any[]>();
+      actionItems.forEach((item: any) => {
+        const parentKey = item.parentItemNumber || item.parentAgendaItemId || '';
+        if (!actionItemsByParent.has(parentKey)) {
+          actionItemsByParent.set(parentKey, []);
+        }
+        actionItemsByParent.get(parentKey)!.push(item);
+      });
+
+      // Create action items for each parent
+      for (const [parentKey, items] of actionItemsByParent.entries()) {
+        const parentItemNumber = parseInt(parentKey);
+        const parentId = parentMap.get(parentItemNumber);
+        if (!parentId) continue; // Skip if parent not found
+
+        const parentItem = document.agendaItems.find((item) => item.id === parentId);
+        if (!parentItem) continue;
+
+        // Create action items with numeric itemNumber: parent * 100 + subIndex
+        // This allows up to 99 action items per parent
+        await prisma.agendaItem.createMany({
+          data: items.map((item: any, subIndex: number) => {
+            const itemNumber = parentItem.itemNumber * 100 + (subIndex + 1);
+            const displayNumber = `${parentItem.itemNumber}.${subIndex + 1}`;
+            return {
+              documentId: document.id,
+              itemNumber,
+              displayNumber,
+              title: item.title,
+              description: item.description || null,
+              category: 'action_item',
+              parentAgendaItemId: parentId,
+              assignedToId: item.assignedToId || null,
+              reportToId: item.reportToId || null,
+              dueDate: item.dueDate ? new Date(item.dueDate) : null,
+              status: item.status || 'open',
+              priority: item.priority || null,
+              autoCreateTask: true,
+              decision: null,
+              decisionMakerId: null,
+              decisionDate: null,
+              followUpRequired: false,
+              followUpDate: null,
+            };
+          }),
+        });
+      }
+    }
+
+    // Fetch document with all agenda items (including action items)
+    const documentWithAllItems = await prisma.document.findUnique({
+      where: { id: document.id },
+      include: {
+        documentType: {
+          select: {
+            id: true,
+            name: true,
+            displayName: true,
+          },
+        },
+        agendaItems: {
+          include: {
+            assignedTo: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+            reportTo: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+            decisionMaker: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+          },
+          orderBy: [
+            { itemNumber: 'asc' },
+          ],
+        },
+        participants: true,
+      },
+    });
+
+    // Compute displayNumber for agenda items if not present
+    if (documentWithAllItems) {
+      const agendaItemsWithDisplay = documentWithAllItems.agendaItems.map((item: any) => {
+        if (!item.displayNumber) {
+          const parentItemNumber = item.parentAgendaItem?.itemNumber;
+          item.displayNumber = computeDisplayNumber(item.itemNumber, parentItemNumber);
+        }
+        return item;
+      });
+      documentWithAllItems.agendaItems = agendaItemsWithDisplay;
+    }
+
+    res.status(201).json(documentWithAllItems);
   } catch (error: any) {
     console.error('Create document error:', error);
     res.status(500).json({ error: 'Failed to create document' });
+  }
+};
+
+// Helper function to send meeting invitations
+const sendMeetingInvitations = async (documentId: string, participants: any[]) => {
+  try {
+    const internalUsers = participants.filter(p => p.userId && p.role === 'attendee');
+    const userIds = internalUsers.map(p => p.userId!);
+    
+    if (userIds.length > 0) {
+      const document = await prisma.document.findUnique({
+        where: { id: documentId },
+        select: { 
+          title: true, 
+          meetingDate: true, 
+          meetingTime: true, 
+          meetingLocation: true,
+          createdBy: {
+            select: { name: true }
+          }
+        }
+      });
+      
+      if (document) {
+        const meetingDateStr = document.meetingDate 
+          ? format(new Date(document.meetingDate), 'PPP')
+          : 'TBD';
+        const meetingTimeStr = document.meetingTime || '';
+        const locationStr = document.meetingLocation || '';
+        
+        const dateTimeLocation = [meetingDateStr, meetingTimeStr, locationStr]
+          .filter(Boolean)
+          .join(' • ');
+        
+        await createNotificationsForUsers(userIds, {
+          type: NotificationTypes.MEETING_INVITATION,
+          title: 'Meeting Invitation',
+          message: `You've been invited to "${document.title}"${dateTimeLocation ? ` on ${dateTimeLocation}` : ''}`,
+          link: `/documents/${documentId}/invitation`,
+          metadata: { documentId, invitationType: 'meeting' }
+        });
+      }
+    }
+  } catch (error) {
+    console.error('Error sending meeting invitations:', error);
+    // Don't throw - invitations are non-critical
   }
 };
 
@@ -502,6 +968,22 @@ export const updateDocument = async (req: AuthRequest, res: Response): Promise<v
 
     if (!document) {
       res.status(404).json({ error: 'Document not found' });
+      return;
+    }
+
+    // Check permissions: only creator or admin can update
+    // For documents with 'changes_requested' status, allow creator to edit
+    const isCreator = document.createdById === req.user!.userId;
+    const isAdmin = req.user!.role === 'admin';
+    
+    if (!isCreator && !isAdmin) {
+      res.status(403).json({ error: 'Only the document creator or admin can edit this document' });
+      return;
+    }
+
+    // Additional check: if status is 'changes_requested', only creator can edit (not admin unless they're also creator)
+    if (document.status === 'changes_requested' && !isCreator) {
+      res.status(403).json({ error: 'Only the document creator can edit when changes are requested' });
       return;
     }
 
@@ -563,33 +1045,128 @@ export const updateDocument = async (req: AuthRequest, res: Response): Promise<v
 
     // Update agenda items if provided
     if (agendaItems !== undefined) {
-      // Delete existing agenda items
+      // IMPORTANT: Delete child agenda items (action items) FIRST
+      // This must be done before deleting parent items due to the relation constraint
+      // The relation has onDelete: NoAction, so we must delete children before parents
       await prisma.agendaItem.deleteMany({
-        where: { documentId: id },
+        where: { 
+          documentId: id,
+          parentAgendaItemId: { not: null } // Only delete action items (children)
+        },
       });
 
-      // Create new agenda items
-      if (agendaItems.length > 0) {
-        await prisma.agendaItem.createMany({
-          data: agendaItems.map((item: any, index: number) => ({
-            documentId: id,
-            itemNumber: index + 1,
-            title: item.title,
-            description: item.description || null,
-            category: item.category || 'discussion',
-            actionRequired: item.actionRequired || false,
-            assignedToId: item.assignedToId || null,
-            dueDate: item.dueDate ? new Date(item.dueDate) : null,
-            status: item.status || 'open',
-            priority: item.priority || null,
-            autoCreateTask: item.autoCreateTask !== undefined ? item.autoCreateTask : true,
-            decision: item.decision || null,
-            decisionMakerId: item.decisionMakerId || null,
-            decisionDate: item.decisionDate ? new Date(item.decisionDate) : null,
-            followUpRequired: item.followUpRequired || false,
-            followUpDate: item.followUpDate ? new Date(item.followUpDate) : null,
-          })),
-        });
+      // Now delete parent agenda items
+      await prisma.agendaItem.deleteMany({
+        where: { 
+          documentId: id,
+          parentAgendaItemId: null // Only delete main agenda items (parents)
+        },
+      });
+
+      // Separate main agenda items from action items
+      const mainAgendaItems = agendaItems.filter((item: any) => !item.parentAgendaItemId && item.category !== 'action_item');
+      const actionItems = agendaItems.filter((item: any) => item.parentAgendaItemId || item.category === 'action_item');
+
+      // Create main agenda items first
+      if (mainAgendaItems.length > 0) {
+        const createdMainItems = await Promise.all(
+          mainAgendaItems.map((item: any, index: number) =>
+            prisma.agendaItem.create({
+              data: {
+                documentId: id,
+                itemNumber: index + 1,
+                displayNumber: String(index + 1),
+                title: item.title,
+                description: item.description || null,
+                category: item.category || 'discussion',
+                parentAgendaItemId: null,
+                assignedToId: null,
+                reportToId: null,
+                dueDate: null,
+                status: 'open',
+                priority: null,
+                autoCreateTask: false,
+                decision: item.decision || null,
+                decisionMakerId: item.decisionMakerId || null,
+                decisionDate: item.decisionDate ? new Date(item.decisionDate) : null,
+                followUpRequired: item.followUpRequired || false,
+                followUpDate: item.followUpDate ? new Date(item.followUpDate) : null,
+              },
+            })
+          )
+        );
+
+        // Create action items with parent references
+        if (actionItems.length > 0) {
+          // Group action items by parent item number
+          const actionItemsByParent = new Map<string, any[]>();
+          actionItems.forEach((item: any) => {
+            // Use parentItemNumber if available (it's the display number like 1, 2, 3)
+            // This should match the index in the mainAgendaItems array
+            let parentKey: string;
+            if (item.parentItemNumber !== undefined && item.parentItemNumber !== null) {
+              parentKey = String(item.parentItemNumber);
+            } else {
+              console.warn('Action item missing parentItemNumber:', item);
+              return; // Skip this item
+            }
+            
+            if (!actionItemsByParent.has(parentKey)) {
+              actionItemsByParent.set(parentKey, []);
+            }
+            actionItemsByParent.get(parentKey)!.push(item);
+          });
+
+          // Create action items for each parent
+          for (const [parentKey, items] of actionItemsByParent.entries()) {
+            const parentIndex = parseInt(parentKey) - 1;
+            
+            // Validate parentIndex
+            if (isNaN(parentIndex) || parentIndex < 0 || parentIndex >= createdMainItems.length) {
+              console.error(`Invalid parent index: ${parentKey} (parsed as ${parentIndex})`);
+              console.error(`Created main items count: ${createdMainItems.length}`);
+              continue; // Skip this group
+            }
+            
+            const parentItem = createdMainItems[parentIndex];
+            if (!parentItem) {
+              console.error(`Parent item not found at index ${parentIndex}`);
+              continue; // Skip this group
+            }
+
+            try {
+              await prisma.agendaItem.createMany({
+                data: items.map((item: any, subIndex: number) => {
+                  const itemNumber = parentItem.itemNumber * 100 + (subIndex + 1);
+                  const displayNumber = `${parentItem.itemNumber}.${subIndex + 1}`;
+                  return {
+                    documentId: id,
+                    itemNumber,
+                    displayNumber,
+                    title: item.title,
+                    description: item.description || null,
+                    category: 'action_item',
+                    parentAgendaItemId: parentItem.id,
+                    assignedToId: item.assignedToId || null,
+                    reportToId: item.reportToId || null,
+                    dueDate: item.dueDate ? new Date(item.dueDate) : null,
+                    status: item.status || 'open',
+                    priority: item.priority || null,
+                    autoCreateTask: true,
+                    decision: null,
+                    decisionMakerId: null,
+                    decisionDate: null,
+                    followUpRequired: false,
+                    followUpDate: null,
+                  };
+                }),
+              });
+            } catch (createError: any) {
+              console.error('Error creating action items for parent:', parentKey, createError);
+              // Continue with other parents even if one fails
+            }
+          }
+        }
       }
     }
 
@@ -613,12 +1190,31 @@ export const updateDocument = async (req: AuthRequest, res: Response): Promise<v
                 email: true,
               },
             },
+            reportTo: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
             // Note: task relation removed - use taskId field to fetch task separately if needed
           },
         },
         participants: true,
       },
     });
+
+    // Compute displayNumber for agenda items if not present
+    if (documentWithRelations) {
+      const agendaItemsWithDisplay = documentWithRelations.agendaItems.map((item: any) => {
+        if (!item.displayNumber) {
+          const parentItemNumber = item.parentAgendaItem?.itemNumber;
+          item.displayNumber = computeDisplayNumber(item.itemNumber, parentItemNumber);
+        }
+        return item;
+      });
+      documentWithRelations.agendaItems = agendaItemsWithDisplay;
+    }
 
     res.json(documentWithRelations);
   } catch (error: any) {
@@ -655,42 +1251,75 @@ export const submitDocument = async (req: AuthRequest, res: Response): Promise<v
       return;
     }
 
-    if (document.status !== 'draft') {
-      res.status(400).json({ error: 'Document is already submitted' });
+    // Allow resubmission if status is 'changes_requested' or 'draft'
+    if (document.status !== 'draft' && document.status !== 'changes_requested') {
+      res.status(400).json({ error: 'Document is already submitted and cannot be resubmitted' });
       return;
     }
 
-    // Create approvers from attendees (only internal users with userId)
-    const approvers = document.participants
-      .filter((p) => p.userId)
-      .map((p, index) => ({
-        // documentId is automatically set by Prisma in nested create
-        levelOrder: index + 1,
-        approverUserId: p.userId!,
-        status: 'pending' as const,
-      }));
+    // Prepare update data
+    const updateData: any = {
+      status: 'submitted',
+      submittedAt: new Date(),
+    };
 
-    // Check if there are any approvers
-    if (approvers.length === 0) {
-      res.status(400).json({ error: 'No internal participants found. Please add at least one internal user as an attendee to submit for approval.' });
-      return;
+    // If resubmitting after changes requested, only reset approvers who suggested changes
+    if (document.status === 'changes_requested') {
+      // Reset only approvers who have 'changes_requested' status back to 'pending'
+      // All other approvers keep their current status (approved, pending, etc.)
+      await prisma.documentApprover.updateMany({
+        where: { 
+          documentId: id,
+          status: 'changes_requested'
+        },
+        data: {
+          status: 'pending',
+          actionAt: null,
+          comments: null,
+        },
+      });
+      
+      // Clear rejection fields
+      updateData.rejectedAt = null;
+      updateData.rejectionReason = null;
+    } else {
+      // Only create approvers if this is a new submission (draft status)
+      // Create approvers from attendees (only internal users with userId)
+      const approvers = document.participants
+        .filter((p) => p.userId)
+        .map((p, index) => ({
+          // documentId is automatically set by Prisma in nested create
+          levelOrder: index + 1,
+          approverUserId: p.userId!,
+          status: 'pending' as const,
+        }));
+
+      // Check if there are any approvers
+      if (approvers.length === 0) {
+        res.status(400).json({ error: 'No internal participants found. Please add at least one internal user as an attendee to submit for approval.' });
+        return;
+      }
+
+      // Add approvers creation to update data
+      updateData.approvers = approvers.length > 0 ? {
+        create: approvers,
+      } : undefined;
     }
 
-    // Update document status and create approvers
-    const updated = await prisma.document.update({
+    // Update document status (and create approvers if new submission)
+    await prisma.document.update({
       where: { id },
-      data: {
-        status: 'submitted',
-        submittedAt: new Date(),
-        approvers: approvers.length > 0 ? {
-          create: approvers,
-        } : undefined,
-      },
+      data: updateData,
     });
 
-    // Create tasks from action items
+    // Send meeting invitations to participants (only for new submissions, not resubmissions)
+    if (document.status === 'draft') {
+      await sendMeetingInvitations(id, document.participants);
+    }
+
+    // Create tasks from action items (category='action_item')
     for (const agendaItem of document.agendaItems) {
-      if (agendaItem.assignedToId && agendaItem.autoCreateTask) {
+      if (agendaItem.category === 'action_item' && agendaItem.assignedToId) {
         await createTaskFromActionItem(agendaItem, document, req.user!.userId);
       }
     }
@@ -724,14 +1353,14 @@ export const submitDocument = async (req: AuthRequest, res: Response): Promise<v
   }
 };
 
-// Approve/Reject document
+// Approve/Suggest Changes document
 export const approveDocument = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const { action, comments } = req.body; // action: 'approve' | 'reject'
+    const { action, comments } = req.body; // action: 'approve' | 'suggest_changes'
 
-    if (!['approve', 'reject'].includes(action)) {
-      res.status(400).json({ error: 'Action must be approve or reject' });
+    if (!['approve', 'suggest_changes'].includes(action)) {
+      res.status(400).json({ error: 'Action must be approve or suggest_changes' });
       return;
     }
 
@@ -743,6 +1372,9 @@ export const approveDocument = async (req: AuthRequest, res: Response): Promise<
             approverUserId: req.user!.userId,
             status: 'pending',
           },
+        },
+        createdBy: {
+          select: { id: true, name: true, email: true },
         },
       },
     });
@@ -758,15 +1390,40 @@ export const approveDocument = async (req: AuthRequest, res: Response): Promise<
       return;
     }
 
+    // Get Socket.IO instance for notifications
+    const io = req.app.get('io');
+
+    // Fetch approver user details for notification
+    const approverUser = await prisma.user.findUnique({
+      where: { id: req.user!.userId },
+      select: { name: true, email: true },
+    });
+
     // Update approver status
     await prisma.documentApprover.update({
       where: { id: approver.id },
       data: {
-        status: action === 'approve' ? 'approved' : 'rejected',
+        status: action === 'approve' ? 'approved' : 'changes_requested',
         actionAt: new Date(),
         comments: comments || null,
       },
     });
+
+    // If suggesting changes with comments, create a document comment so it appears in comments panel
+    if (action === 'suggest_changes' && comments && comments.trim()) {
+      try {
+        await prisma.documentComment.create({
+          data: {
+            documentId: id,
+            userId: req.user!.userId,
+            content: `[Suggested Changes] ${comments.trim()}`,
+          },
+        });
+      } catch (commentError) {
+        console.error('Failed to create comment for suggested changes:', commentError);
+        // Don't fail the request if comment creation fails
+      }
+    }
 
     // Check if all approvers have approved
     const allApprovers = await prisma.documentApprover.findMany({
@@ -774,18 +1431,39 @@ export const approveDocument = async (req: AuthRequest, res: Response): Promise<
     });
 
     const allApproved = allApprovers.every((a) => a.status === 'approved');
-    const anyRejected = allApprovers.some((a) => a.status === 'rejected');
+    const anyChangesRequested = allApprovers.some((a) => a.status === 'changes_requested');
 
     // Update document status
-    if (anyRejected) {
+    if (anyChangesRequested) {
       await prisma.document.update({
         where: { id },
         data: {
-          status: 'rejected',
+          status: 'changes_requested',
           rejectedAt: new Date(),
           rejectionReason: comments || null,
         },
       });
+
+      // Notify the creator that changes have been requested
+      if (document.createdBy && io) {
+        try {
+          const { createNotification } = await import('../services/notificationService');
+          await createNotification(
+            {
+              userId: document.createdById,
+              type: 'document_changes_requested',
+              title: 'Changes Requested',
+              message: `${approverUser?.name || approverUser?.email || 'An approver'} has requested changes to "${document.title}". ${comments ? `Comments: ${comments}` : ''}`,
+              link: `/documents/${id}`,
+              metadata: { documentId: id, requestedBy: req.user!.userId, comments },
+            },
+            io
+          );
+        } catch (notifError) {
+          console.error('Error sending notification:', notifError);
+          // Don't fail the request if notification fails
+        }
+      }
     } else if (allApproved) {
       await prisma.document.update({
         where: { id },
@@ -861,5 +1539,220 @@ export const addDocumentComment = async (req: AuthRequest, res: Response): Promi
   } catch (error: any) {
     console.error('Add document comment error:', error);
     res.status(500).json({ error: 'Failed to add comment' });
+  }
+};
+
+// Respond to meeting invitation (accept or decline)
+export const respondToInvitation = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { documentId } = req.params;
+    const { status, comment } = req.body; // status: 'accepted' | 'declined'
+    
+    if (!['accepted', 'declined'].includes(status)) {
+      res.status(400).json({ error: 'Invalid status. Must be accepted or declined' });
+      return;
+    }
+    
+    const participant = await prisma.documentParticipant.findFirst({
+      where: {
+        documentId,
+        userId: req.user!.userId
+      }
+    });
+    
+    if (!participant) {
+      res.status(404).json({ error: 'Invitation not found' });
+      return;
+    }
+    
+    const updated = await prisma.documentParticipant.update({
+      where: { id: participant.id },
+      data: {
+        invitationStatus: status,
+        respondedAt: new Date(),
+        responseComment: comment || null
+      }
+    });
+    
+    // Notify document creator
+    const document = await prisma.document.findUnique({
+      where: { id: documentId },
+      select: { 
+        id: true,
+        title: true, 
+        createdById: true
+      }
+    });
+    
+    if (document && document.createdById !== req.user!.userId) {
+      const user = await prisma.user.findUnique({
+        where: { id: req.user!.userId },
+        select: { name: true }
+      });
+      
+      await createNotification({
+        userId: document.createdById,
+        type: NotificationTypes.MEETING_INVITATION_RESPONSE,
+        title: 'Invitation Response',
+        message: `${user?.name} ${status} the invitation to "${document.title}"`,
+        link: `/documents/${documentId}`,
+        metadata: { documentId, participantId: participant.id, status }
+      });
+    }
+    
+    res.json(updated);
+  } catch (error: any) {
+    console.error('Respond to invitation error:', error);
+    res.status(500).json({ error: 'Failed to respond to invitation' });
+  }
+};
+
+// Get invitation details for current user
+export const getInvitationDetails = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { documentId } = req.params;
+    
+    const document = await prisma.document.findUnique({
+      where: { id: documentId },
+      include: {
+        agendaItems: {
+          orderBy: { itemNumber: 'asc' },
+          include: {
+            acknowledgments: {
+              include: {
+                participant: {
+                  select: {
+                    userId: true
+                  }
+                }
+              }
+            }
+          }
+        },
+        participants: {
+          include: {
+            user: {
+              select: { id: true, name: true, email: true }
+            }
+          }
+        }
+      }
+    });
+    
+    if (!document) {
+      res.status(404).json({ error: 'Document not found' });
+      return;
+    }
+    
+    const participant = document.participants.find(p => p.userId === req.user!.userId);
+    if (!participant) {
+      res.status(403).json({ error: 'You are not invited to this meeting' });
+      return;
+    }
+    
+    // Filter acknowledgments for current user's participant record
+    const agendaItemsWithUserAcks = document.agendaItems.map(item => {
+      const userAck = item.acknowledgments.find((ack: any) => 
+        ack.participant.userId === req.user!.userId
+      );
+      return {
+        ...item,
+        acknowledgment: userAck ? {
+          status: userAck.status,
+          comments: userAck.comments,
+          acknowledgedAt: userAck.acknowledgedAt
+        } : null
+      };
+    });
+    
+    res.json({
+      document: {
+        id: document.id,
+        title: document.title,
+        meetingDate: document.meetingDate,
+        meetingTime: document.meetingTime,
+        meetingLocation: document.meetingLocation,
+        meetingDuration: document.meetingDuration,
+        summary: document.summary,
+        notes: document.notes,
+        conclusion: document.conclusion
+      },
+      participant: {
+        invitationStatus: participant.invitationStatus,
+        respondedAt: participant.respondedAt,
+        responseComment: participant.responseComment
+      },
+      agendaItems: agendaItemsWithUserAcks.map(({ acknowledgments, ...item }) => item)
+    });
+  } catch (error: any) {
+    console.error('Get invitation details error:', error);
+    res.status(500).json({ error: 'Failed to fetch invitation details' });
+  }
+};
+
+// Acknowledge agenda item
+export const acknowledgeAgendaItem = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { itemId } = req.params;
+    const { status, comments } = req.body; // status: 'acknowledged' | 'disagreed' | 'needs_clarification'
+    
+    if (!['acknowledged', 'disagreed', 'needs_clarification'].includes(status)) {
+      res.status(400).json({ error: 'Invalid status. Must be acknowledged, disagreed, or needs_clarification' });
+      return;
+    }
+    
+    // Find agenda item
+    const agendaItem = await prisma.agendaItem.findUnique({
+      where: { id: itemId },
+      include: {
+        document: {
+          select: { id: true }
+        }
+      }
+    });
+    
+    if (!agendaItem) {
+      res.status(404).json({ error: 'Agenda item not found' });
+      return;
+    }
+    
+    // Find participant
+    const participant = await prisma.documentParticipant.findFirst({
+      where: {
+        documentId: agendaItem.documentId,
+        userId: req.user!.userId
+      }
+    });
+    
+    if (!participant) {
+      res.status(403).json({ error: 'You are not a participant in this meeting' });
+      return;
+    }
+    
+    // Create or update acknowledgment
+    const acknowledgment = await prisma.agendaItemAcknowledgment.upsert({
+      where: {
+        agendaItemId_participantId: {
+          agendaItemId: itemId,
+          participantId: participant.id
+        }
+      },
+      create: {
+        agendaItemId: itemId,
+        participantId: participant.id,
+        status,
+        comments: comments || null
+      },
+      update: {
+        status,
+        comments: comments || null,
+        acknowledgedAt: new Date()
+      }
+    });
+    
+    res.json(acknowledgment);
+  } catch (error: any) {
+    console.error('Acknowledge agenda item error:', error);
+    res.status(500).json({ error: 'Failed to acknowledge agenda item' });
   }
 };

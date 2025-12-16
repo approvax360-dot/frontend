@@ -69,12 +69,20 @@ export const NotificationTypes = {
   APPROVAL_REQUIRED: 'approval_required',
   TASK_COMPLETED: 'task_completed',
   COMMENT_ADDED: 'comment_added',
+  COMMENT_MENTION: 'comment_mention',
   DOCUMENT_SUBMITTED: 'document_submitted',
   TASK_FORWARDED: 'task_forwarded',
   PERMISSION_GRANTED: 'permission_granted',
   TASK_OVERDUE: 'task_overdue',
   APPROVAL_APPROVED: 'approval_approved',
   APPROVAL_REJECTED: 'approval_rejected',
+  REMINDER_DUE: 'reminder_due',
+  DUE_DATE_CHANGE_REQUESTED: 'due_date_change_requested',
+  DUE_DATE_CHANGE_APPROVED: 'due_date_change_approved',
+  DUE_DATE_CHANGE_REJECTED: 'due_date_change_rejected',
+  MEETING_INVITATION: 'meeting_invitation',
+  MEETING_INVITATION_RESPONSE: 'meeting_invitation_response',
+  AGENDA_ITEM_ACKNOWLEDGED: 'agenda_item_acknowledged',
 } as const;
 
 /**
@@ -136,6 +144,23 @@ export const notifyCommentAdded = async (
     message: `${commenterName} commented on "${taskTitle}"`,
     link: `/tasks/${taskId}`,
     metadata: { taskId },
+  }, io);
+};
+
+export const notifyCommentMention = async (
+  userId: string,
+  taskId: string,
+  taskTitle: string,
+  commenterName: string,
+  io?: any
+) => {
+  return createNotification({
+    userId,
+    type: NotificationTypes.COMMENT_MENTION,
+    title: 'You were mentioned in a comment',
+    message: `${commenterName} mentioned you in a comment on task "${taskTitle}"`,
+    link: `/tasks/${taskId}`,
+    metadata: { taskId, commenterName },
   }, io);
 };
 
@@ -288,6 +313,25 @@ export const notifyStatusChange = async (
     message: `"${taskTitle}" status changed from ${oldStatus} to ${newStatus} by ${changedBy}`,
     link: `/tasks/${taskId}`,
     metadata: { taskId, oldStatus, newStatus, changedBy },
+  }, io);
+};
+
+/**
+ * Helper to create task overdue notification
+ */
+export const notifyTaskOverdue = async (
+  userId: string,
+  taskId: string,
+  taskTitle: string,
+  io?: any
+) => {
+  return createNotification({
+    userId,
+    type: NotificationTypes.TASK_OVERDUE,
+    title: 'Task Overdue',
+    message: `Task "${taskTitle}" is now overdue`,
+    link: `/tasks/${taskId}`,
+    metadata: { taskId },
   }, io);
 };
 

@@ -16,6 +16,9 @@ import {
   submitDocument,
   approveDocument,
   addDocumentComment,
+  respondToInvitation,
+  getInvitationDetails,
+  acknowledgeAgendaItem,
 } from '../controllers/documentController';
 import {
   getDocumentTypes,
@@ -42,11 +45,18 @@ router.delete('/folders/:id', deleteFolder);
 router.get('/project/:projectId/type/:documentTypeId', getDocumentsByProjectAndType);
 router.get('/type/:documentTypeId', getDocumentsByProjectAndType); // Allow fetching without project
 router.get('/folders/:folderId/documents', getDocumentsByFolder); // Legacy route
+// Handle /templates route before /:id to prevent matching "templates" as an ID
+router.get('/templates', (req, res) => {
+  res.status(404).json({ error: 'Document templates route not found. Use /admin/templates for approval templates.' });
+});
 router.get('/:id', getDocumentById);
 router.post('/', createDocument);
 router.put('/:id', updateDocument);
 router.post('/:id/submit', submitDocument);
 router.post('/:id/approve', approveDocument);
 router.post('/:id/comments', addDocumentComment);
+router.get('/:documentId/invitation', getInvitationDetails);
+router.post('/:documentId/invitation/respond', respondToInvitation);
+router.post('/agenda-items/:itemId/acknowledge', acknowledgeAgendaItem);
 
 export default router;
