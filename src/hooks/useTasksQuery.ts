@@ -56,6 +56,7 @@ interface TasksQueryParams {
   showParentRecurringOnly?: boolean;
   showChildTasksOnly?: boolean;
   showPendingRemindersOnly?: boolean;
+  search?: string;
 }
 
 interface TasksQueryResult {
@@ -97,6 +98,7 @@ export const useTasksQuery = (
     showParentRecurringOnly = false,
     showChildTasksOnly = false,
     showPendingRemindersOnly = false,
+    search,
   } = params;
 
   const {
@@ -120,6 +122,7 @@ export const useTasksQuery = (
       showParentRecurringOnly,
       showChildTasksOnly,
       showPendingRemindersOnly,
+      search: search || null,
     },
   ];
 
@@ -164,6 +167,10 @@ export const useTasksQuery = (
 
       if (showPendingRemindersOnly) {
         queryParams.showPendingRemindersOnly = 'true';
+      }
+
+      if (search && search.trim().length > 0) {
+        queryParams.search = search.trim();
       }
 
       const response = await api.get('/tasks', { params: queryParams });

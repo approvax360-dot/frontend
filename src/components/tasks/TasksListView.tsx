@@ -148,6 +148,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       showParentRecurringOnly: filters.showParentRecurringOnly,
       showChildTasksOnly: filters.showChildTasksOnly,
       showPendingRemindersOnly: filters.showPendingRemindersOnly,
+      search: filters.searchQuery && filters.searchQuery.trim().length > 0 ? filters.searchQuery.trim() : undefined,
     },
     {
       staleTime: 30 * 1000, // 30 seconds
@@ -176,7 +177,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     // Reset to page 1 when filters change
     setCurrentPage(1);
     // React Query will automatically refetch when query key changes
-  }, [selectedProjectId, selectedFolderId, filters.selectedStatuses, filters.selectedAssignees]);
+  }, [selectedProjectId, selectedFolderId, filters.selectedStatuses, filters.selectedAssignees, filters.searchQuery]);
 
   // Manual refresh function (for refresh button)
   const refreshTasks = useCallback(() => {
@@ -246,16 +247,8 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       );
     }
 
-    // Search filter
-    if (filters.searchQuery) {
-      const query = filters.searchQuery.toLowerCase();
-      result = result.filter(
-        (task) =>
-          task.title.toLowerCase().includes(query) ||
-          task.description?.toLowerCase().includes(query) ||
-          task.assignee?.name.toLowerCase().includes(query)
-      );
-    }
+    // Search filter is now handled on the backend, so we don't need to filter here
+    // The backend search already filters by title, description, and assignee name
 
     // Hide completed tasks by default (unless explicitly selected in filter)
     result = result.filter((task) => {
