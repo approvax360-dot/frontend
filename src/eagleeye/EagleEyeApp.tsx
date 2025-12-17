@@ -23,6 +23,7 @@ const ChequeCreate = lazy(() => import('../pages/Cheques/ChequeCreate'));
 const ReceptionDashboard = lazy(() => import('../pages/Reception/ReceptionDashboard'));
 import CreateMOMPage from '../pages/CreateMOMPage';
 import DocumentDetailPage from '../pages/DocumentDetailPage';
+import MeetingInvitationPage from '../pages/MeetingInvitationPage';
 import SuperAdminDashboard from '../pages/SuperAdmin/Dashboard';
 import Organizations from '../pages/SuperAdmin/Organizations';
 import OrganizationDetail from '../pages/SuperAdmin/OrganizationDetail';
@@ -34,6 +35,12 @@ import AdminTemplates from '../pages/AdminTemplates';
 import HolidayCalendar from '../pages/Admin/HolidayCalendar';
 import ChequeWorkflowTemplates from '../pages/Admin/ChequeWorkflowTemplates';
 import ProfilePage from '../pages/Settings/ProfilePage';
+import WebsiteLayout from '../components/website/WebsiteLayout';
+import WebsiteHome from '../pages/Website/Home';
+import WebsiteFeatures from '../pages/Website/Features';
+import WebsitePricing from '../pages/Website/Pricing';
+import WebsiteSecurity from '../pages/Website/Security';
+import WebsiteContact from '../pages/Website/Contact';
 
 const PrivateRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated } = useAuth();
@@ -72,10 +79,22 @@ const RoleRoute = ({
 const EagleEyeApp = () => {
   return (
     <Routes>
+        {/* Public website routes */}
+        <Route element={<WebsiteLayout />}>
+          <Route path="/" element={<WebsiteHome />} />
+          <Route path="/features" element={<WebsiteFeatures />} />
+          <Route path="/pricing" element={<WebsitePricing />} />
+          <Route path="/security" element={<WebsiteSecurity />} />
+          <Route path="/contact" element={<WebsiteContact />} />
+        </Route>
+        
+        {/* Auth routes */}
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/signup/organization" element={<OrganizationSignup />} />
         <Route path="/test-login" element={<TestLogin />} />
+        {/* Redirect /dashboard to /workspace for backward compatibility */}
+        <Route path="/dashboard" element={<Navigate to="/workspace" replace />} />
         {/* Persistent AppShell wrapper for all EagleEye routes */}
         <Route
           element={
@@ -192,6 +211,7 @@ const EagleEyeApp = () => {
           />
           <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/documents/folder/:folderId" element={<DocumentsPage />} />
+          <Route path="/documents/:documentId/invitation" element={<MeetingInvitationPage />} />
           <Route path="/documents/:id" element={<DocumentDetailPage />} />
           <Route path="/documents/:id/edit" element={<CreateMOMPage />} />
           <Route path="/documents/create-mom" element={<CreateMOMPage />} />
@@ -247,7 +267,8 @@ const EagleEyeApp = () => {
           />
           <Route path="/settings/profile" element={<ProfilePage />} />
         </Route>
-        <Route path="*" element={<Navigate to="/workspace" replace />} />
+        {/* Catch-all - redirect to homepage (portfolio) */}
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
   );
 };

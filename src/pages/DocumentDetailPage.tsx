@@ -1284,6 +1284,61 @@ const DocumentDetailPage = () => {
           </div>
         </div>
       </main>
+
+      {/* Suggest Changes Modal */}
+      {showSuggestChangesModal && (
+        <div 
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" 
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setShowSuggestChangesModal(false);
+              setSuggestChangesText('');
+            }
+          }}
+        >
+          <div 
+            className="w-full max-w-md rounded-lg bg-white shadow-xl dark:bg-slate-800" 
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="border-b border-slate-200 px-6 py-4 dark:border-slate-700">
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                Suggest Changes
+              </h2>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                Please describe the changes you would like the creator to make.
+              </p>
+            </div>
+            <div className="px-6 py-4">
+              <textarea
+                value={suggestChangesText}
+                onChange={(e) => setSuggestChangesText(e.target.value)}
+                placeholder="Describe the changes you'd like to see..."
+                rows={5}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+                autoFocus
+              />
+            </div>
+            <div className="flex justify-end gap-3 border-t border-slate-200 px-6 py-4 dark:border-slate-700">
+              <button
+                onClick={() => {
+                  setShowSuggestChangesModal(false);
+                  setSuggestChangesText('');
+                }}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSuggestChanges}
+                disabled={rejectBusy || !suggestChangesText.trim()}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {rejectBusy ? 'Submitting...' : 'Submit'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

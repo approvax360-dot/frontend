@@ -322,8 +322,6 @@ const TaskDetailNew = () => {
     reminderFrequency: 1,
     reminderStartDate: null as Date | null,
     reminderEndDate: null as Date | null,
-    weekdays: [] as string[],
-    monthlyDay: 1,
   });
   const [reminderEditBusy, setReminderEditBusy] = useState(false);
   const [editingRecurrence, setEditingRecurrence] = useState(false);
@@ -715,36 +713,15 @@ const TaskDetailNew = () => {
     { value: 'sunday', label: 'Sun' },
   ];
 
-  const REMINDER_WEEKDAYS = [
-    { value: 'MO', label: 'Mon' },
-    { value: 'TU', label: 'Tue' },
-    { value: 'WE', label: 'Wed' },
-    { value: 'TH', label: 'Thu' },
-    { value: 'FR', label: 'Fri' },
-    { value: 'SA', label: 'Sat' },
-    { value: 'SU', label: 'Sun' },
-  ];
-
   const toggleRecurrenceWeekday = (weekday: string) => {
     setRecurrenceEditData((prev) => {
-      const exists = prev.weekdays.includes(weekday);
+      const weekdays = prev.weekdays || [];
+      const exists = weekdays.includes(weekday);
       return {
         ...prev,
         weekdays: exists
-          ? prev.weekdays.filter((d) => d !== weekday)
-          : [...prev.weekdays, weekday],
-      };
-    });
-  };
-
-  const toggleReminderWeekday = (weekday: string) => {
-    setReminderEditData((prev) => {
-      const exists = prev.weekdays.includes(weekday);
-      return {
-        ...prev,
-        weekdays: exists
-          ? prev.weekdays.filter((d) => d !== weekday)
-          : [...prev.weekdays, weekday],
+          ? weekdays.filter((d) => d !== weekday)
+          : [...weekdays, weekday],
       };
     });
   };
@@ -974,7 +951,7 @@ const TaskDetailNew = () => {
 
     const rule = {
       interval: recurrenceEditData.interval,
-      weekdays: recurrenceEditData.type === 'weekly' ? recurrenceEditData.weekdays : undefined,
+      weekdays: recurrenceEditData.type === 'weekly' ? (recurrenceEditData.weekdays || []) : undefined,
       monthlyDay: recurrenceEditData.type === 'monthly' ? recurrenceEditData.monthlyDay : undefined,
       ends: recurrenceEditData.ends,
       endDate,
@@ -1171,7 +1148,7 @@ const TaskDetailNew = () => {
         </div>
       )}
 
-      <main className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-12 gap-3 sm:gap-6 px-3 pt-[100px] py-4 sm:px-6 sm:py-6 ${isMobile ? 'pb-20' : ''}`}>
+      <main className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-12 gap-3 sm:gap-6 px-3 pt-[124px] sm:pt-[104px] py-4 sm:px-6 sm:py-6 ${isMobile ? 'pb-20' : ''}`}>
         {( !isMobile || mobileTab === 'comments') && (
         <div className="col-span-12 md:col-span-8 flex min-w-0 flex-col gap-3 sm:gap-6 pb-20 lg:pb-0">
           <SectionCard
@@ -1368,9 +1345,10 @@ const TaskDetailNew = () => {
           {task && 
            task.reminderType && 
            task.reminderType !== 'none' && 
-           task.nextReminderDate && 
-           new Date(task.nextReminderDate) <= new Date() && 
-           !task.reminderAcknowledgedAt && (
+           task.lastReminderSentAt && // Check if reminder was sent (not nextReminderDate)
+           !task.reminderAcknowledgedAt && // Check if not yet acknowledged
+           task.assignee?.id === user?.id && // Only show for assignee
+           (
             <div className="rounded-2xl border-2 border-amber-200 bg-gradient-to-br from-amber-50 to-yellow-50/60 p-4 sm:p-6 shadow-sm dark:border-amber-800/50 dark:from-amber-900/20 dark:to-yellow-900/20">
               <div className="flex items-start gap-4">
                 <div className="flex-shrink-0">
@@ -1541,125 +1519,29 @@ const TaskDetailNew = () => {
                     </div>
                     {reminderEditData.reminderType !== 'none' && (
                       <>
-                        {reminderEditData.reminderType === 'daily' && (
-                          <div>
-                            <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
-                              Every
-                            </label>
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="number"
-                                min={1}
-                                max={30}
-                                value={reminderEditData.reminderFrequency}
-                                onChange={(e) => setReminderEditData(prev => ({ 
-                                  ...prev, 
-                                  reminderFrequency: Math.max(1, parseInt(e.target.value) || 1) 
-                                }))}
-                                className="w-20 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
-                              />
-                              <span className="text-xs text-amber-700 dark:text-amber-300">
-                                day(s)
-                              </span>
-                            </div>
+                        <div>
+                          <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                            Every
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="number"
+                              min={1}
+                              max={30}
+                              value={reminderEditData.reminderFrequency}
+                              onChange={(e) => setReminderEditData(prev => ({ 
+                                ...prev, 
+                                reminderFrequency: Math.max(1, parseInt(e.target.value) || 1) 
+                              }))}
+                              className="w-20 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                            />
+                            <span className="text-xs text-amber-700 dark:text-amber-300">
+                              {reminderEditData.reminderType === 'daily' ? 'day(s)' :
+                               reminderEditData.reminderType === 'weekly' ? 'week(s)' :
+                               'month(s)'}
+                            </span>
                           </div>
-                        )}
-
-                        {reminderEditData.reminderType === 'weekly' && (
-                          <div className="space-y-2">
-                            <div className="flex items-end gap-3">
-                              <div className="flex-1">
-                                <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
-                                  Every
-                                </label>
-                                <div className="flex items-center gap-2">
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    max={30}
-                                    value={reminderEditData.reminderFrequency}
-                                    onChange={(e) => setReminderEditData(prev => ({ 
-                                      ...prev, 
-                                      reminderFrequency: Math.max(1, parseInt(e.target.value) || 1) 
-                                    }))}
-                                    className="w-20 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
-                                  />
-                                  <span className="text-xs text-amber-700 dark:text-amber-300">
-                                    week(s)
-                                  </span>
-                                </div>
-                              </div>
-                              <div className="flex-1">
-                                <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
-                                  On days
-                                </label>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {REMINDER_WEEKDAYS.map((day) => {
-                                    const active = reminderEditData.weekdays.includes(day.value);
-                                    return (
-                                      <button
-                                        key={day.value}
-                                        type="button"
-                                        onClick={() => toggleReminderWeekday(day.value)}
-                                        className={`rounded-full border px-2.5 py-1 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-amber-200 ${
-                                          active
-                                            ? 'border-amber-500 bg-amber-50 text-amber-700 dark:border-amber-400 dark:bg-amber-900/30 dark:text-amber-300'
-                                            : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-                                        }`}
-                                      >
-                                        {day.label}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {reminderEditData.reminderType === 'monthly' && (
-                          <div className="flex items-end gap-3">
-                            <div className="flex-1">
-                              <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
-                                Every
-                              </label>
-                              <div className="flex items-center gap-2">
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={30}
-                                  value={reminderEditData.reminderFrequency}
-                                  onChange={(e) => setReminderEditData(prev => ({ 
-                                    ...prev, 
-                                    reminderFrequency: Math.max(1, parseInt(e.target.value) || 1) 
-                                  }))}
-                                  className="w-20 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
-                                />
-                                <span className="text-xs text-amber-700 dark:text-amber-300">
-                                  month(s)
-                                </span>
-                              </div>
-                            </div>
-                            <div className="flex-1">
-                              <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
-                                Day of month
-                              </label>
-                              <input
-                                type="number"
-                                min={1}
-                                max={31}
-                                value={reminderEditData.monthlyDay}
-                                onChange={(e) =>
-                                  setReminderEditData((prev) => ({
-                                    ...prev,
-                                    monthlyDay: Math.min(Math.max(Number(e.target.value) || 1, 1), 31),
-                                  }))
-                                }
-                                className="w-24 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
-                              />
-                            </div>
-                          </div>
-                        )}
+                        </div>
                         <div className="space-y-3">
                           <div>
                             <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
@@ -1698,16 +1580,6 @@ const TaskDetailNew = () => {
                               setEditingReminder(false);
                               // Reset to task values
                               if (task) {
-                                // Parse existing reminderRule if it exists
-                                let parsedReminderRule: any = {};
-                                if (task.reminderRule) {
-                                  try {
-                                    parsedReminderRule = JSON.parse(task.reminderRule);
-                                  } catch (e) {
-                                    console.error('Failed to parse reminder rule:', e);
-                                  }
-                                }
-                                
                                 setReminderEditData({
                                   reminderType: (task.reminderType as any) || 'none',
                                   reminderFrequency: task.reminderFrequency || 1,
@@ -1717,8 +1589,6 @@ const TaskDetailNew = () => {
                                   reminderEndDate: task.reminderEndDate
                                     ? new Date(task.reminderEndDate)
                                     : (task.dueDate ? new Date(task.dueDate) : null),
-                                  weekdays: parsedReminderRule.weekdays || [],
-                                  monthlyDay: parsedReminderRule.monthlyDay || 1,
                                 });
                               }
                             }}
@@ -1745,16 +1615,6 @@ const TaskDetailNew = () => {
                             setEditingReminder(false);
                             // Reset to task values
                             if (task) {
-                              // Parse existing reminderRule if it exists
-                              let parsedReminderRule: any = {};
-                              if (task.reminderRule) {
-                                try {
-                                  parsedReminderRule = JSON.parse(task.reminderRule);
-                                } catch (e) {
-                                  console.error('Failed to parse reminder rule:', e);
-                                }
-                              }
-                              
                               setReminderEditData({
                                 reminderType: (task.reminderType as any) || 'none',
                                 reminderFrequency: task.reminderFrequency || 1,
@@ -1764,8 +1624,6 @@ const TaskDetailNew = () => {
                                 reminderEndDate: task.reminderEndDate
                                   ? new Date(task.reminderEndDate)
                                   : (task.dueDate ? new Date(task.dueDate) : null),
-                                weekdays: parsedReminderRule.weekdays || [],
-                                monthlyDay: parsedReminderRule.monthlyDay || 1,
                               });
                             }
                           }}
@@ -1896,7 +1754,8 @@ const TaskDetailNew = () => {
                         </p>
                         <div className="flex flex-wrap gap-2">
                           {WEEKDAYS.map((day) => {
-                            const active = recurrenceEditData.weekdays.includes(day.value);
+                            const weekdays = recurrenceEditData.weekdays || [];
+                            const active = weekdays.includes(day.value);
                             return (
                               <button
                                 key={day.value}

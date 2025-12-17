@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import Layout from '../components/Layout';
@@ -30,7 +30,29 @@ interface Task {
   approvalType: string;
   projectId?: string;
   folderId?: string;
+  creatorId?: string;
 }
+
+// SectionCard component moved outside to prevent recreation on every render
+const SectionCard = ({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+}) => (
+  <section className="rounded-2xl border border-slate-200 bg-white shadow-sm backdrop-blur-sm transition-shadow hover:shadow-md dark:border-slate-700 dark:bg-slate-800/60">
+    <header className="border-b border-slate-100 px-4 py-4 sm:px-6 sm:py-5 dark:border-slate-700">
+      <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+      {subtitle && (
+        <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>
+      )}
+    </header>
+    <div className="px-4 py-5 sm:px-6 sm:py-6">{children}</div>
+  </section>
+);
 
 const TaskEdit = () => {
   const { id } = useParams<{ id: string }>();
@@ -206,15 +228,15 @@ const TaskEdit = () => {
     fetchFolders();
   }, [formData.projectId]);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+  const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
-    setFormData({
-      ...formData,
+    setFormData((prev) => ({
+      ...prev,
       [name]: value,
       // Clear folder when project changes
       ...(name === 'projectId' ? { folderId: '' } : {}),
-    });
-  };
+    }));
+  }, []); // Empty deps array since we use functional setState
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -289,26 +311,6 @@ const TaskEdit = () => {
 
   // EagleEye UI
   if (eagleEye) {
-    const SectionCard = ({
-      title,
-      subtitle,
-      children,
-    }: {
-      title: string;
-      subtitle?: string;
-      children: React.ReactNode;
-    }) => (
-      <section className="rounded-2xl border border-slate-200 bg-white shadow-sm backdrop-blur-sm transition-shadow hover:shadow-md dark:border-slate-700 dark:bg-slate-800/60">
-        <header className="border-b border-slate-100 px-4 py-4 sm:px-6 sm:py-5 dark:border-slate-700">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
-          {subtitle && (
-            <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>
-          )}
-        </header>
-        <div className="px-4 py-5 sm:px-6 sm:py-6">{children}</div>
-      </section>
-    );
-
     const onDepartmentChange = (value: string) => {
       setFormData((prev) => {
         const present = users.find((u) => u.id === prev.assigneeId);
@@ -525,12 +527,25 @@ const TaskEdit = () => {
                         id="dueDate"
                         name="dueDate"
                         value={parseDateValue(formData.dueDate)}
-                        onChange={(date) => handleDateFieldChange('dueDate', date)}
+                        onChange={(date) => {
+                          // Check if user is creator
+                          if (task?.creatorId && task.creatorId !== user?.id) {
+                            alert('Only the task creator can change the due date. Please use "Request to change due date" option.');
+                            return;
+                          }
+                          handleDateFieldChange('dueDate', date);
+                        }}
+                        disabled={task?.creatorId ? task.creatorId !== user?.id : false}
                         minDate={parseDateValue(formData.startDate) || undefined}
                         placeholder="Due date"
                         excludeWeekends={true}
                         excludeHolidays={true}
                       />
+                      {task?.creatorId && task.creatorId !== user?.id && (
+                        <p className="mt-1 text-xs text-blue-600 dark:text-blue-400">
+                          Only creator can change due date. Use "Request to change due date" option.
+                        </p>
+                      )}
                     </div>
                   </div>
                   <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
@@ -685,10 +700,23 @@ const TaskEdit = () => {
                 </label>
                 <ModernCalendar
                   value={parseDateValue(formData.dueDate)}
-                  onChange={(date) => handleDateFieldChange('dueDate', date)}
+                  onChange={(date) => {
+                    // Check if user is creator
+                    if (task?.creatorId && task.creatorId !== user?.id) {
+                      alert('Only the task creator can change the due date. Please use "Request to change due date" option.');
+                      return;
+                    }
+                    handleDateFieldChange('dueDate', date);
+                  }}
+                  disabled={task?.creatorId ? task.creatorId !== user?.id : false}
                   placeholder="Due date"
                   minDate={parseDateValue(formData.startDate) || undefined}
                 />
+                {task?.creatorId && task.creatorId !== user?.id && (
+                  <p className="mt-1 text-xs text-blue-600 dark:text-blue-400">
+                    Only creator can change due date. Use "Request to change due date" option.
+                  </p>
+                )}
               </div>
             </div>
 

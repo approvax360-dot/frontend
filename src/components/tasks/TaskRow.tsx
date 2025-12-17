@@ -127,11 +127,11 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
         const isChildTask = task.parentTaskId !== null && task.parentTaskId !== undefined;
         
         // Check if reminder is pending acknowledgment
+        // A reminder is pending if it was sent (lastReminderSentAt exists) but not acknowledged
         const hasPendingReminder = task.reminderType && 
           task.reminderType !== 'none' && 
-          task.nextReminderDate && 
-          new Date(task.nextReminderDate) <= new Date() && 
-          !task.reminderAcknowledgedAt;
+          task.lastReminderSentAt && // Check if reminder was sent
+          !task.reminderAcknowledgedAt; // Check if not yet acknowledged
         
         return (
           <div className="flex items-center gap-2">

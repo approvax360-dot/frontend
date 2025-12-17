@@ -5,7 +5,7 @@ export default function Contact() {
         <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">Contact</div>
         <h1 className="mt-2 text-3xl font-semibold text-white">Talk to us.</h1>
         <p className="mt-3 text-sm text-slate-300">
-          Tell us about your approval workflow and we’ll help you set up a clean rollout.
+          Tell us about your approval workflow and we'll help you set up a clean rollout.
         </p>
       </div>
 
@@ -48,5 +48,4 @@ export default function Contact() {
     </div>
   );
 }
-
 

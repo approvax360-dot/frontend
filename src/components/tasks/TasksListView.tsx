@@ -147,6 +147,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       showOverdueOnly: filters.showOverdueOnly,
       showParentRecurringOnly: filters.showParentRecurringOnly,
       showChildTasksOnly: filters.showChildTasksOnly,
+      showPendingRemindersOnly: filters.showPendingRemindersOnly,
     },
     {
       staleTime: 30 * 1000, // 30 seconds

@@ -19,12 +19,6 @@ import HolidayCalendar from './pages/Admin/HolidayCalendar';
 import TestLogin from './pages/TestLogin';
 import { isEagleEyeUIEnabled } from './lib/featureFlags';
 import EagleEyeApp from './eagleeye/EagleEyeApp';
-import WebsiteLayout from './components/website/WebsiteLayout';
-import WebsiteHome from './pages/Website/Home';
-import WebsiteFeatures from './pages/Website/Features';
-import WebsitePricing from './pages/Website/Pricing';
-import WebsiteSecurity from './pages/Website/Security';
-import WebsiteContact from './pages/Website/Contact';
 
 const PrivateRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
@@ -67,30 +61,15 @@ function App() {
 
   return (
     <>
-      <Routes>
-        {/* Public website */}
-        <Route element={<WebsiteLayout />}>
-          <Route path="/" element={<WebsiteHome />} />
-          <Route path="/features" element={<WebsiteFeatures />} />
-          <Route path="/pricing" element={<WebsitePricing />} />
-          <Route path="/security" element={<WebsiteSecurity />} />
-          <Route path="/contact" element={<WebsiteContact />} />
-        </Route>
-
-        {/* Auth */}
-        <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
-        <Route path="/signup/organization" element={<OrganizationSignup />} />
-
-        {/* Misc */}
-        <Route path="/admin/setup" element={<AdminSetup />} />
-        <Route path="/test-login" element={<TestLogin />} />
-
-        {/* App */}
-        {enableEagleEyeUI ? (
-          <Route path="/*" element={<EagleEyeApp />} />
-        ) : (
-          <>
+      {enableEagleEyeUI ? (
+        <EagleEyeApp />
+      ) : (
+        <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route path="/signup" element={<Signup />} />
+            <Route path="/signup/organization" element={<OrganizationSignup />} />
+            <Route path="/admin/setup" element={<AdminSetup />} />
+            <Route path="/test-login" element={<TestLogin />} />
             <Route
               path="/dashboard"
               element={
@@ -171,12 +150,9 @@ function App() {
                 </AdminRoute>
               }
             />
-          </>
-        )}
-
-        {/* Fallback */}
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+            <Route path="/" element={<Navigate to="/dashboard" />} />
+          </Routes>
+      )}
     </>
   );
 }

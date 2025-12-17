@@ -6,7 +6,7 @@ interface Approval {
   id: string;
   status: string;
   levelOrder: number;
-  createdAt: string;
+  createdAt: string | null | undefined;
   task?: {
     id: string;
     title: string;
@@ -28,8 +28,26 @@ const ApprovalQueueWidget: React.FC<ApprovalQueueWidgetProps> = ({
   items,
   onViewAll,
 }) => {
-  const getDaysWaiting = (createdAt: string) => {
-    return differenceInDays(new Date(), new Date(createdAt));
+  const getDaysWaiting = (createdAt: string | null | undefined) => {
+    if (!createdAt) return 0;
+    try {
+      const date = new Date(createdAt);
+      if (isNaN(date.getTime())) return 0;
+      return differenceInDays(new Date(), date);
+    } catch {
+      return 0;
+    }
+  };
+
+  const formatDate = (dateString: string | null | undefined): string => {
+    if (!dateString) return 'N/A';
+    try {
+      const date = new Date(dateString);
+      if (isNaN(date.getTime())) return 'N/A';
+      return format(date, 'MMM d');
+    } catch {
+      return 'N/A';
+    }
   };
 
   return (
@@ -112,7 +130,7 @@ const ApprovalQueueWidget: React.FC<ApprovalQueueWidgetProps> = ({
                       </span>
                     )}
                     <span className="text-xs text-slate-500">
-                      {format(new Date(approval.createdAt), 'MMM d')}
+                      {formatDate(approval.createdAt)}
                     </span>
                   </div>
                 </div>

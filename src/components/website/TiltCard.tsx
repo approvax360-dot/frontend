@@ -40,4 +40,3 @@ export default function TiltCard({ children, className = '', tiltMaxDeg = 10 }: 
   );
 }
 
-

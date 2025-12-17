@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { format } from 'date-fns';
 import api from '../services/api';
 import { useProjectStore } from '../stores/projectStore';
 import ModernCalendar from '../components/shared/ModernCalendar';
@@ -76,6 +77,30 @@ const CreateMOMPage = () => {
   const [ccParticipants, setCcParticipants] = useState<Participant[]>([]);
   const [agendaItems, setAgendaItems] = useState<AgendaItem[]>([]);
 
+  // Parse date value from backend (YYYY-MM-DD string) to Date object at local midnight
+  const parseDateValue = (value: string | null | undefined) => {
+    if (!value) return null;
+    // If it's already YYYY-MM-DD format, create date at local midnight
+    if (value.match(/^\d{4}-\d{2}-\d{2}$/)) {
+      const [year, month, day] = value.split('-').map(Number);
+      return new Date(year, month - 1, day, 0, 0, 0, 0); // Local midnight, no timezone conversion
+    }
+    // If it's an ISO string from backend, extract date part
+    if (value.includes('T')) {
+      const datePart = value.split('T')[0];
+      const [year, month, day] = datePart.split('-').map(Number);
+      return new Date(year, month - 1, day, 0, 0, 0, 0); // Local midnight
+    }
+    // Fallback: try parsing as-is
+    const date = new Date(value);
+    if (isNaN(date.getTime())) return null;
+    // Extract date components and create at local midnight
+    const year = date.getFullYear();
+    const month = date.getMonth();
+    const day = date.getDate();
+    return new Date(year, month, day, 0, 0, 0, 0);
+  };
+
   useEffect(() => {
     fetchData();
   }, []);
@@ -131,7 +156,33 @@ const CreateMOMPage = () => {
         documentTypeId: doc.documentTypeId || '',
         departmentId: doc.departmentId || '',
         title: doc.title || '',
-        meetingDate: doc.meetingDate ? new Date(doc.meetingDate).toISOString().split('T')[0] : '',
+        meetingDate: doc.meetingDate ? (() => {
+          // Backend sends dates as ISO strings or Date objects
+          // Extract YYYY-MM-DD part without timezone conversion
+          const dateStr = typeof doc.meetingDate === 'string' 
+            ? doc.meetingDate 
+            : doc.meetingDate instanceof Date 
+            ? doc.meetingDate.toISOString() 
+            : String(doc.meetingDate);
+          
+          // If it's already YYYY-MM-DD, use it
+          if (dateStr.match(/^\d{4}-\d{2}-\d{2}$/)) {
+            return dateStr;
+          }
+          
+          // If it's an ISO string, extract date part
+          if (dateStr.includes('T')) {
+            return dateStr.split('T')[0];
+          }
+          
+          // Parse and extract date components at local timezone
+          const date = new Date(dateStr);
+          if (isNaN(date.getTime())) return '';
+          const year = date.getFullYear();
+          const month = String(date.getMonth() + 1).padStart(2, '0');
+          const day = String(date.getDate()).padStart(2, '0');
+          return `${year}-${month}-${day}`;
+        })() : '',
         meetingTime: doc.meetingTime || '',
         meetingLocation: doc.meetingLocation || '',
         meetingDuration: doc.meetingDuration || '',
@@ -165,13 +216,55 @@ const CreateMOMPage = () => {
           parentItemNumber: item.parentAgendaItem?.displayNumber || item.parentAgendaItem?.itemNumber || undefined,
           assignedToId: item.assignedToId || undefined,
           reportToId: item.reportToId || undefined,
-          dueDate: item.dueDate ? new Date(item.dueDate).toISOString().split('T')[0] : undefined,
+          dueDate: item.dueDate ? (() => {
+            const dateStr = typeof item.dueDate === 'string' 
+              ? item.dueDate 
+              : item.dueDate instanceof Date 
+              ? item.dueDate.toISOString() 
+              : String(item.dueDate);
+            if (dateStr.match(/^\d{4}-\d{2}-\d{2}$/)) return dateStr;
+            if (dateStr.includes('T')) return dateStr.split('T')[0];
+            const date = new Date(dateStr);
+            if (isNaN(date.getTime())) return undefined;
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+          })() : undefined,
           priority: item.priority || undefined,
           decision: item.decision || undefined,
           decisionMakerId: item.decisionMakerId || undefined,
-          decisionDate: item.decisionDate ? new Date(item.decisionDate).toISOString().split('T')[0] : undefined,
+          decisionDate: item.decisionDate ? (() => {
+            const dateStr = typeof item.decisionDate === 'string' 
+              ? item.decisionDate 
+              : item.decisionDate instanceof Date 
+              ? item.decisionDate.toISOString() 
+              : String(item.decisionDate);
+            if (dateStr.match(/^\d{4}-\d{2}-\d{2}$/)) return dateStr;
+            if (dateStr.includes('T')) return dateStr.split('T')[0];
+            const date = new Date(dateStr);
+            if (isNaN(date.getTime())) return undefined;
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+          })() : undefined,
           followUpRequired: item.followUpRequired || false,
-          followUpDate: item.followUpDate ? new Date(item.followUpDate).toISOString().split('T')[0] : undefined,
+          followUpDate: item.followUpDate ? (() => {
+            const dateStr = typeof item.followUpDate === 'string' 
+              ? item.followUpDate 
+              : item.followUpDate instanceof Date 
+              ? item.followUpDate.toISOString() 
+              : String(item.followUpDate);
+            if (dateStr.match(/^\d{4}-\d{2}-\d{2}$/)) return dateStr;
+            if (dateStr.includes('T')) return dateStr.split('T')[0];
+            const date = new Date(dateStr);
+            if (isNaN(date.getTime())) return undefined;
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+          })() : undefined,
         })));
       }
     } catch (error) {
@@ -395,11 +488,13 @@ const CreateMOMPage = () => {
                     Meeting Date
                   </label>
                   <ModernCalendar
-                    value={formData.meetingDate ? new Date(formData.meetingDate) : undefined}
+                    value={parseDateValue(formData.meetingDate)}
                     onChange={(date) => {
                       if (date) {
-                        const dateStr = date.toISOString().split('T')[0];
+                        const dateStr = format(date, 'yyyy-MM-dd');
                         setFormData((prev) => ({ ...prev, meetingDate: dateStr }));
+                      } else {
+                        setFormData((prev) => ({ ...prev, meetingDate: '' }));
                       }
                     }}
                   />
