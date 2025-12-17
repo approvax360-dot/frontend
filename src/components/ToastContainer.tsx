@@ -6,7 +6,7 @@ interface ToastContainerProps {
 }
 
 export default function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
-  if (toasts.length === 0) return null;
+  if (!toasts || toasts.length === 0) return null;
 
   const getToastStyles = (type: string) => {
     switch (type) {

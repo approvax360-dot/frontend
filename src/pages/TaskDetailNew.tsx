@@ -52,6 +52,7 @@ interface Task {
   folder?: { id: string; name: string; color?: string } | null;
   reminderType?: string | null;
   reminderFrequency?: number;
+  reminderRule?: string | null;
   reminderStartDate?: string | null;
   reminderEndDate?: string | null;
   nextReminderDate?: string | null;
@@ -259,16 +260,52 @@ const parseRecurrenceSummary = (type?: string | null, rule?: string | null) => {
   }
 };
 
-const parseReminderSummary = (type?: string | null, frequency?: number) => {
+const parseReminderSummary = (type?: string | null, frequency?: number, reminderRule?: string | null) => {
   if (!type || type === 'none') return 'No reminders';
   
   const typeLabel = type.charAt(0).toUpperCase() + type.slice(1);
   const freq = frequency || 1;
   
-  if (freq === 1) {
-    return `${typeLabel}`;
+  // Parse reminderRule if available
+  let parsedRule: { weekdays?: string[]; monthlyDay?: number } = {};
+  if (reminderRule) {
+    try {
+      parsedRule = JSON.parse(reminderRule);
+    } catch (e) {
+      // Ignore parse errors
+    }
   }
-  return `Every ${freq} ${type === 'daily' ? 'days' : type === 'weekly' ? 'weeks' : 'months'}`;
+  
+  let baseText = '';
+  if (freq === 1) {
+    baseText = typeLabel;
+  } else {
+    baseText = `Every ${freq} ${type === 'daily' ? 'days' : type === 'weekly' ? 'weeks' : 'months'}`;
+  }
+  
+  // Add weekday information for weekly reminders
+  if (type === 'weekly' && parsedRule.weekdays && parsedRule.weekdays.length > 0) {
+    const weekdayMap: { [key: string]: string } = {
+      'MO': 'Mon',
+      'TU': 'Tue',
+      'WE': 'Wed',
+      'TH': 'Thu',
+      'FR': 'Fri',
+      'SA': 'Sat',
+      'SU': 'Sun'
+    };
+    const weekdayLabels = parsedRule.weekdays
+      .map(day => weekdayMap[day] || day)
+      .join(', ');
+    return `${baseText} (${weekdayLabels})`;
+  }
+  
+  // Add day of month information for monthly reminders
+  if (type === 'monthly' && parsedRule.monthlyDay) {
+    return `${baseText} (Day ${parsedRule.monthlyDay})`;
+  }
+  
+  return baseText;
 };
 
 const resolveAttachmentUrl = (filepath: string) => {
@@ -320,6 +357,8 @@ const TaskDetailNew = () => {
   const [reminderEditData, setReminderEditData] = useState({
     reminderType: 'none' as 'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly',
     reminderFrequency: 1,
+    weekdays: [] as string[],
+    monthlyDay: 1,
     reminderStartDate: null as Date | null,
     reminderEndDate: null as Date | null,
   });
@@ -385,9 +424,21 @@ const TaskDetailNew = () => {
   // Initialize reminder edit data when task loads or editing starts
   useEffect(() => {
     if (task && editingReminder) {
+      // Parse reminderRule if available
+      let parsedReminderRule: { weekdays?: string[]; monthlyDay?: number } = {};
+      if (task.reminderRule) {
+        try {
+          parsedReminderRule = JSON.parse(task.reminderRule);
+        } catch (e) {
+          console.error('Failed to parse reminderRule:', e);
+        }
+      }
+
       setReminderEditData({
         reminderType: (task.reminderType as any) || 'none',
         reminderFrequency: task.reminderFrequency || 1,
+        weekdays: parsedReminderRule.weekdays || [],
+        monthlyDay: parsedReminderRule.monthlyDay || 1,
         reminderStartDate: task.reminderStartDate 
           ? new Date(task.reminderStartDate)
           : (task.startDate ? new Date(task.startDate) : null),
@@ -704,17 +755,30 @@ const TaskDetailNew = () => {
   };
 
   const WEEKDAYS = [
-    { value: 'monday', label: 'Mon' },
-    { value: 'tuesday', label: 'Tue' },
-    { value: 'wednesday', label: 'Wed' },
-    { value: 'thursday', label: 'Thu' },
-    { value: 'friday', label: 'Fri' },
-    { value: 'saturday', label: 'Sat' },
-    { value: 'sunday', label: 'Sun' },
+    { value: 'MO', label: 'Mon' },
+    { value: 'TU', label: 'Tue' },
+    { value: 'WE', label: 'Wed' },
+    { value: 'TH', label: 'Thu' },
+    { value: 'FR', label: 'Fri' },
+    { value: 'SA', label: 'Sat' },
+    { value: 'SU', label: 'Sun' },
   ];
 
   const toggleRecurrenceWeekday = (weekday: string) => {
     setRecurrenceEditData((prev) => {
+      const weekdays = prev.weekdays || [];
+      const exists = weekdays.includes(weekday);
+      return {
+        ...prev,
+        weekdays: exists
+          ? weekdays.filter((d) => d !== weekday)
+          : [...weekdays, weekday],
+      };
+    });
+  };
+
+  const toggleReminderWeekday = (weekday: string) => {
+    setReminderEditData((prev) => {
       const weekdays = prev.weekdays || [];
       const exists = weekdays.includes(weekday);
       return {
@@ -925,6 +989,11 @@ const TaskDetailNew = () => {
       await api.put(`/tasks/${id}/reminder-settings`, {
         reminderType: reminderEditData.reminderType,
         reminderFrequency: reminderEditData.reminderFrequency,
+        reminderRule: reminderEditData.reminderType !== 'none' ? JSON.stringify({
+          interval: reminderEditData.reminderFrequency,
+          weekdays: reminderEditData.reminderType === 'weekly' ? reminderEditData.weekdays : undefined,
+          monthlyDay: reminderEditData.reminderType === 'monthly' ? reminderEditData.monthlyDay : undefined,
+        }) : null,
         reminderStartDate: reminderEditData.reminderStartDate 
           ? reminderEditData.reminderStartDate.toISOString().split('T')[0]
           : null,
@@ -1414,9 +1483,21 @@ const TaskDetailNew = () => {
                   type="button"
                   onClick={() => {
                     // Initialize with task values or defaults
+                    // Parse reminderRule if available
+                    let parsedReminderRule: { weekdays?: string[]; monthlyDay?: number } = {};
+                    if (task.reminderRule) {
+                      try {
+                        parsedReminderRule = JSON.parse(task.reminderRule);
+                      } catch (e) {
+                        console.error('Failed to parse reminderRule:', e);
+                      }
+                    }
+
                     setReminderEditData({
                       reminderType: (task.reminderType as any) || 'none',
                       reminderFrequency: task.reminderFrequency || 1,
+                      weekdays: parsedReminderRule.weekdays || [],
+                      monthlyDay: parsedReminderRule.monthlyDay || 1,
                       reminderStartDate: task.reminderStartDate 
                         ? new Date(task.reminderStartDate)
                         : (task.startDate ? new Date(task.startDate) : null),
@@ -1490,9 +1571,43 @@ const TaskDetailNew = () => {
               {/* Reminder Frequency Display */}
               <div>
                 <p className="text-xs uppercase tracking-wide text-slate-400">Reminder</p>
-                <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-                  {parseReminderSummary(task.reminderType, task.reminderFrequency)}
-                </p>
+                <div className="mt-1">
+                  <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                    {parseReminderSummary(task.reminderType, task.reminderFrequency, task.reminderRule)}
+                  </p>
+                  {/* Show additional reminder details if available */}
+                  {task.reminderType && task.reminderType !== 'none' && task.reminderRule && (() => {
+                    try {
+                      const parsedRule = JSON.parse(task.reminderRule);
+                      const hasWeekdays = task.reminderType === 'weekly' && parsedRule.weekdays && parsedRule.weekdays.length > 0;
+                      const hasMonthlyDay = task.reminderType === 'monthly' && parsedRule.monthlyDay;
+                      
+                      if (hasWeekdays || hasMonthlyDay) {
+                        return (
+                          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                            {hasWeekdays && (
+                              <span>
+                                On: {parsedRule.weekdays.map((day: string) => {
+                                  const weekdayMap: { [key: string]: string } = {
+                                    'MO': 'Monday', 'TU': 'Tuesday', 'WE': 'Wednesday', 
+                                    'TH': 'Thursday', 'FR': 'Friday', 'SA': 'Saturday', 'SU': 'Sunday'
+                                  };
+                                  return weekdayMap[day] || day;
+                                }).join(', ')}
+                              </span>
+                            )}
+                            {hasMonthlyDay && (
+                              <span>On day {parsedRule.monthlyDay} of each month</span>
+                            )}
+                          </p>
+                        );
+                      }
+                    } catch (e) {
+                      // Ignore parse errors
+                    }
+                    return null;
+                  })()}
+                </div>
               </div>
             </div>
             
@@ -1507,7 +1622,9 @@ const TaskDetailNew = () => {
                         value={reminderEditData.reminderType}
                         onChange={(e) => setReminderEditData(prev => ({ 
                           ...prev, 
-                          reminderType: e.target.value as any 
+                          reminderType: e.target.value as any,
+                          weekdays: e.target.value === 'weekly' ? prev.weekdays : [],
+                          monthlyDay: e.target.value === 'monthly' ? prev.monthlyDay : 1,
                         }))}
                         className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
                       >
@@ -1542,6 +1659,55 @@ const TaskDetailNew = () => {
                             </span>
                           </div>
                         </div>
+
+                        {/* Day of month - only shown for monthly reminders */}
+                        {reminderEditData.reminderType === 'monthly' && (
+                          <div>
+                            <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                              Day of month
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={31}
+                              value={reminderEditData.monthlyDay}
+                              onChange={(e) => setReminderEditData(prev => ({
+                                ...prev,
+                                monthlyDay: Math.min(Math.max(Number(e.target.value) || 1, 1), 31),
+                              }))}
+                              className="w-24 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                            />
+                          </div>
+                        )}
+
+                        {/* Weekday selection - only shown for weekly reminders */}
+                        {reminderEditData.reminderType === 'weekly' && (
+                          <div>
+                            <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                              On
+                            </label>
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              {WEEKDAYS.map((day) => {
+                                const active = reminderEditData.weekdays.includes(day.value);
+                                return (
+                                  <button
+                                    key={day.value}
+                                    type="button"
+                                    onClick={() => toggleReminderWeekday(day.value)}
+                                    className={`rounded-full border px-3 py-1 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-amber-200 ${
+                                      active
+                                        ? 'border-amber-500 bg-amber-50 text-amber-700 dark:border-amber-400 dark:bg-amber-900/30 dark:text-amber-300'
+                                        : 'border-amber-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    {day.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
                         <div className="space-y-3">
                           <div>
                             <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
@@ -1580,9 +1746,21 @@ const TaskDetailNew = () => {
                               setEditingReminder(false);
                               // Reset to task values
                               if (task) {
+                                // Parse reminderRule if available
+                                let parsedReminderRule: { weekdays?: string[]; monthlyDay?: number } = {};
+                                if (task.reminderRule) {
+                                  try {
+                                    parsedReminderRule = JSON.parse(task.reminderRule);
+                                  } catch (e) {
+                                    console.error('Failed to parse reminderRule:', e);
+                                  }
+                                }
+
                                 setReminderEditData({
                                   reminderType: (task.reminderType as any) || 'none',
                                   reminderFrequency: task.reminderFrequency || 1,
+                                  weekdays: parsedReminderRule.weekdays || [],
+                                  monthlyDay: parsedReminderRule.monthlyDay || 1,
                                   reminderStartDate: task.reminderStartDate 
                                     ? new Date(task.reminderStartDate)
                                     : (task.startDate ? new Date(task.startDate) : null),

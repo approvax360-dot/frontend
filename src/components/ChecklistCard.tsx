@@ -33,6 +33,7 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
   const [addingItem, setAddingItem] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
+  const [editingAssigneeId, setEditingAssigneeId] = useState('');
 
   useEffect(() => {
     fetchChecklistItems();
@@ -151,6 +152,7 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
   const handleStartEdit = (item: ChecklistItem) => {
     setEditingId(item.id);
     setEditingTitle(item.title);
+    setEditingAssigneeId(item.assigneeId || '');
   };
 
   const handleSaveEdit = async (itemId: string) => {
@@ -159,10 +161,12 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
     try {
       const response = await api.patch(`/tasks/${taskId}/checklist/${itemId}`, {
         title: editingTitle.trim(),
+        assigneeId: editingAssigneeId || null,
       });
       setItems(items.map(i => i.id === itemId ? response.data : i));
       setEditingId(null);
       setEditingTitle('');
+      setEditingAssigneeId('');
     } catch (error: any) {
       alert(error.response?.data?.error || 'Failed to update checklist item');
     }
@@ -171,6 +175,7 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
   const handleCancelEdit = () => {
     setEditingId(null);
     setEditingTitle('');
+    setEditingAssigneeId('');
   };
 
   const completedCount = items.filter(i => i.completed).length;
@@ -222,7 +227,7 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
               No checklist items yet. Add one below to get started.
             </p>
           ) : (
-            items.map((item) => (
+            items.map((item, index) => (
               <div
                 key={item.id}
                 className={`group flex items-center gap-2 rounded px-2 py-1.5 transition ${
@@ -231,6 +236,11 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
                     : 'hover:bg-slate-50 dark:hover:bg-slate-900/50'
                 }`}
               >
+                {/* Number Badge */}
+                <span className="flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-full bg-slate-200 dark:bg-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300">
+                  {index + 1}
+                </span>
+                
                 {/* Checkbox */}
                 <input
                   type="checkbox"
@@ -254,6 +264,14 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
                         if (e.key === 'Escape') handleCancelEdit();
                       }}
                     />
+                    <div className="w-40">
+                      <SearchableUserSelect
+                        users={users}
+                        value={editingAssigneeId || null}
+                        onChange={(userId) => setEditingAssigneeId(userId || '')}
+                        placeholder="Assign (optional)"
+                      />
+                    </div>
                     <button
                       type="button"
                       onClick={() => handleSaveEdit(item.id)}

@@ -26,3 +26,4 @@ export default function ScreenshotCard({ src, alt, fallback, className = '' }: S
   return <div className={className}>{content}</div>;
 }
 
+

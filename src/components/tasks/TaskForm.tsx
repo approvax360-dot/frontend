@@ -131,6 +131,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
       const [reminder, setReminder] = useState({
         type: 'none' as 'none' | 'daily' | 'weekly' | 'monthly',
         frequency: 1,
+        weekdays: [] as string[],
+        monthlyDay: 1,
         startDate: null as Date | null,
         endDate: null as Date | null,
       });
@@ -227,12 +229,16 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                 if (reminder.type !== 'none') {
                     // Only collapse if form is empty (no meaningful data)
                     const hasData = reminder.frequency > 1 || 
+                                   reminder.weekdays.length > 0 ||
+                                   reminder.monthlyDay !== 1 ||
                                    reminder.startDate !== null ||
                                    reminder.endDate !== null;
                     if (!hasData) {
                         setReminder({
                             type: 'none',
                             frequency: 1,
+                            weekdays: [],
+                            monthlyDay: 1,
                             startDate: null,
                             endDate: null,
                         });
@@ -321,7 +327,19 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
               : [...prev.weekdays, weekday],
           };
         });
-    };
+      };
+
+    const toggleReminderWeekday = (weekday: string) => {
+        setReminder((prev) => {
+          const exists = prev.weekdays.includes(weekday);
+          return {
+            ...prev,
+            weekdays: exists
+              ? prev.weekdays.filter((d) => d !== weekday)
+              : [...prev.weekdays, weekday],
+          };
+        });
+      };
 
     const handleFilesSelected = (files: FileList | File[]) => {
         const incoming = Array.from(files);
@@ -503,6 +521,11 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             // Reminder fields
             reminderType: reminder.type,
             reminderFrequency: reminder.frequency,
+            reminderRule: reminder.type !== 'none' ? JSON.stringify({
+              interval: reminder.frequency,
+              weekdays: reminder.type === 'weekly' ? reminder.weekdays : undefined,
+              monthlyDay: reminder.type === 'monthly' ? reminder.monthlyDay : undefined,
+            }) : null,
             reminderStartDate: reminder.startDate ? (() => {
               const year = reminder.startDate.getFullYear();
               const month = String(reminder.startDate.getMonth() + 1).padStart(2, '0');
@@ -1085,7 +1108,9 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                           value={reminder.type}
                           onChange={(e) => setReminder((prev) => ({ 
                             ...prev, 
-                            type: e.target.value as any 
+                            type: e.target.value as any,
+                            weekdays: e.target.value === 'weekly' ? prev.weekdays : [],
+                            monthlyDay: e.target.value === 'monthly' ? prev.monthlyDay : 1,
                           }))}
                           className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
                         >
@@ -1120,6 +1145,55 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                               </span>
                             </div>
                           </div>
+
+                          {/* Day of month - only shown for monthly reminders */}
+                          {reminder.type === 'monthly' && (
+                            <div>
+                              <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                                Day of month
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={31}
+                                value={reminder.monthlyDay}
+                                onChange={(e) => setReminder((prev) => ({
+                                  ...prev,
+                                  monthlyDay: Math.min(Math.max(Number(e.target.value) || 1, 1), 31),
+                                }))}
+                                className="w-24 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                              />
+                            </div>
+                          )}
+
+                          {/* Weekday selection - only shown for weekly reminders */}
+                          {reminder.type === 'weekly' && (
+                            <div>
+                              <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                                On
+                              </label>
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                {WEEKDAYS.map((day) => {
+                                  const active = reminder.weekdays.includes(day.value);
+                                  return (
+                                    <button
+                                      key={day.value}
+                                      type="button"
+                                      onClick={() => toggleReminderWeekday(day.value)}
+                                      className={`rounded-full border px-3 py-1 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-amber-200 ${
+                                        active
+                                          ? 'border-amber-500 bg-amber-50 text-amber-700 dark:border-amber-400 dark:bg-amber-900/30 dark:text-amber-300'
+                                          : 'border-amber-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                                      }`}
+                                    >
+                                      {day.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
                           <div className="grid grid-cols-2 gap-2">
                             <div>
                               <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
