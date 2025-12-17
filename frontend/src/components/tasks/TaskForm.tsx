@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import api from '../../services/api';
-import { TASK_FLAGS } from '../../types/task';
+import { TASK_FLAGS, type TaskFlag } from '../../types/task';
 import { useProjectStore } from '../../stores/projectStore';
 import ModernCalendar from '../shared/ModernCalendar';
 import { format } from 'date-fns';
+import SearchableUserSelect from '../SearchableUserSelect';
+import PriorityFlagDropdown from '../PriorityFlagDropdown';
 
 // Interfaces (These might be moved to a types file later)
 interface User {
@@ -67,7 +69,7 @@ const SectionCard = ({
 // Reusable Task Form Component
 interface TaskFormProps {
     initialData?: Partial<TaskFormData>;
-    onSubmit: (payload: any, files: File[], initialComment: string) => Promise<void>;
+    onSubmit: (payload: any, files: File[], initialComment: string, checklistItems: Array<{ title: string; assigneeId: string }>) => Promise<void>;
     isSubmitting: boolean;
 }
 
@@ -92,6 +94,11 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
     const [manualApprovers, setManualApprovers] = useState<ManualApprover[]>([]);
     const [attachmentsError, setAttachmentsError] = useState<string | null>(null);
     const [initialComment, setInitialComment] = useState('');
+    const [checklistItems, setChecklistItems] = useState<Array<{ title: string; assigneeId: string }>>([]);
+    const [newChecklistTitle, setNewChecklistTitle] = useState('');
+    const [newChecklistAssigneeId, setNewChecklistAssigneeId] = useState('');
+    const [editingIndex, setEditingIndex] = useState<number | null>(null);
+    const [editingTitle, setEditingTitle] = useState('');
 
     const [formData, setFormData] = useState<TaskFormData>({
         title: '',
@@ -120,6 +127,19 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         occurrences: 10,
         durationDays: undefined as number | undefined, // Task completion duration in days
       });
+
+      const [reminder, setReminder] = useState({
+        type: 'none' as 'none' | 'daily' | 'weekly' | 'monthly',
+        frequency: 1,
+        weekdays: [] as string[],
+        monthlyDay: 1,
+        startDate: null as Date | null,
+        endDate: null as Date | null,
+      });
+
+      // Refs for click-outside detection
+      const recurrenceRef = useRef<HTMLDivElement>(null);
+      const reminderRef = useRef<HTMLDivElement>(null);
 
       const isMobile = useMemo(() => {
         if (typeof window === 'undefined') return false;
@@ -186,6 +206,53 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         }
     }, [selectedFolderId, selectedProjectId, initialData?.folderId, initialData?.projectId]);
 
+    // Click outside to collapse forms
+    useEffect(() => {
+        const handleClickOutside = (event: MouseEvent) => {
+            // Collapse recurrence if clicking outside
+            if (recurrenceRef.current && !recurrenceRef.current.contains(event.target as Node)) {
+                if (recurrence.type !== 'none') {
+                    // Only collapse if form is empty (no meaningful data)
+                    const hasData = recurrence.interval > 1 || 
+                                   recurrence.durationDays || 
+                                   recurrence.weekdays.length > 0 ||
+                                   recurrence.ends !== 'never' ||
+                                   recurrence.endDate !== null;
+                    if (!hasData) {
+                        setRecurrence((prev) => ({ ...prev, type: 'none' }));
+                    }
+                }
+            }
+            
+            // Collapse reminder if clicking outside
+            if (reminderRef.current && !reminderRef.current.contains(event.target as Node)) {
+                if (reminder.type !== 'none') {
+                    // Only collapse if form is empty (no meaningful data)
+                    const hasData = reminder.frequency > 1 || 
+                                   reminder.weekdays.length > 0 ||
+                                   reminder.monthlyDay !== 1 ||
+                                   reminder.startDate !== null ||
+                                   reminder.endDate !== null;
+                    if (!hasData) {
+                        setReminder({
+                            type: 'none',
+                            frequency: 1,
+                            weekdays: [],
+                            monthlyDay: 1,
+                            startDate: null,
+                            endDate: null,
+                        });
+                    }
+                }
+            }
+        };
+
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside);
+        };
+    }, [recurrence, reminder]);
+
     // Fetch folders when project is selected
     useEffect(() => {
         const fetchFolders = async () => {
@@ -226,6 +293,15 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         const { name, value } = event.target;
         setFormData((prev) => {
             const next = { ...prev, [name]: value };
+            
+            // Auto-populate department when assignee is selected
+            if (name === 'assigneeId' && value) {
+                const selectedUser = users.find((u) => u.id === value);
+                if (selectedUser?.departmentId) {
+                    next.departmentId = selectedUser.departmentId;
+                }
+            }
+            
             if (name === 'departmentId') {
                 const present = users.find((candidate) => candidate.id === prev.assigneeId);
                 const departmentMatches = present?.departmentId === value || value === '';
@@ -251,7 +327,19 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
               : [...prev.weekdays, weekday],
           };
         });
-    };
+      };
+
+    const toggleReminderWeekday = (weekday: string) => {
+        setReminder((prev) => {
+          const exists = prev.weekdays.includes(weekday);
+          return {
+            ...prev,
+            weekdays: exists
+              ? prev.weekdays.filter((d) => d !== weekday)
+              : [...prev.weekdays, weekday],
+          };
+        });
+      };
 
     const handleFilesSelected = (files: FileList | File[]) => {
         const incoming = Array.from(files);
@@ -310,6 +398,44 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         setManualApprovers((prev) => prev.filter((approver) => approver.id !== id));
     };
 
+    const addChecklistItem = () => {
+        if (!newChecklistTitle.trim()) return;
+        setChecklistItems((prev) => [
+            ...prev,
+            {
+                title: newChecklistTitle.trim(),
+                assigneeId: newChecklistAssigneeId || '',
+            },
+        ]);
+        setNewChecklistTitle('');
+        setNewChecklistAssigneeId('');
+    };
+
+    const removeChecklistItem = (index: number) => {
+        setChecklistItems((prev) => prev.filter((_, idx) => idx !== index));
+    };
+
+    const handleStartEdit = (index: number) => {
+        setEditingIndex(index);
+        setEditingTitle(checklistItems[index].title);
+    };
+
+    const handleSaveEdit = (index: number) => {
+        if (!editingTitle.trim()) return;
+        setChecklistItems((prev) =>
+            prev.map((item, idx) =>
+                idx === index ? { ...item, title: editingTitle.trim() } : item
+            )
+        );
+        setEditingIndex(null);
+        setEditingTitle('');
+    };
+
+    const handleCancelEdit = () => {
+        setEditingIndex(null);
+        setEditingTitle('');
+    };
+
     const buildRecurrenceRule = () => {
         if (recurrence.type === 'none') return null;
     
@@ -343,6 +469,32 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
     const handleFormSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         
+        // Validation for required fields
+        if (!formData.projectId) {
+            alert('Project is required');
+            return;
+        }
+        if (!formData.assigneeId) {
+            alert('Assignee is required');
+            return;
+        }
+        if (!formData.dueDate) {
+            alert('Due date is required');
+            return;
+        }
+        
+        // Validation for recurring tasks: Task Completion Duration is required for weekly/monthly/yearly
+        if (recurrence.type !== 'none' && recurrence.type !== 'daily' && !recurrence.durationDays) {
+            alert('Task Completion Duration is required for weekly, monthly, and yearly recurring tasks');
+            return;
+        }
+        
+        // Validation: Recurrence and Reminder are mutually exclusive
+        if (recurrence.type !== 'none' && reminder.type !== 'none') {
+            alert('Task cannot have both recurrence and reminder. Please choose one.');
+            return;
+        }
+        
         const payload: any = {
             title: formData.title.trim(),
             description: formData.description.trim() || null,
@@ -352,10 +504,40 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             approvalType: formData.approvalType,
             priorityFlag: formData.priorityFlag,
             priorityNotes: formData.priorityNotes || null,
-            startDate: formData.startDate ? formData.startDate.toISOString() : null,
-            dueDate: formData.dueDate ? formData.dueDate.toISOString() : null,
+            startDate: formData.startDate ? (() => {
+              const year = formData.startDate.getFullYear();
+              const month = String(formData.startDate.getMonth() + 1).padStart(2, '0');
+              const day = String(formData.startDate.getDate()).padStart(2, '0');
+              return `${year}-${month}-${day}`;
+            })() : null,
+            dueDate: formData.dueDate ? (() => {
+              const year = formData.dueDate.getFullYear();
+              const month = String(formData.dueDate.getMonth() + 1).padStart(2, '0');
+              const day = String(formData.dueDate.getDate()).padStart(2, '0');
+              return `${year}-${month}-${day}`;
+            })() : null,
             recurrenceType: recurrence.type,
             recurrenceRule: buildRecurrenceRule(),
+            // Reminder fields
+            reminderType: reminder.type,
+            reminderFrequency: reminder.frequency,
+            reminderRule: reminder.type !== 'none' ? JSON.stringify({
+              interval: reminder.frequency,
+              weekdays: reminder.type === 'weekly' ? reminder.weekdays : undefined,
+              monthlyDay: reminder.type === 'monthly' ? reminder.monthlyDay : undefined,
+            }) : null,
+            reminderStartDate: reminder.startDate ? (() => {
+              const year = reminder.startDate.getFullYear();
+              const month = String(reminder.startDate.getMonth() + 1).padStart(2, '0');
+              const day = String(reminder.startDate.getDate()).padStart(2, '0');
+              return `${year}-${month}-${day}`;
+            })() : null,
+            reminderEndDate: reminder.endDate ? (() => {
+              const year = reminder.endDate.getFullYear();
+              const month = String(reminder.endDate.getMonth() + 1).padStart(2, '0');
+              const day = String(reminder.endDate.getDate()).padStart(2, '0');
+              return `${year}-${month}-${day}`;
+            })() : null,
             projectId: formData.projectId || null,
             folderId: formData.folderId || null,
         };
@@ -373,14 +555,14 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             payload.approvalTemplateId = formData.approvalTemplateId;
         }
 
-        await onSubmit(payload, selectedFiles, initialComment);
+        await onSubmit(payload, selectedFiles, initialComment, checklistItems);
     };
 
     return (
         <form
             id="task-create-form"
             onSubmit={handleFormSubmit}
-            className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 overflow-y-auto px-4 py-6 sm:px-6 lg:flex-row"
+            className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 pt-[128px] py-6 sm:px-6 lg:flex-row"
         >
             <div className="flex min-w-0 flex-1 flex-col gap-6 pb-24 lg:pb-0">
                 <SectionCard title="Task Details" subtitle="Core information about this work item">
@@ -429,32 +611,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
               </div>
 
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="assigneeId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Assign To
-                  </label>
-                  <select
-                    id="assigneeId"
-                    name="assigneeId"
-                    value={formData.assigneeId}
-                    onChange={handleInputChange}
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400"
-                  >
-                    <option value="">Select teammate…</option>
-                    {filteredAssignees.length === 0 && formData.departmentId && (
-                      <option disabled value="">
-                        No users in selected department
-                      </option>
-                    )}
-                    {filteredAssignees.map((candidate) => (
-                      <option key={candidate.id} value={candidate.id}>
-                        {candidate.name} · {candidate.email}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
+                {/* Department first (swapped position) */}
+                <div className="relative z-50">
                   <label htmlFor="departmentId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                     Department
                   </label>
@@ -474,15 +632,46 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                   </select>
                 </div>
 
-                <div>
+                {/* Assign To second (swapped position) */}
+                <div className="relative z-[100]">
+                  <label htmlFor="assigneeId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+                    Assign To <span className="text-rose-500">*</span>
+                  </label>
+                  <SearchableUserSelect
+                    users={filteredAssignees}
+                    value={formData.assigneeId}
+                    onChange={(userId) => {
+                      // Update assignee and auto-populate department
+                      const selectedUser = users.find((u) => u.id === userId);
+                      setFormData((prev) => ({
+                        ...prev,
+                        assigneeId: userId || '',
+                        departmentId: selectedUser?.departmentId || prev.departmentId,
+                      }));
+                    }}
+                    placeholder={filteredAssignees.length === 0 && formData.departmentId 
+                      ? "No users in selected department" 
+                      : "Select teammate…"}
+                    disabled={false}
+                    className="mt-1.5"
+                  />
+                  {filteredAssignees.length === 0 && formData.departmentId && (
+                    <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                      No users available in selected department
+                    </p>
+                  )}
+                </div>
+
+                <div className="relative z-50">
                   <label htmlFor="projectId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Project
+                    Project <span className="text-rose-500">*</span>
                   </label>
                   <select
                     id="projectId"
                     name="projectId"
                     value={formData.projectId}
                     onChange={handleInputChange}
+                    required
                     className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400"
                   >
                     <option value="">Select project…</option>
@@ -494,7 +683,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                   </select>
                 </div>
 
-                <div>
+                <div className="relative z-50">
                   <label htmlFor="folderId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                     Folder
                   </label>
@@ -517,74 +706,143 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                   </select>
                 </div>
 
+                {/* Date Range and Priority Flag in a single row */}
                 <div className="sm:col-span-2">
-                  <label htmlFor="priorityFlag" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Priority Flag
-                  </label>
-                  <div className="mt-1.5 grid grid-cols-3 gap-2 sm:grid-cols-5">
-                    {TASK_FLAGS.map((flag) => (
-                      <button
-                        key={flag}
-                        type="button"
-                        onClick={() => setFormData(prev => ({ ...prev, priorityFlag: flag }))}
-                        className={`rounded-lg border px-3 py-2 text-xs font-medium capitalize transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 ${
-                          formData.priorityFlag === flag
-                            ? 'border-cyan-500 bg-cyan-50 text-cyan-700 shadow-sm dark:border-cyan-400 dark:bg-cyan-900/30 dark:text-cyan-300'
-                            : 'border-slate-300 bg-white text-slate-600 hover:border-cyan-300 hover:bg-cyan-50/60 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-cyan-600'
-                        }`}
-                      >
-                        {flag.replace(/_/g, ' ').toLowerCase()}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Start and Due in a single row */}
-                <div className="sm:col-span-2">
+                  <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 sm:gap-8">
+                    {/* Date Range */}
+                    <div>
                   <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                     Date Range
                   </label>
-                  <div className="mt-1.5 flex flex-col gap-3 sm:flex-row sm:items-center">
+                      <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
                     <div className="flex-1">
                       <label htmlFor="startDate" className="sr-only">Start Date</label>
                       <ModernCalendar
+                        id="startDate"
+                        name="startDate"
                         value={formData.startDate}
                         onChange={(date) => setFormData(prev => ({...prev, startDate: date}))}
                         placeholder="Start date"
+                        excludeWeekends={true}
+                        excludeHolidays={true}
                       />
                     </div>
                     <span className="hidden text-slate-400 sm:inline-block">→</span>
                     <div className="flex-1">
                       <label htmlFor="dueDate" className="sr-only">Due Date</label>
                       <ModernCalendar
+                        id="dueDate"
+                        name="dueDate"
                         value={formData.dueDate}
                         onChange={(date) => setFormData(prev => ({...prev, dueDate: date}))}
-                        placeholder="Due date"
+                        placeholder="Due date *"
+                        required
+                        excludeWeekends={true}
+                        excludeHolidays={true}
                       />
                     </div>
                   </div>
                   <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-                    Optional. Due date must be after start date.
+                    Due date is required and must be after start date.
                   </p>
+                    </div>
+
+                    {/* Priority Flag */}
+                    <div>
+                      <label htmlFor="priorityFlag" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+                        Priority Flag
+                      </label>
+                      <div className="mt-1.5">
+                        <PriorityFlagDropdown
+                          value={formData.priorityFlag as TaskFlag}
+                          onChange={(flag) => setFormData(prev => ({ ...prev, priorityFlag: flag }))}
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Recurrence inline (replaces separate section and budget field) */}
+                {/* Recurrence & Reminder Configuration */}
                 <div className="sm:col-span-2">
-                  <label className="block text-sm font-medium text-slate-600 dark:text-slate-300">
-                    Recurrence
+                  <label className="block text-sm font-medium text-slate-600 dark:text-slate-300 mb-2">
+                    Recurrence & Reminder
                   </label>
-                  <div className="mt-2 space-y-4 rounded-xl border border-slate-100 bg-slate-50/60 p-4 dark:border-slate-700 dark:bg-slate-900/40">
+                  
+                  {/* Buttons Row - Show when both are 'none' */}
+                  {recurrence.type === 'none' && reminder.type === 'none' && (
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReminder((prev) => ({ ...prev, type: 'none' }));
+                          setRecurrence((prev) => ({ ...prev, type: 'daily' }));
+                        }}
+                        className="inline-flex items-center gap-2 rounded-lg border border-indigo-300 bg-white px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50 transition focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-700 dark:bg-slate-900 dark:text-indigo-400 dark:hover:bg-indigo-900/20"
+                      >
+                        <svg
+                          className="h-4 w-4"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth={2}
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M12 4v16m8-8H4"
+                          />
+                        </svg>
+                        Add Recurrence
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecurrence((prev) => ({ ...prev, type: 'none' }));
+                          setReminder((prev) => ({
+                            ...prev,
+                            type: 'daily',
+                            startDate: formData.startDate ? new Date(formData.startDate) : null,
+                            endDate: formData.dueDate ? new Date(formData.dueDate) : null,
+                          }));
+                        }}
+                        className="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-white px-4 py-2 text-sm font-medium text-amber-700 hover:bg-amber-50 transition focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-400 dark:hover:bg-amber-900/20"
+                      >
+                        <svg
+                          className="h-4 w-4"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth={2}
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M12 4v16m8-8H4"
+                          />
+                        </svg>
+                        Add Reminder
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Recurrence Form */}
+                  {recurrence.type !== 'none' && (
+                  <div ref={recurrenceRef} className="mt-2 space-y-4 rounded-xl border border-slate-100 bg-slate-50/60 p-4 dark:border-slate-700 dark:bg-slate-900/40">
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {(['none', 'daily', 'weekly', 'monthly'] as RecurrenceType[]).map((type) => (
                         <button
                           key={type}
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            // Disable reminder when enabling recurrence (mutually exclusive)
+                            if (type !== 'none') {
+                              setReminder((prev) => ({ ...prev, type: 'none' }));
+                            }
                             setRecurrence((prev) => ({
                               ...prev,
                               type,
-                            }))
-                          }
+                            }));
+                          }}
                           className={`rounded-lg border px-3 py-2 text-sm font-medium capitalize transition focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
                             recurrence.type === type
                               ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
@@ -597,8 +855,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                     </div>
                     {recurrence.type !== 'none' && (
                       <>
-                        {/* Repeat every and Task Completion Duration in same row */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {/* Repeat every, Task Completion Duration, and Day of month in same row */}
+                        <div className={`grid grid-cols-1 gap-4 ${recurrence.type === 'monthly' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
                           <div>
                             <label className="block text-sm font-medium text-slate-600 dark:text-slate-300">
                               Repeat every
@@ -629,14 +887,22 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
 
                           {/* Task Completion Duration for Recurring Tasks */}
                           <div>
-                            <label className="block text-sm font-medium text-slate-600 dark:text-slate-300">
+                            {(() => {
+                              const isRequired = (recurrence.type === 'weekly' || recurrence.type === 'monthly');
+                              return (
+                                <>
+                                  <label className={`block text-sm font-medium ${isRequired ? 'text-slate-900 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'}`}>
                               Task Completion Duration
+                                    {isRequired && (
+                                <span className="text-red-500 ml-1">*</span>
+                              )}
                             </label>
                             <div className="mt-1 flex items-center gap-2">
                               <input
                                 type="number"
                                 min={1}
                                 max={365}
+                                      required={isRequired}
                                 value={recurrence.durationDays || ''}
                                 onChange={(event) => {
                                   const value = event.target.value;
@@ -645,17 +911,51 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                     durationDays: value ? Math.max(Number(value) || 1, 1) : undefined,
                                   }));
                                 }}
-                                placeholder="Auto"
-                                className="w-24 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                placeholder={recurrence.type === 'daily' ? "Auto (default: 1 day)" : "Required"}
+                                className={`w-24 rounded-lg border px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
+                                        isRequired && !recurrence.durationDays
+                                    ? 'border-red-300 bg-red-50 dark:border-red-700 dark:bg-red-900/20 text-slate-900 dark:text-slate-100'
+                                    : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:border-indigo-500'
+                                }`}
                               />
                               <span className="text-sm text-slate-600 dark:text-slate-300">
                                 day(s)
                               </span>
                             </div>
+                                </>
+                              );
+                            })()}
                           </div>
+
+                          {/* Day of month - only shown for monthly recurrence, on same row */}
+                          {recurrence.type === 'monthly' && (
+                            <div>
+                              <label className="block text-sm font-medium text-slate-600 dark:text-slate-300">
+                                Day of month
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={31}
+                                value={recurrence.monthlyDay}
+                                onChange={(event) =>
+                                  setRecurrence((prev) => ({
+                                    ...prev,
+                                    monthlyDay: Math.min(Math.max(Number(event.target.value) || 1, 1), 31),
+                                  }))
+                                }
+                                className="mt-1 w-24 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                              />
+                            </div>
+                          )}
                         </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                          Duration: How long should each recurring task take to complete? If not specified, duration will be calculated from start and due dates.
+                          {recurrence.type === 'daily' 
+                            ? 'Duration: How long should each recurring task take to complete? If not specified, defaults to 1 day.'
+                            : (recurrence.type === 'weekly' || recurrence.type === 'monthly')
+                            ? 'Duration: How long should each recurring task take to complete? This field is required for weekly, monthly, and yearly recurring tasks.'
+                            : 'Duration: How long should each recurring task take to complete? If not specified, duration will be calculated from start and due dates.'
+                          }
                         </p>
 
                         {recurrence.type === 'weekly' && (
@@ -682,26 +982,6 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                 );
                               })}
                             </div>
-                          </div>
-                        )}
-                        {recurrence.type === 'monthly' && (
-                          <div>
-                            <label className="block text-sm font-medium text-slate-600 dark:text-slate-300">
-                              Day of month
-                            </label>
-                            <input
-                              type="number"
-                              min={1}
-                              max={31}
-                              value={recurrence.monthlyDay}
-                              onChange={(event) =>
-                                setRecurrence((prev) => ({
-                                  ...prev,
-                                  monthlyDay: Math.min(Math.max(Number(event.target.value) || 1, 1), 31),
-                                }))
-                              }
-                              className="mt-1 w-24 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                            />
                           </div>
                         )}
 
@@ -737,6 +1017,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                 End date
                               </label>
                               <ModernCalendar
+                                id="recurrenceEndDate"
+                                name="recurrenceEndDate"
                                 value={recurrence.endDate}
                                 onChange={(date) =>
                                   setRecurrence((prev) => ({
@@ -781,6 +1063,169 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                       </>
                     )}
                   </div>
+                  )}
+
+                  {/* Reminder Form */}
+                  {reminder.type !== 'none' && (
+                    <div ref={reminderRef} className="mt-2 space-y-3 rounded-lg border border-amber-200 bg-amber-50/50 p-3 dark:border-amber-800 dark:bg-amber-900/20">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-sm font-medium text-amber-900 dark:text-amber-200">
+                          Reminder Settings
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReminder({
+                              type: 'none',
+                              frequency: 1,
+                              startDate: null,
+                              endDate: null,
+                            });
+                          }}
+                          className="text-amber-600 hover:text-amber-700 dark:text-amber-400"
+                          title="Remove reminder"
+                        >
+                          <svg
+                            className="h-5 w-5"
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                            strokeWidth={2}
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M6 18L18 6M6 6l12 12"
+                            />
+                          </svg>
+                        </button>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                          Frequency
+                        </label>
+                        <select
+                          value={reminder.type}
+                          onChange={(e) => setReminder((prev) => ({ 
+                            ...prev, 
+                            type: e.target.value as any,
+                            weekdays: e.target.value === 'weekly' ? prev.weekdays : [],
+                            monthlyDay: e.target.value === 'monthly' ? prev.monthlyDay : 1,
+                          }))}
+                          className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                        >
+                          <option value="none">No reminders</option>
+                          <option value="daily">Daily</option>
+                          <option value="weekly">Weekly</option>
+                          <option value="monthly">Monthly</option>
+                        </select>
+                      </div>
+                      {reminder.type !== 'none' && (
+                        <>
+                          <div>
+                            <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                              Every
+                            </label>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="number"
+                                min={1}
+                                max={30}
+                                value={reminder.frequency}
+                                onChange={(e) => setReminder((prev) => ({ 
+                                  ...prev, 
+                                  frequency: Math.max(1, parseInt(e.target.value) || 1) 
+                                }))}
+                                className="w-20 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                              />
+                              <span className="text-xs text-amber-700 dark:text-amber-300">
+                                {reminder.type === 'daily' ? 'day(s)' :
+                                 reminder.type === 'weekly' ? 'week(s)' :
+                                 'month(s)'}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Day of month - only shown for monthly reminders */}
+                          {reminder.type === 'monthly' && (
+                            <div>
+                              <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                                Day of month
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={31}
+                                value={reminder.monthlyDay}
+                                onChange={(e) => setReminder((prev) => ({
+                                  ...prev,
+                                  monthlyDay: Math.min(Math.max(Number(e.target.value) || 1, 1), 31),
+                                }))}
+                                className="w-24 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                              />
+                            </div>
+                          )}
+
+                          {/* Weekday selection - only shown for weekly reminders */}
+                          {reminder.type === 'weekly' && (
+                            <div>
+                              <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                                On
+                              </label>
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                {WEEKDAYS.map((day) => {
+                                  const active = reminder.weekdays.includes(day.value);
+                                  return (
+                                    <button
+                                      key={day.value}
+                                      type="button"
+                                      onClick={() => toggleReminderWeekday(day.value)}
+                                      className={`rounded-full border px-3 py-1 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-amber-200 ${
+                                        active
+                                          ? 'border-amber-500 bg-amber-50 text-amber-700 dark:border-amber-400 dark:bg-amber-900/30 dark:text-amber-300'
+                                          : 'border-amber-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                                      }`}
+                                    >
+                                      {day.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                                Start Date
+                              </label>
+                              <ModernCalendar
+                                id="reminderStartDate"
+                                name="reminderStartDate"
+                                value={reminder.startDate}
+                                onChange={(date) => setReminder((prev) => ({ ...prev, startDate: date }))}
+                                minDate={formData.startDate || undefined}
+                                placeholder="Start date"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                                End Date
+                              </label>
+                              <ModernCalendar
+                                id="reminderEndDate"
+                                name="reminderEndDate"
+                                value={reminder.endDate}
+                                onChange={(date) => setReminder((prev) => ({ ...prev, endDate: date }))}
+                                minDate={reminder.startDate || formData.startDate || undefined}
+                                placeholder="End date"
+                              />
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Approval Type + Manual Approvers inline */}
@@ -910,7 +1355,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                             </p>
                           </div>
                         ) : (
-                          <div>
+                          <div className="relative z-50">
                             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
                               Choose Template <span className="text-rose-500">*</span>
                             </label>
@@ -1103,28 +1548,24 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
 
                                 {/* Approver Selection */}
                                 <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-start">
-                                  <div className="flex-1">
+                                  <div className="flex-1 relative z-50">
                                     <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400">
                                       Approver
                                     </label>
-                                    <select
+                                    <SearchableUserSelect
+                                      users={users}
                                       value={approver.approverUserId}
-                                      onChange={(event) =>
+                                      onChange={(userId) =>
                                         updateManualApprover(
                                           approver.id,
                                           'approverUserId',
-                                          event.target.value
+                                          userId || ''
                                         )
                                       }
-                                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-violet-400 focus:outline-none focus:ring-2 focus:ring-violet-400/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-violet-500"
-                                    >
-                                      <option value="">Select approver…</option>
-                                      {users.map((user) => (
-                                        <option key={user.id} value={user.id}>
-                                          {user.name} · {user.email}
-                                        </option>
-                                      ))}
-                                    </select>
+                                      placeholder="Select approver…"
+                                      disabled={false}
+                                      className="w-full"
+                                    />
                                   </div>
 
                                   <div className="w-full sm:w-28">
@@ -1171,6 +1612,146 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             </div>
                 </SectionCard>
 
+                <SectionCard title="Checklist" subtitle="Add to-do items for this task">
+                    <div className="space-y-4">
+                        {/* Progress Bar */}
+                        {checklistItems.length > 0 && (
+                            <div>
+                                <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700">
+                                    <div
+                                        className="h-2 rounded-full bg-indigo-600 transition-all duration-300"
+                                        style={{ width: '0%' }} // Always 0% in creation mode since items aren't completed yet
+                                    />
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Checklist Items - Single Line with Assignee */}
+                        <div className="space-y-1.5">
+                            {checklistItems.length === 0 ? (
+                                <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-4">
+                                    No checklist items yet. Add one below to get started.
+                                </p>
+                            ) : (
+                                checklistItems.map((item, index) => (
+                                    <div
+                                        key={index}
+                                        className="group flex items-center gap-2 rounded px-2 py-1.5 transition hover:bg-slate-50 dark:hover:bg-slate-900/50"
+                                    >
+                                        {/* Checkbox (disabled in creation mode) */}
+                                        <input
+                                            type="checkbox"
+                                            disabled
+                                            className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                                        />
+                                        
+                                        {/* Title - Single Line or Edit Mode */}
+                                        {editingIndex === index ? (
+                                            <div className="flex items-center gap-2 flex-1">
+                                                <input
+                                                    type="text"
+                                                    value={editingTitle}
+                                                    onChange={(e) => setEditingTitle(e.target.value)}
+                                                    className="flex-1 rounded border border-slate-300 px-2 py-1 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                                                    autoFocus
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') handleSaveEdit(index);
+                                                        if (e.key === 'Escape') handleCancelEdit();
+                                                    }}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleSaveEdit(index)}
+                                                    className="rounded px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400"
+                                                >
+                                                    Save
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={handleCancelEdit}
+                                                    className="rounded px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-400"
+                                                >
+                                                    Cancel
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <>
+                                                <span className="flex-1 text-sm text-slate-900 dark:text-slate-100">
+                                                    {item.title}
+                                                </span>
+
+                                                {/* Assignee Badge - Compact */}
+                                                {item.assigneeId && (
+                                                    <span className="text-xs px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+                                                        {users.find((u) => u.id === item.assigneeId)?.name || '—'}
+                                                    </span>
+                                                )}
+
+                                                {/* Actions - Only show on hover */}
+                                                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleStartEdit(index)}
+                                                        className="p-1 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+                                                        title="Edit"
+                                                    >
+                                                        <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                                        </svg>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => removeChecklistItem(index)}
+                                                        className="p-1 text-xs text-rose-400 hover:text-rose-600"
+                                                        title="Delete"
+                                                    >
+                                                        <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                        </svg>
+                                                    </button>
+                                                </div>
+                                            </>
+                                        )}
+                                    </div>
+                                ))
+                            )}
+                        </div>
+
+                        {/* Add New Item - Single Line Form (always visible) */}
+                        <div className="flex items-center gap-2 rounded-lg border border-slate-300 p-2 dark:border-slate-600">
+                            <input
+                                type="text"
+                                value={newChecklistTitle}
+                                onChange={(e) => setNewChecklistTitle(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && newChecklistTitle.trim()) {
+                                        e.preventDefault();
+                                        addChecklistItem();
+                                    }
+                                }}
+                                placeholder="Add checklist item..."
+                                className="flex-1 rounded border border-slate-300 px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                            />
+                            <div className="w-40">
+                                <SearchableUserSelect
+                                    users={users}
+                                    value={newChecklistAssigneeId || null}
+                                    onChange={(userId) => setNewChecklistAssigneeId(userId || '')}
+                                    placeholder="Assign (optional)"
+                                />
+                            </div>
+                            <button
+                                type="button"
+                                onClick={addChecklistItem}
+                                disabled={!newChecklistTitle.trim()}
+                                className="rounded bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                Add
+                            </button>
+                        </div>
+                    </div>
+                </SectionCard>
+
                 <SectionCard title="Attachments & Supporting Docs">
                     {/* ... JSX for attachments from TaskCreateNew.tsx ... */}
                     <div
@@ -1204,7 +1785,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                 </label>
               </p>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                PDF, DOCX, XLSX, PNG, JPG up to 25 MB each
+                PDF, DOCX, XLSX, PNG, JPG up to 1 MB each
               </p>
               {attachmentsError && (
                 <p className="mt-2 text-xs text-red-600">{attachmentsError}</p>
