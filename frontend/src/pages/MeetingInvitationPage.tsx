@@ -44,7 +44,7 @@ const MeetingInvitationPage = () => {
   const { documentId } = useParams<{ documentId: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { showToast } = useToast();
+  const { toasts, showToast, removeToast } = useToast();
   const [invitation, setInvitation] = useState<InvitationData | null>(null);
   const [comment, setComment] = useState('');
   const [loading, setLoading] = useState(true);
@@ -151,7 +151,7 @@ const MeetingInvitationPage = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900 py-8">
-      <ToastContainer />
+      <ToastContainer toasts={toasts} onRemove={removeToast} />
       <div className="max-w-4xl mx-auto px-4">
         {/* Header Card */}
         <div className="bg-white dark:bg-slate-800 rounded-lg shadow-lg p-6 mb-6">

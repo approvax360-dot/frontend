@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import prisma from '../database';
 import { buildTaskOrganizationFilter, getOrganizationUserIds, verifyOrganizationAccess } from '../utils/organizationFilter';
+import { buildTaskAccessFilter, checkTaskAccess } from '../utils/taskAccessFilter';
 import {
   processTaskCompletion,
   processApproval,
@@ -10,16 +11,30 @@ import {
 import {
   calculateNextRecurrenceDate,
   parseRecurrenceRule,
+  processRecurringTasks,
 } from '../services/recurringTaskService';
+import {
+  initializeReminder,
+} from '../services/reminderService';
 import {
   notifyTaskAssigned,
   notifyTaskForwarded,
   notifyStatusChange,
   notifyCommentAdded,
+  notifyCommentMention,
+  createNotification,
+  NotificationTypes,
 } from '../services/notificationService';
 import path from 'path';
 import fs from 'fs/promises';
 import * as XLSX from 'xlsx';
+
+// Helper function to safely convert query parameter to boolean
+const isQueryParamTrue = (value: any): boolean => {
+  if (value === true || value === 'true') return true;
+  if (value === false || value === 'false') return false;
+  return false;
+};
 
 export const createTask = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -42,6 +57,12 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
       flagId,         // Optional: Flag ID
       flag,           // Optional: Flag name (alternative to flagId)
       priorityFlag,   // Optional: Priority flag name (frontend sends this)
+      // Reminder fields
+      reminderType,
+      reminderFrequency,
+      reminderRule,
+      reminderStartDate,
+      reminderEndDate,
     } = req.body;
 
     if (!title || !approvalType) {
@@ -99,13 +120,53 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
 
     // Validate back-dated entries if not allowed
     if (!allowBackDatedEntries) {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0); // Set to start of today for comparison
+      // Get today's date in UTC (date-only, no time)
+      const now = new Date();
+      const todayUTC = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      
+      // Helper function to extract date-only from input (handles both YYYY-MM-DD strings and Date objects)
+      const extractDateOnly = (dateInput: string | Date | null): Date | null => {
+        if (!dateInput) return null;
+        
+        let year: number, month: number, day: number;
+        
+        if (typeof dateInput === 'string') {
+          // Handle YYYY-MM-DD format
+          if (!dateInput.includes('T')) {
+            const parts = dateInput.split('-');
+            if (parts.length === 3) {
+              year = parseInt(parts[0], 10);
+              month = parseInt(parts[1], 10) - 1; // Month is 0-indexed
+              day = parseInt(parts[2], 10);
+            } else {
+              return null;
+            }
+          } else {
+            // Handle ISO string - extract date part
+            const datePart = dateInput.split('T')[0];
+            const parts = datePart.split('-');
+            if (parts.length === 3) {
+              year = parseInt(parts[0], 10);
+              month = parseInt(parts[1], 10) - 1;
+              day = parseInt(parts[2], 10);
+            } else {
+              return null;
+            }
+          }
+        } else {
+          // Handle Date object - use UTC components
+          year = dateInput.getUTCFullYear();
+          month = dateInput.getUTCMonth();
+          day = dateInput.getUTCDate();
+        }
+        
+        // Create date in UTC at midnight
+        return new Date(Date.UTC(year, month, day, 0, 0, 0, 0));
+      };
       
       if (startDate) {
-        const start = new Date(startDate);
-        start.setHours(0, 0, 0, 0);
-        if (start < today) {
+        const start = extractDateOnly(startDate);
+        if (start && start < todayUTC) {
           res.status(400).json({ 
             error: 'Back-dated start dates are not allowed. Please contact an administrator to enable this feature.' 
           });
@@ -114,9 +175,8 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
       }
       
       if (dueDate) {
-        const due = new Date(dueDate);
-        due.setHours(0, 0, 0, 0);
-        if (due < today) {
+        const due = extractDateOnly(dueDate);
+        if (due && due < todayUTC) {
           res.status(400).json({ 
             error: 'Back-dated due dates are not allowed. Please contact an administrator to enable this feature.' 
           });
@@ -205,6 +265,99 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
       }
     }
 
+    // Validate that recurrence and reminder are mutually exclusive
+    if (recurrenceType && recurrenceType !== 'none' && reminderType && reminderType !== 'none') {
+      res.status(400).json({ 
+        error: 'Task cannot have both recurrence and reminder. Please choose one.' 
+      });
+      return;
+    }
+
+    // Calculate nextRecurrenceDate if recurrence is enabled (now async)
+    let calculatedNextRecurrenceDate: Date | null = null;
+    if (recurrenceType && recurrenceType !== 'none' && recurrenceRule) {
+      const rule = parseRecurrenceRule(typeof recurrenceRule === 'string' ? recurrenceRule : JSON.stringify(recurrenceRule));
+      if (rule) {
+        const baseDate = startDate ? (() => {
+          if (typeof startDate === 'string') {
+            if (!startDate.includes('T')) {
+              const [year, month, day] = startDate.split('-').map(Number);
+              if (year && month && day) {
+                return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+              }
+            } else {
+              const datePart = startDate.split('T')[0];
+              const [year, month, day] = datePart.split('-').map(Number);
+              if (year && month && day) {
+                return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+              }
+            }
+          }
+          try {
+            const d = new Date(startDate);
+            if (isNaN(d.getTime())) return null;
+            const year = d.getUTCFullYear();
+            const month = d.getUTCMonth();
+            const day = d.getUTCDate();
+            return new Date(Date.UTC(year, month, day, 0, 0, 0, 0));
+          } catch {
+            return null;
+          }
+        })() : new Date();
+        
+        if (baseDate) {
+          calculatedNextRecurrenceDate = await calculateNextRecurrenceDate(
+            baseDate,
+            recurrenceType,
+            rule,
+            req.user?.organizationId || null
+          );
+          
+          // Ensure nextRecurrenceDate is set for recurring tasks
+          if (!calculatedNextRecurrenceDate) {
+            console.warn(`[Create Task] Failed to calculate nextRecurrenceDate for recurring task. RecurrenceType: ${recurrenceType}, Rule: ${JSON.stringify(rule)}`);
+          }
+        } else {
+          console.warn('[Create Task] Invalid baseDate for recurring task calculation');
+        }
+      } else {
+        console.warn('[Create Task] Failed to parse recurrenceRule for recurring task');
+      }
+    }
+
+    // Calculate nextReminderDate if reminder is enabled
+    let calculatedNextReminderDate: Date | null = null;
+    if (reminderType && reminderType !== 'none') {
+      const startDateForReminder = reminderStartDate 
+        ? (typeof reminderStartDate === 'string' 
+          ? new Date(reminderStartDate) 
+          : reminderStartDate)
+        : (startDate 
+          ? (typeof startDate === 'string' 
+            ? new Date(startDate) 
+            : startDate)
+          : new Date());
+      
+      const endDateForReminder = reminderEndDate
+        ? (typeof reminderEndDate === 'string'
+          ? new Date(reminderEndDate)
+          : reminderEndDate)
+        : (dueDate
+          ? (typeof dueDate === 'string'
+            ? new Date(dueDate)
+            : dueDate)
+          : null);
+
+      calculatedNextReminderDate = await initializeReminder(
+        '', // taskId not needed for calculation
+        reminderType,
+        reminderFrequency || 1,
+        startDateForReminder,
+        endDateForReminder,
+        reminderRule || null
+      );
+    }
+
     // Create task
     const task = await prisma.task.create({
       data: {
@@ -281,43 +434,24 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
         // Handle recurrence fields
         recurrenceType: recurrenceType && recurrenceType !== 'none' ? recurrenceType : null,
         recurrenceRule: recurrenceRule ? (typeof recurrenceRule === 'string' ? recurrenceRule : JSON.stringify(recurrenceRule)) : null,
-        nextRecurrenceDate: (() => {
-          if (!recurrenceType || recurrenceType === 'none' || !recurrenceRule) {
-            return null;
-          }
-          const rule = parseRecurrenceRule(typeof recurrenceRule === 'string' ? recurrenceRule : JSON.stringify(recurrenceRule));
-          if (!rule) return null;
-          
-          const baseDate = startDate ? (() => {
-            if (typeof startDate === 'string') {
-              if (!startDate.includes('T')) {
-                const [year, month, day] = startDate.split('-').map(Number);
-                if (year && month && day) {
-                  return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
-                }
-              } else {
-                const datePart = startDate.split('T')[0];
-                const [year, month, day] = datePart.split('-').map(Number);
-                if (year && month && day) {
-                  return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
-                }
-              }
-            }
-            try {
-              const d = new Date(startDate);
-              if (isNaN(d.getTime())) return null;
-              const year = d.getUTCFullYear();
-              const month = d.getUTCMonth();
-              const day = d.getUTCDate();
-              return new Date(Date.UTC(year, month, day, 0, 0, 0, 0));
-            } catch {
-              return null;
-            }
-          })() : new Date();
-          
-          if (!baseDate) return null;
-          return calculateNextRecurrenceDate(baseDate, recurrenceType, rule);
-        })(),
+        nextRecurrenceDate: calculatedNextRecurrenceDate,
+        // Handle reminder fields
+        ...(reminderType && reminderType !== 'none' ? {
+          reminderType: reminderType,
+          reminderFrequency: reminderFrequency || 1,
+          reminderRule: reminderRule ? (typeof reminderRule === 'string' ? reminderRule : JSON.stringify(reminderRule)) : null,
+          reminderStartDate: reminderStartDate
+            ? (typeof reminderStartDate === 'string'
+              ? new Date(reminderStartDate)
+              : reminderStartDate)
+            : null,
+          reminderEndDate: reminderEndDate
+            ? (typeof reminderEndDate === 'string'
+              ? new Date(reminderEndDate)
+              : reminderEndDate)
+            : null,
+          nextReminderDate: calculatedNextReminderDate,
+        } : {}),
         projectId: projectId || null,
         folderId: folderId || null,
         flagId: resolvedFlagId,
@@ -347,7 +481,7 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
     }
 
     // Create notification if task is assigned
-    if (task.assigneeId && task.assignee) {
+    if (task.assigneeId) {
       try {
         const io = req.app.get('io');
         await notifyTaskAssigned(
@@ -372,24 +506,157 @@ export const createTask = async (req: AuthRequest, res: Response): Promise<void>
 
 export const getTasks = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { status, assigneeId, creatorId, projectId, folderId } = req.query;
+    const { status, assigneeId, creatorId, projectId, folderId, page, pageSize, showOverdueOnly, showParentRecurringOnly, showChildTasksOnly, showPendingRemindersOnly } = req.query;
+
+    // Parse pagination params
+    const pageNum = parseInt(page as string, 10) || 1;
+    const pageSizeNum = Math.min(parseInt(pageSize as string, 10) || 50, 100); // Default 50, max 100
+    const skip = (pageNum - 1) * pageSizeNum;
+
+    // Build role-based access filter
+    const accessFilter = await buildTaskAccessFilter(req);
 
     const where: any = {};
-    if (status) where.status = status;
+    
+    // Handle status filter - exclude 'completed' by default unless explicitly requested
+    // This ensures pagination shows full 50 tasks when completed are hidden
+    if (status) {
+      if (Array.isArray(status)) {
+        // Convert to string array and filter
+        const statusArray = status.map(s => String(s)).filter(s => s !== '');
+        // If array includes 'completed', use as-is; otherwise filter it out
+        if (statusArray.includes('completed')) {
+          where.status = { in: statusArray };
+        } else {
+          // Filter out 'completed' from the array
+          const filteredStatus = statusArray.filter((s: string) => s !== 'completed');
+          where.status = filteredStatus.length > 0 ? { in: filteredStatus } : { not: 'completed' };
+        }
+      } else {
+        // Single status value - convert to string
+        const statusStr = String(status);
+        if (statusStr === 'completed') {
+          where.status = statusStr;
+        } else {
+          // Use the status as-is (it's not 'completed')
+          where.status = statusStr;
+        }
+      }
+    } else {
+      // No status filter - exclude completed by default
+      where.status = { not: 'completed' };
+    }
+    
     if (assigneeId) where.assigneeId = assigneeId;
     if (creatorId) where.creatorId = creatorId;
     if (projectId) where.projectId = projectId;
     if (folderId) where.folderId = folderId;
 
+    // Initialize AND array for complex filters
+    const additionalFilters: any[] = [];
+
+    // Handle overdue filter - use status = 'overdue' instead of checking dueDate
+    if (isQueryParamTrue(showOverdueOnly)) {
+      additionalFilters.push({
+        status: 'overdue'
+      });
+    }
+
+    // Handle parent recurring tasks filter - simple database filter
+    // Frontend shows "P" badge if: recurrenceType && recurrenceType !== 'none' && parentTaskId === null
+    // We need to ensure recurrenceType is not null AND not 'none'
+    if (isQueryParamTrue(showParentRecurringOnly)) {
+      additionalFilters.push({ 
+        parentTaskId: null,
+        AND: [
+          { recurrenceType: { not: null } },
+          { recurrenceType: { not: 'none' } }
+        ]
+      });
+    }
+
+    // Handle child tasks filter - filter tasks that have a parentTaskId (are child instances)
+    if (isQueryParamTrue(showChildTasksOnly)) {
+      additionalFilters.push({
+        parentTaskId: { not: null }
+      });
+    }
+
+    // Handle pending reminders filter - show tasks with pending reminders (bell icon)
+    // A reminder is pending if: reminderType is not 'none', lastReminderSentAt exists, and reminderAcknowledgedAt is null
+    if (isQueryParamTrue(showPendingRemindersOnly)) {
+      additionalFilters.push({
+        AND: [
+          { reminderType: { not: 'none' } },
+          { reminderType: { not: null } },
+          { lastReminderSentAt: { not: null } },
+          { reminderAcknowledgedAt: null }
+        ]
+      });
+    }
+
+    // Add additional filters to where clause if any
+    // Always use AND to avoid conflicts with existing where conditions
+    if (additionalFilters.length > 0) {
+      console.log('[DEBUG Filters] Additional filters count:', additionalFilters.length);
+      console.log('[DEBUG Filters] Additional filters:', JSON.stringify(additionalFilters, null, 2));
+      where.AND = where.AND || [];
+      where.AND.push(...additionalFilters);
+      console.log('[DEBUG Filters] Final where.AND:', JSON.stringify(where.AND, null, 2));
+    }
+
     // Add organization filtering
     const orgTaskFilter = await buildTaskOrganizationFilter(req);
-    if (Object.keys(orgTaskFilter).length > 0) {
-      // Combine organization filter with existing filters
-      where.AND = [
-        ...(where.AND || []),
-        orgTaskFilter,
-      ];
+    
+    // Combine all filters: access filter, organization filter, and query filters
+    const filterConditions: any[] = [];
+    
+    // Add access filter (role-based)
+    if (Object.keys(accessFilter).length > 0) {
+      filterConditions.push(accessFilter);
     }
+    
+    // Add organization filter
+    if (Object.keys(orgTaskFilter).length > 0) {
+      filterConditions.push(orgTaskFilter);
+    }
+    
+    // Add query filters (status, assigneeId, etc.)
+    // Handle AND conditions separately to avoid conflicts
+    const whereWithoutAnd = { ...where };
+    const andConditions = whereWithoutAnd.AND || [];
+    delete whereWithoutAnd.AND;
+    
+    if (Object.keys(whereWithoutAnd).length > 0) {
+      filterConditions.push(whereWithoutAnd);
+    }
+    
+    // Add AND conditions if any - flatten them instead of double-nesting
+    if (andConditions.length > 0) {
+      console.log('[DEBUG Filters] AND conditions count:', andConditions.length);
+      console.log('[DEBUG Filters] AND conditions (before flattening):', JSON.stringify(andConditions, null, 2));
+      
+      // Flatten: if an AND condition contains another AND, extract its contents
+      const flattenedConditions: any[] = [];
+      andConditions.forEach((condition: any) => {
+        if (condition.AND && Array.isArray(condition.AND)) {
+          // If it's an AND object, extract its contents
+          console.log('[DEBUG Filters] Flattening nested AND condition');
+          flattenedConditions.push(...condition.AND);
+        } else {
+          // Otherwise, add it as-is
+          flattenedConditions.push(condition);
+        }
+      });
+      
+      console.log('[DEBUG Filters] Flattened conditions:', JSON.stringify(flattenedConditions, null, 2));
+      
+      if (flattenedConditions.length > 0) {
+        filterConditions.push({ AND: flattenedConditions });
+      }
+    }
+    
+    console.log('[DEBUG Filters] Final filterConditions:', JSON.stringify(filterConditions, null, 2));
 
     // Get all user IDs that exist to filter out orphaned tasks
     // If user has organization, only get users from same org
@@ -404,21 +671,45 @@ export const getTasks = async (req: AuthRequest, res: Response): Promise<void> =
         });
     const userIdSet = new Set(existingUserIds.map(u => u.id));
 
-    // Build where clause that ensures creator exists
-    const whereWithValidCreator = {
-      ...where,
-      creatorId: {
-        in: Array.from(userIdSet),
-      },
+    // Build final where clause
+    const whereWithValidCreator: any = {
+      AND: [
+        ...filterConditions,
+        // Ensure creator exists
+        {
+          creatorId: {
+            in: Array.from(userIdSet),
+          },
+        },
+      ],
     };
+    
+    console.log('[DEBUG Filters] Final whereWithValidCreator:', JSON.stringify(whereWithValidCreator, null, 2));
 
+    // Get total count for pagination
+    const totalCount = await prisma.task.count({
+      where: whereWithValidCreator,
+    });
+    
+    console.log('[DEBUG Filters] Total count:', totalCount);
+
+    // Fetch tasks with pagination
     const tasks = await prisma.task.findMany({
       where: whereWithValidCreator,
+      skip,
+      take: pageSizeNum,
       include: {
         creator: { select: { id: true, name: true, email: true } },
-        assignee: { select: { id: true, name: true, email: true } },
+        assignee: { 
+          select: { 
+            id: true, 
+            name: true, 
+            email: true,
+            department: { select: { id: true, name: true } }
+          } 
+        },
         department: true,
-        flag: { select: { id: true, name: true, color: true } }, // Include flag relation
+        flag: { select: { id: true, name: true, color: true } },
         project: { select: { id: true, name: true, color: true } },
         folder: { select: { id: true, name: true, color: true } },
         approvers: {
@@ -429,81 +720,109 @@ export const getTasks = async (req: AuthRequest, res: Response): Promise<void> =
             approver: { select: { id: true, name: true, email: true } },
           },
         },
-        comments: {
-          select: {
-            id: true,
-            content: true,
-            createdAt: true,
-            user: { select: { id: true, name: true, email: true } },
-          },
-          take: 1,
-          orderBy: { createdAt: 'desc' },
-        },
         _count: {
           select: {
             approvers: true,
             comments: true,
+            childTasks: true,
           },
         },
       },
       orderBy: { createdAt: 'desc' },
     });
 
-    // Add pending approvers count and latest comment manually (MongoDB doesn't support where in _count)
-    const tasksWithCounts = await Promise.all(
-      tasks.map(async (task) => {
-        const pendingApproversCount = await prisma.taskApprover.count({
-          where: {
-            taskId: task.id,
-            status: 'pending',
-          },
-        });
-        
-        // Get latest comment
-        const latestComment = await prisma.comment.findFirst({
-          where: { taskId: task.id },
-          orderBy: { createdAt: 'desc' },
-          include: {
-            user: { select: { id: true, name: true, email: true } },
-          },
-        });
-        
-        return {
-          ...task,
-          // Include flag name for frontend (frontend expects flag as string name, not object)
-          flag: task.flag?.name || null, // Convert flag object to flag name string
-          // Ensure dates are properly serialized as date-only strings (YYYY-MM-DD)
-          createdAt: task.createdAt ? new Date(task.createdAt).toISOString() : null,
-          updatedAt: task.updatedAt ? new Date(task.updatedAt).toISOString() : null,
-          startDate: task.startDate ? (() => {
-            const d = new Date(task.startDate);
-            const year = d.getFullYear();
-            const month = String(d.getMonth() + 1).padStart(2, '0');
-            const day = String(d.getDate()).padStart(2, '0');
-            return `${year}-${month}-${day}`;
-          })() : null,
-          dueDate: task.dueDate ? (() => {
-            const d = new Date(task.dueDate);
-            const year = d.getFullYear();
-            const month = String(d.getMonth() + 1).padStart(2, '0');
-            const day = String(d.getDate()).padStart(2, '0');
-            return `${year}-${month}-${day}`;
-          })() : null,
-          latestComment: latestComment ? {
-            id: latestComment.id,
-            content: latestComment.content,
-            createdAt: latestComment.createdAt ? new Date(latestComment.createdAt).toISOString() : null,
-            user: latestComment.user,
-          } : null,
-          _count: {
-            ...task._count,
-            pendingApprovers: pendingApproversCount,
-          },
-        };
-      })
-    );
+    const filteredTasks = tasks;
 
-    res.json(tasksWithCounts);
+    // OPTIMIZATION: Batch fetch all latest comments in ONE query instead of N+1
+    const taskIds = filteredTasks.map(t => t.id);
+    const allComments = taskIds.length > 0 ? await prisma.comment.findMany({
+      where: {
+        taskId: { in: taskIds },
+      },
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    }) : [];
+
+    // Group comments by taskId and get the latest one for each task
+    const latestCommentsMap = new Map<string, typeof allComments[0]>();
+    allComments.forEach(comment => {
+      if (!latestCommentsMap.has(comment.taskId)) {
+        latestCommentsMap.set(comment.taskId, comment);
+      }
+    });
+
+    // OPTIMIZATION: Batch fetch all pending approvers and count in JavaScript
+    // (MongoDB/Prisma groupBy may not work, so we fetch all and count)
+    const allPendingApprovers = taskIds.length > 0 ? await prisma.taskApprover.findMany({
+      where: {
+        taskId: { in: taskIds },
+        status: 'pending',
+      },
+      select: {
+        taskId: true,
+      },
+    }) : [];
+
+    // Create a map for quick lookup - count pending approvers per task
+    const pendingApproversMap = new Map<string, number>();
+    allPendingApprovers.forEach(approver => {
+      const currentCount = pendingApproversMap.get(approver.taskId) || 0;
+      pendingApproversMap.set(approver.taskId, currentCount + 1);
+    });
+
+    // Map tasks with pre-fetched data (no more N+1 queries!)
+    const tasksWithCounts = filteredTasks.map((task) => {
+      const latestComment = latestCommentsMap.get(task.id);
+      const pendingApproversCount = pendingApproversMap.get(task.id) || 0;
+      
+      return {
+        ...task,
+        // Include flag name for frontend (frontend expects flag as string name, not object)
+        flag: task.flag?.name || null, // Convert flag object to flag name string
+        // Ensure dates are properly serialized as date-only strings (YYYY-MM-DD)
+        createdAt: task.createdAt ? new Date(task.createdAt).toISOString() : null,
+        updatedAt: task.updatedAt ? new Date(task.updatedAt).toISOString() : null,
+        startDate: task.startDate ? (() => {
+          const d = new Date(task.startDate);
+          const year = d.getFullYear();
+          const month = String(d.getMonth() + 1).padStart(2, '0');
+          const day = String(d.getDate()).padStart(2, '0');
+          return `${year}-${month}-${day}`;
+        })() : null,
+        dueDate: task.dueDate ? (() => {
+          const d = new Date(task.dueDate);
+          const year = d.getFullYear();
+          const month = String(d.getMonth() + 1).padStart(2, '0');
+          const day = String(d.getDate()).padStart(2, '0');
+          return `${year}-${month}-${day}`;
+        })() : null,
+        latestComment: latestComment ? {
+          id: latestComment.id,
+          content: latestComment.content,
+          createdAt: latestComment.createdAt ? new Date(latestComment.createdAt).toISOString() : null,
+          user: latestComment.user,
+        } : null,
+        _count: {
+          ...task._count,
+          pendingApprovers: pendingApproversCount,
+        },
+      };
+    });
+
+    // Total count is already calculated correctly above (before pagination for parent recurring filter)
+
+    // Return paginated response
+    res.json({
+      tasks: tasksWithCounts,
+      pagination: {
+        page: pageNum,
+        pageSize: pageSizeNum,
+        total: totalCount,
+        totalPages: Math.ceil(totalCount / pageSizeNum),
+      },
+    });
   } catch (error: any) {
     console.error('Get tasks error:', error);
     console.error('Error details:', error.message, error.stack);
@@ -560,6 +879,15 @@ export const getTaskById = async (req: AuthRequest, res: Response): Promise<void
 
     if (!task) {
       res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    // Check role-based access
+    const accessCheck = await checkTaskAccess(req, id);
+    if (!accessCheck.hasAccess) {
+      res.status(403).json({ 
+        error: accessCheck.reason || 'Access denied' 
+      });
       return;
     }
 
@@ -652,6 +980,15 @@ export const getTaskTimeline = async (req: AuthRequest, res: Response): Promise<
 
     if (!task) {
       res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    // Check role-based access
+    const accessCheck = await checkTaskAccess(req, id);
+    if (!accessCheck.hasAccess) {
+      res.status(403).json({ 
+        error: accessCheck.reason || 'Access denied' 
+      });
       return;
     }
 
@@ -794,16 +1131,28 @@ export const getTaskTimeline = async (req: AuthRequest, res: Response): Promise<
       });
     });
 
+    // Deduplicate timeline items by id to prevent duplicates
+    const uniqueTimelineMap = new Map<string, any>();
+    timeline.forEach((item) => {
+      // Use id as key, or create a composite key if id might be missing
+      const key = item.id || `${item.action}-${item.timestamp}-${item.user?.id}`;
+      if (!uniqueTimelineMap.has(key)) {
+        uniqueTimelineMap.set(key, item);
+      }
+    });
+
+    const uniqueTimeline = Array.from(uniqueTimelineMap.values());
+
     // Sort by timestamp and ensure dates are properly serialized
-    timeline.sort((a, b) => {
+    uniqueTimeline.sort((a, b) => {
       const dateA = a.timestamp ? new Date(a.timestamp).getTime() : 0;
       const dateB = b.timestamp ? new Date(b.timestamp).getTime() : 0;
       if (isNaN(dateA) || isNaN(dateB)) return 0;
-      return dateB - dateA;
+      return dateB - dateA; // Most recent first
     });
 
     // Serialize all dates to ISO strings
-    const serializedTimeline = timeline.map((item) => ({
+    const serializedTimeline = uniqueTimeline.map((item) => ({
       ...item,
       timestamp: item.timestamp ? new Date(item.timestamp).toISOString() : null,
     }));
@@ -819,6 +1168,15 @@ export const getTaskTimeline = async (req: AuthRequest, res: Response): Promise<
 export const getTaskApprovers = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
+
+    // Check role-based access
+    const accessCheck = await checkTaskAccess(req, id);
+    if (!accessCheck.hasAccess) {
+      res.status(403).json({ 
+        error: accessCheck.reason || 'Access denied' 
+      });
+      return;
+    }
 
     const approvers = await prisma.taskApprover.findMany({
       where: { taskId: id },
@@ -839,6 +1197,15 @@ export const getTaskApprovers = async (req: AuthRequest, res: Response): Promise
 export const getTaskAttachments = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
+
+    // Check role-based access
+    const accessCheck = await checkTaskAccess(req, id);
+    if (!accessCheck.hasAccess) {
+      res.status(403).json({ 
+        error: accessCheck.reason || 'Access denied' 
+      });
+      return;
+    }
 
     const attachments = await prisma.attachment.findMany({
       where: { taskId: id },
@@ -998,7 +1365,7 @@ export const deleteAttachment = async (req: AuthRequest, res: Response): Promise
 export const forwardTask = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const { toUserId } = req.body;
+    const { toUserId, instruction } = req.body; // Add instruction parameter
 
     if (!toUserId) {
       res.status(400).json({ error: 'toUserId is required' });
@@ -1090,6 +1457,22 @@ export const forwardTask = async (req: AuthRequest, res: Response): Promise<void
         description: `Task forwarded from ${oldAssigneeName} to ${targetUser.name}`,
       },
     });
+
+    // Create comment with instruction if provided
+    if (instruction && instruction.trim()) {
+      try {
+        await prisma.comment.create({
+          data: {
+            taskId: id,
+            userId: req.user!.userId,
+            content: `**Forwarding instructions:** ${instruction.trim()}`,
+          },
+        });
+      } catch (error) {
+        console.error('Failed to create forwarding instruction comment:', error);
+        // Don't fail the forward operation if comment creation fails
+      }
+    }
 
     // Send notification to new assignee
     try {
@@ -1271,7 +1654,7 @@ export const approveTask = async (req: AuthRequest, res: Response): Promise<void
 export const rejectTask = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const { forwardToUserId, reason } = req.body;
+    const { forwardToUserId, reason, rejectionType } = req.body;
 
     // Get task before rejection
     const taskBefore = await prisma.task.findUnique({
@@ -1287,7 +1670,14 @@ export const rejectTask = async (req: AuthRequest, res: Response): Promise<void>
     }
 
     const io = req.app.get('io');
-    const result = await processRejection(id, req.user!.userId, forwardToUserId, reason, io);
+    const result = await processRejection(
+      id, 
+      req.user!.userId, 
+      forwardToUserId, 
+      reason, 
+      rejectionType || 'reject',
+      io
+    );
 
     if (!result.success) {
       res.status(400).json({ error: result.error });
@@ -1374,6 +1764,7 @@ export const getResubmissionTasks = async (req: AuthRequest, res: Response): Pro
 };
 
 // Get waiting-on tasks - tasks that current user forwarded and are waiting for response
+// Also includes tasks that user created and assigned to someone
 export const getWaitingOnTasks = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const userId = req.user!.userId;
@@ -1391,6 +1782,8 @@ export const getWaitingOnTasks = async (req: AuthRequest, res: Response): Promis
             creator: { select: { id: true, name: true, email: true } },
             assignee: { select: { id: true, name: true, email: true } },
             department: { select: { id: true, name: true } },
+            project: { select: { id: true, name: true, color: true } },
+            folder: { select: { id: true, name: true, color: true } },
           },
         },
         toUser: { select: { id: true, name: true, email: true } },
@@ -1398,13 +1791,73 @@ export const getWaitingOnTasks = async (req: AuthRequest, res: Response): Promis
       orderBy: { forwardedAt: 'desc' },
     });
 
-    // Filter to only include tasks that are still active (not completed)
+    // Also find tasks where user is creator and task is assigned to someone
+    // These are tasks assigned during creation (not forwarded)
+    // Use two-step approach for MongoDB compatibility (nodes: { none: {} } doesn't work with MongoDB)
+    const allAssignedTasks = await prisma.task.findMany({
+      where: {
+        creatorId: userId,
+        assigneeId: { not: null },
+        status: { notIn: ['completed', 'rejected', 'pending_approval'] }, // Exclude pending_approval
+      },
+      include: {
+        creator: { select: { id: true, name: true, email: true } },
+        assignee: { select: { id: true, name: true, email: true } },
+        department: { select: { id: true, name: true } },
+        project: { select: { id: true, name: true, color: true } },
+        folder: { select: { id: true, name: true, color: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    // Get task IDs that have nodes (forwarded tasks) - exclude these from assigned tasks
+    // Only query if there are assigned tasks to check
+    let taskIdsWithNodes = new Set<string>();
+    if (allAssignedTasks.length > 0) {
+      const tasksWithNodes = await prisma.taskNode.findMany({
+        where: {
+          taskId: { in: allAssignedTasks.map(t => t.id) },
+        },
+        select: {
+          taskId: true,
+        },
+      });
+      taskIdsWithNodes = new Set(tasksWithNodes.map(n => n.taskId));
+    }
+
+    // Filter out tasks that have nodes (forwarded tasks)
+    const assignedTasks = allAssignedTasks.filter(task => !taskIdsWithNodes.has(task.id));
+
+    // NEW: Find tasks where user is a pending approver (predefined approval workflows)
+    // This includes tasks with approvalType: 'predefined', 'specific', or '360'
+    const pendingApproverRecords = await prisma.taskApprover.findMany({
+      where: {
+        approverUserId: userId,
+        status: 'pending',
+      },
+      include: {
+        task: {
+          include: {
+            creator: { select: { id: true, name: true, email: true } },
+            assignee: { select: { id: true, name: true, email: true } },
+            department: { select: { id: true, name: true } },
+            project: { select: { id: true, name: true, color: true } },
+            folder: { select: { id: true, name: true, color: true } },
+          },
+        },
+      },
+      orderBy: { task: { createdAt: 'desc' } }, // Order by task creation date instead of TaskApprover.createdAt
+    });
+
+    // Filter to only include tasks that are still active (not completed, rejected, or pending_approval)
     // IMPORTANT: Don't filter by current assignee - user should see tasks they forwarded
     // even if admin forwarded it to someone else, because ultimately X needs to review
-    const waitingOnItems = forwardedNodes
+    // Once task is 'pending_approval', it should only be in approval bucket, not waiting-on
+    const waitingOnItemsFromForwarded = forwardedNodes
       .filter((node) => {
         const status = node.task.status;
-        return status !== 'completed' && status !== 'rejected';
+        // Exclude completed, rejected, AND pending_approval (those go to approval bucket only)
+        return status !== 'completed' && status !== 'rejected' && status !== 'pending_approval';
       })
       .map((node) => ({
         id: node.id,
@@ -1415,13 +1868,96 @@ export const getWaitingOnTasks = async (req: AuthRequest, res: Response): Promis
           creator: node.task.creator,
           assignee: node.task.assignee,
           department: node.task.department,
+          project: node.task.project,
+          folder: node.task.folder,
+          dueDate: node.task.dueDate,
           createdAt: node.task.createdAt,
         },
         forwardedAt: node.forwardedAt,
         toUser: node.toUser,
       }));
 
-    res.json(waitingOnItems);
+    // Map assigned tasks to waiting-on format
+    const waitingOnItemsFromAssigned = assignedTasks.map((task) => ({
+      id: `assigned-${task.id}`, // Use a unique ID format for assigned tasks
+      task: {
+        id: task.id,
+        title: task.title,
+        status: task.status,
+        creator: task.creator,
+        assignee: task.assignee,
+        department: task.department,
+        project: task.project,
+        folder: task.folder,
+        dueDate: task.dueDate,
+        createdAt: task.createdAt,
+      },
+      forwardedAt: task.createdAt, // Use createdAt as the "forwardedAt" equivalent
+      toUser: task.assignee, // The assignee is the person we're waiting on
+    }));
+
+    // NEW: Map pending approver tasks to waiting-on format
+    // Filter to only include tasks that are 'open' or 'in_progress' where user is approver
+    // Once task is 'pending_approval', it should only be in approval bucket, not waiting-on
+    const waitingOnItemsFromApprovers = pendingApproverRecords
+      .filter((approverRecord) => {
+        const status = approverRecord.task.status;
+        // Only show tasks that are 'open' or 'in_progress' where user is approver
+        // Once task is 'pending_approval', it should only be in approval bucket, not waiting-on
+        return status === 'open' || status === 'in_progress';
+      })
+      .map((approverRecord) => ({
+        id: `approver-${approverRecord.id}`, // Use a unique ID format for approver tasks
+        task: {
+          id: approverRecord.task.id,
+          title: approverRecord.task.title,
+          status: approverRecord.task.status,
+          creator: approverRecord.task.creator,
+          assignee: approverRecord.task.assignee,
+          department: approverRecord.task.department,
+          project: approverRecord.task.project,
+          folder: approverRecord.task.folder,
+          dueDate: approverRecord.task.dueDate,
+          createdAt: approverRecord.task.createdAt,
+        },
+        forwardedAt: approverRecord.task.updatedAt || approverRecord.task.createdAt, // Use task update time when it went to approval
+        toUser: approverRecord.task.assignee || approverRecord.task.creator, // Show who the task is assigned to or creator
+        approvalLevel: approverRecord.levelOrder, // Include approval level for context
+      }));
+
+    // Combine all three lists and remove duplicates based on task ID
+    const allWaitingOnItemsMap = new Map<string, any>();
+    
+    // Add forwarded items
+    waitingOnItemsFromForwarded.forEach(item => {
+      if (!allWaitingOnItemsMap.has(item.task.id)) {
+        allWaitingOnItemsMap.set(item.task.id, item);
+      }
+    });
+    
+    // Add assigned items (only if not already added)
+    waitingOnItemsFromAssigned.forEach(item => {
+      if (!allWaitingOnItemsMap.has(item.task.id)) {
+        allWaitingOnItemsMap.set(item.task.id, item);
+      }
+    });
+    
+    // Add approver items (only if not already added)
+    waitingOnItemsFromApprovers.forEach(item => {
+      if (!allWaitingOnItemsMap.has(item.task.id)) {
+        allWaitingOnItemsMap.set(item.task.id, item);
+      }
+    });
+
+    // Convert map to array and sort by date (most recent first)
+    const allWaitingOnItems = Array.from(allWaitingOnItemsMap.values())
+      .sort((a, b) => {
+        const dateA = new Date(a.forwardedAt).getTime();
+        const dateB = new Date(b.forwardedAt).getTime();
+        return dateB - dateA;
+      });
+
+    res.json(allWaitingOnItems);
   } catch (error: any) {
     console.error('Get waiting-on tasks error:', error);
     res.status(500).json({ error: 'Failed to fetch waiting-on tasks' });
@@ -1543,6 +2079,8 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
       dueDate,
       flagId,
       flag, // Accept flag name as alternative to flagId
+      recurrenceType,
+      recurrenceRule,
     } = req.body;
 
     const task = await prisma.task.findUnique({
@@ -1559,7 +2097,23 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
     const isAdmin = req.user!.role === 'admin';
     const isCreator = task.creatorId === req.user!.userId;
 
-    if (!isAssignee && !isAdmin && !isCreator) {
+    // Admin can always edit regardless of status
+    if (isAdmin) {
+      // Allow admin to edit - no restrictions
+    }
+    // Assignee can always edit
+    else if (isAssignee) {
+      // Allow assignee to edit - no restrictions
+    } 
+    // Creator can only edit if task hasn't been started (status is 'open')
+    else if (isCreator && task.status !== 'open') {
+      res.status(403).json({ 
+        error: 'Creator can only edit tasks before assignee starts working on them. Task status must be "open".' 
+      });
+      return;
+    }
+    // User doesn't have permission
+    else if (!isAssignee && !isAdmin && !isCreator) {
       res.status(403).json({ error: 'Only assignee, creator, or admin can update task' });
       return;
     }
@@ -1673,7 +2227,7 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
       }
     }
 
-    // Track due date changes
+    // Track due date changes - ONLY CREATOR CAN CHANGE DUE DATE
     if (dueDate !== undefined) {
       const oldDueDate = oldTask.dueDate;
       // Handle date string (YYYY-MM-DD) or ISO string or Date object
@@ -1716,7 +2270,16 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
       const oldDateStr = formatDateForDisplay(oldDueDate);
       const newDateStr = formatDateForDisplay(newDueDate);
       
+      // Only enforce creator restriction if the due date is actually changing
       if (oldDateStr !== newDateStr) {
+        // Check if user is creator (only when due date is changing)
+        if (!isCreator) {
+          res.status(403).json({ 
+            error: 'Only the task creator can change the due date. Please use "Request to change due date" option.' 
+          });
+          return;
+        }
+        
         updateData.dueDate = newDueDate;
         activities.push({
           action: 'due_date_changed',
@@ -1880,6 +2443,90 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
       }
     }
 
+    // Track recurrence changes
+    if (recurrenceType !== undefined || recurrenceRule !== undefined) {
+      // Validation: Recurrence and Reminder are mutually exclusive
+      if (recurrenceType && recurrenceType !== 'none' && oldTask.reminderType && oldTask.reminderType !== 'none') {
+        res.status(400).json({ 
+          error: 'Task cannot have both recurrence and reminder. Please remove the reminder first.' 
+        });
+        return;
+      }
+
+      const newRecurrenceType = recurrenceType !== undefined ? recurrenceType : oldTask.recurrenceType;
+      const newRecurrenceRule = recurrenceRule !== undefined ? recurrenceRule : oldTask.recurrenceRule;
+
+      // Only update if values actually changed
+      if (newRecurrenceType !== oldTask.recurrenceType || 
+          (newRecurrenceRule !== oldTask.recurrenceRule && newRecurrenceRule !== null)) {
+        
+        // If setting to 'none', clear recurrence
+        if (newRecurrenceType === 'none' || newRecurrenceType === null) {
+          updateData.recurrenceType = null;
+          updateData.recurrenceRule = null;
+          updateData.nextRecurrenceDate = null;
+          
+          activities.push({
+            action: 'recurrence_changed',
+            fieldName: 'recurrence',
+            oldValue: oldTask.recurrenceType || 'none',
+            newValue: 'none',
+            description: 'Recurrence removed',
+          });
+        } else {
+          // Validate and process recurrence rule
+          let parsedRule = null;
+          if (newRecurrenceRule) {
+            try {
+              parsedRule = parseRecurrenceRule(
+                typeof newRecurrenceRule === 'string' 
+                  ? newRecurrenceRule 
+                  : JSON.stringify(newRecurrenceRule)
+              );
+            } catch (error) {
+              console.error('Failed to parse recurrence rule:', error);
+              res.status(400).json({ error: 'Invalid recurrence rule format' });
+              return;
+            }
+          }
+
+          // Calculate nextRecurrenceDate
+          let calculatedNextRecurrenceDate: Date | null = null;
+          if (parsedRule && oldTask.startDate) {
+            try {
+              calculatedNextRecurrenceDate = await calculateNextRecurrenceDate(
+                oldTask.startDate,
+                newRecurrenceType,
+                parsedRule,
+                req.user?.organizationId || null
+              );
+            } catch (error) {
+              console.warn(`[Update Task] Failed to calculate nextRecurrenceDate:`, error);
+            }
+          }
+
+          updateData.recurrenceType = newRecurrenceType;
+          updateData.recurrenceRule = typeof newRecurrenceRule === 'string' 
+            ? newRecurrenceRule 
+            : JSON.stringify(newRecurrenceRule);
+          updateData.nextRecurrenceDate = calculatedNextRecurrenceDate;
+
+          const oldRecurrenceSummary = oldTask.recurrenceType 
+            ? `${oldTask.recurrenceType} (${oldTask.recurrenceRule || 'no rule'})` 
+            : 'none';
+          const newRecurrenceSummary = `${newRecurrenceType} (${newRecurrenceRule || 'no rule'})`;
+
+          activities.push({
+            action: 'recurrence_changed',
+            fieldName: 'recurrence',
+            oldValue: oldRecurrenceSummary,
+            newValue: newRecurrenceSummary,
+            description: `Recurrence changed from ${oldRecurrenceSummary} to ${newRecurrenceSummary}`,
+          });
+        }
+      }
+    }
+
     // Update task
     const updatedTask = await prisma.task.update({
       where: { id },
@@ -1916,17 +2563,17 @@ export const updateTask = async (req: AuthRequest, res: Response): Promise<void>
 
       // Only create if no duplicate exists
       if (!existingActivity) {
-        await prisma.taskActivity.create({
-          data: {
-            taskId: id,
-            userId: req.user!.userId,
-            action: activity.action,
-            fieldName: activity.fieldName,
-            oldValue: activity.oldValue,
-            newValue: activity.newValue,
-            description: activity.description,
-          },
-        });
+      await prisma.taskActivity.create({
+        data: {
+          taskId: id,
+          userId: req.user!.userId,
+          action: activity.action,
+          fieldName: activity.fieldName,
+          oldValue: activity.oldValue,
+          newValue: activity.newValue,
+          description: activity.description,
+        },
+      });
       }
     }
 
@@ -2009,17 +2656,17 @@ export const updateTaskStatus = async (req: AuthRequest, res: Response): Promise
 
       // Only create if no duplicate exists
       if (!existingActivity) {
-        await prisma.taskActivity.create({
-          data: {
-            taskId: id,
-            userId: req.user!.userId,
-            action: 'status_changed',
-            fieldName: 'status',
-            oldValue: task.status,
-            newValue: status,
-            description: `Status changed from ${task.status} to ${status}`,
-          },
-        });
+      await prisma.taskActivity.create({
+        data: {
+          taskId: id,
+          userId: req.user!.userId,
+          action: 'status_changed',
+          fieldName: 'status',
+          oldValue: task.status,
+          newValue: status,
+          description: `Status changed from ${task.status} to ${status}`,
+        },
+      });
       }
 
       res.json(updatedTask);
@@ -2041,6 +2688,119 @@ export const updateTaskStatus = async (req: AuthRequest, res: Response): Promise
   }
 };
 
+// Get task counts for badges (approval bucket, waiting on, resubmission)
+export const getTaskCounts = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.userId;
+
+    // Approval bucket count (pending approvals) - only for tasks in approval workflow
+    const approvalBucketCount = await prisma.taskApprover.count({
+      where: {
+        approverUserId: userId,
+        status: 'pending',
+        task: {
+          status: { in: ['pending_approval', 'completed'] }, // Only tasks submitted for approval
+        },
+      },
+    });
+
+    // Waiting on count - must match getWaitingOnTasks logic:
+    // 1. Tasks forwarded by user (excluding pending_approval)
+    // 2. Tasks created by user and assigned (excluding pending_approval and those with nodes)
+    // 3. Tasks where user is pending approver with status 'open' or 'in_progress'
+    
+    // Count 1: Forwarded tasks (count unique task IDs, not all nodes)
+    // This matches getWaitingOnTasks which deduplicates by task ID
+    const forwardedNodesForCount = await prisma.taskNode.findMany({
+      where: {
+        fromUserId: userId,
+        task: {
+          status: { notIn: ['completed', 'rejected', 'pending_approval'] },
+        },
+      },
+      select: { taskId: true },
+    });
+
+    // Deduplicate by taskId (same logic as getWaitingOnTasks)
+    const uniqueForwardedTaskIds = new Set(forwardedNodesForCount.map(n => n.taskId));
+    const forwardedCount = uniqueForwardedTaskIds.size;
+
+    // Count 2: Tasks created by user and assigned (excluding those with forwarding nodes)
+    const allAssignedTasksForCount = await prisma.task.findMany({
+      where: {
+        creatorId: userId,
+        assigneeId: { not: null },
+        status: { notIn: ['completed', 'rejected', 'pending_approval'] },
+      },
+      select: { id: true },
+    });
+
+    // Get task IDs that have nodes (forwarded tasks) - exclude these
+    let taskIdsWithNodesForCount = new Set<string>();
+    if (allAssignedTasksForCount.length > 0) {
+      const tasksWithNodes = await prisma.taskNode.findMany({
+        where: {
+          taskId: { in: allAssignedTasksForCount.map(t => t.id) },
+        },
+        select: { taskId: true },
+      });
+      taskIdsWithNodesForCount = new Set(tasksWithNodes.map(n => n.taskId));
+    }
+
+    // Count 2: Tasks created by user and assigned (excluding those with forwarding nodes)
+    // Filtered list is used in deduplication below
+
+    // Count 3: Tasks where user is pending approver with status 'open' or 'in_progress'
+    // Fetch approver tasks to get task IDs for deduplication
+    const approverTasks = await prisma.taskApprover.findMany({
+      where: {
+        approverUserId: userId,
+        status: 'pending',
+        task: {
+          status: { in: ['open', 'in_progress'] },
+        },
+      },
+      select: { taskId: true },
+    });
+
+    // Combine counts and deduplicate by task ID (matching getWaitingOnTasks logic)
+    // There might be overlaps between forwarded/assigned and approver tasks
+    // So we need to count unique task IDs across all three categories
+    const allWaitingOnTaskIds = new Set<string>();
+    
+    // Add unique forwarded task IDs
+    uniqueForwardedTaskIds.forEach(taskId => allWaitingOnTaskIds.add(taskId));
+    
+    // Add assigned task IDs (already filtered to exclude those with nodes)
+    allAssignedTasksForCount
+      .filter(task => !taskIdsWithNodesForCount.has(task.id))
+      .forEach(task => allWaitingOnTaskIds.add(task.id));
+    
+    // Add approver task IDs
+    approverTasks.forEach(approver => allWaitingOnTaskIds.add(approver.taskId));
+    
+    const waitingOnCount = allWaitingOnTaskIds.size;
+
+    // Resubmission count (tasks requiring resubmission assigned to user)
+    const resubmissionCount = await prisma.task.count({
+      where: {
+        requiresResubmission: true,
+        assigneeId: userId,
+        status: { in: ['open', 'in_progress'] },
+      },
+    });
+
+    res.json({
+      approvalBucket: approvalBucketCount,
+      waitingOn: waitingOnCount,
+      resubmission: resubmissionCount,
+    });
+  } catch (error: any) {
+    console.error('Get task counts error:', error);
+    res.status(500).json({ error: 'Failed to fetch task counts' });
+  }
+};
+
 export const getApprovalBucket = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { all } = req.query;
@@ -2050,6 +2810,11 @@ export const getApprovalBucket = async (req: AuthRequest, res: Response): Promis
     // Otherwise, return only pending (default behavior for backward compatibility)
     const whereClause: any = {
       approverUserId: userId,
+      // Only show tasks that have been submitted for approval (pending_approval) or completed
+      // Remove 'in_progress' - tasks should only enter approval workflow when completed/submitted
+      task: {
+        status: { in: ['pending_approval', 'completed'] },
+      },
     };
 
     if (all !== 'true') {
@@ -2077,7 +2842,21 @@ export const getApprovalBucket = async (req: AuthRequest, res: Response): Promis
       orderBy: { task: { createdAt: 'desc' } },
     });
 
-    res.json(approvals);
+    // Filter out approvals where task is null (deleted/soft-deleted tasks)
+    // Also transform to match frontend expected format
+    const validApprovals = approvals
+      .filter((approval) => approval.task !== null)
+      .map((approval) => ({
+        id: approval.id,
+        type: 'task' as const,
+        status: approval.status,
+        levelOrder: approval.levelOrder,
+        actionAt: approval.actionAt,
+        task: approval.task,
+        approver: approval.approver,
+      }));
+
+    res.json(validApprovals);
   } catch (error: any) {
     console.error('Get approval bucket error:', error);
     res.status(500).json({ error: 'Failed to fetch approval bucket' });
@@ -2104,6 +2883,15 @@ export const addComment = async (req: AuthRequest, res: Response): Promise<void>
 
     if (!task) {
       res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    // Check role-based access
+    const accessCheck = await checkTaskAccess(req, id);
+    if (!accessCheck.hasAccess) {
+      res.status(403).json({ 
+        error: accessCheck.reason || 'Access denied' 
+      });
       return;
     }
 
@@ -2153,13 +2941,87 @@ export const addComment = async (req: AuthRequest, res: Response): Promise<void>
   }
 };
 
+// Notify mentioned users in comments
+export const notifyMentions = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { mentionedUserIds } = req.body;
+
+    if (!Array.isArray(mentionedUserIds) || mentionedUserIds.length === 0) {
+      res.status(400).json({ error: 'mentionedUserIds array is required' });
+      return;
+    }
+
+    const task = await prisma.task.findUnique({
+      where: { id },
+      select: { id: true, title: true },
+    });
+
+    if (!task) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    // Check role-based access
+    const accessCheck = await checkTaskAccess(req, id);
+    if (!accessCheck.hasAccess) {
+      res.status(403).json({ 
+        error: accessCheck.reason || 'Access denied' 
+      });
+      return;
+    }
+
+    const commenter = await prisma.user.findUnique({
+      where: { id: req.user!.userId },
+      select: { id: true, name: true, email: true },
+    });
+
+    try {
+      const io = req.app.get('io');
+      await Promise.all(
+        mentionedUserIds.map((userId: string) =>
+          notifyCommentMention(
+            userId,
+            id,
+            task.title,
+            commenter?.name || commenter?.email || 'Someone',
+            io
+          )
+        )
+      );
+    } catch (error) {
+      console.error('Failed to send mention notifications:', error);
+    }
+
+    res.json({ message: 'Mentions notified successfully' });
+  } catch (error: any) {
+    console.error('Notify mentions error:', error);
+    res.status(500).json({ error: 'Failed to notify mentions' });
+  }
+};
+
 export const exportTasks = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    // Build role-based access filter
+    const accessFilter = await buildTaskAccessFilter(req);
     const orgFilter = await buildTaskOrganizationFilter(req);
+
+    // Combine filters
+    const filterConditions: any[] = [];
+    if (Object.keys(accessFilter).length > 0) {
+      filterConditions.push(accessFilter);
+    }
+    if (Object.keys(orgFilter).length > 0) {
+      filterConditions.push(orgFilter);
+    }
+
+    const whereClause = filterConditions.length > 0
+      ? { AND: filterConditions }
+      : {};
 
     // Fetch tasks with all necessary relations
     const tasks = await prisma.task.findMany({
-      where: orgFilter,
+      where: whereClause,
       include: {
         creator: { select: { id: true, name: true, email: true } },
         assignee: { select: { id: true, name: true, email: true } },
@@ -2483,5 +3345,1142 @@ export const downloadTaskTemplate = async (req: AuthRequest, res: Response): Pro
   } catch (error: any) {
     console.error('Download template error:', error);
     res.status(500).json({ error: 'Failed to download template', details: error.message });
+  }
+};
+
+// Delete task (Admin only)
+export const deleteTask = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    // Only admin can delete tasks
+    if (req.user?.role !== 'admin') {
+      res.status(403).json({ error: 'Access denied: Admin only' });
+      return;
+    }
+
+    const { id } = req.params;
+
+    if (!id) {
+      res.status(400).json({ error: 'Task ID is required' });
+      return;
+    }
+
+    // Check if task exists and verify organization access
+    const task = await prisma.task.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        parentTaskId: true,
+        creator: { select: { organizationId: true } },
+        assignee: { select: { organizationId: true } },
+        department: { select: { organizationId: true } },
+        project: { select: { organizationId: true } },
+      },
+    });
+
+    if (!task) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    // Verify organization access - check if task belongs to user's organization
+    const taskOrgId = task.creator?.organizationId || 
+                      task.assignee?.organizationId || 
+                      task.department?.organizationId || 
+                      task.project?.organizationId;
+    
+    const hasAccess = await verifyOrganizationAccess(req, taskOrgId || null);
+    if (!hasAccess) {
+      res.status(403).json({ error: 'Access denied: Task belongs to a different organization' });
+      return;
+    }
+
+    // Check if task has child instances (recurring task children)
+    const childTasksCount = await prisma.task.count({
+      where: { parentTaskId: id },
+    });
+
+    if (childTasksCount > 0) {
+      res.status(400).json({ 
+        error: `Cannot delete this task. It has ${childTasksCount} child instance(s). Please delete child instances first or stop the recurring task.` 
+      });
+      return;
+    }
+
+    // Delete task and all related records in a transaction (database operations only)
+    await prisma.$transaction(async (tx) => {
+      // Delete related records first (cascade deletion)
+      await tx.taskNode.deleteMany({ where: { taskId: id } });
+      await tx.taskApprover.deleteMany({ where: { taskId: id } });
+      await tx.comment.deleteMany({ where: { taskId: id } });
+      await tx.attachment.deleteMany({ where: { taskId: id } });
+      await tx.checklistItem.deleteMany({ where: { taskId: id } });
+      await tx.taskActivity.deleteMany({ where: { taskId: id } });
+      
+      // Delete child tasks (recurring task instances) - remove parent reference first
+      await tx.task.updateMany({
+        where: { parentTaskId: id },
+        data: { parentTaskId: null },
+      });
+      
+      // Finally, delete the task itself
+      await tx.task.delete({
+        where: { id },
+      });
+    });
+
+    // Delete task attachments from filesystem OUTSIDE transaction
+    // This prevents filesystem operations from affecting database transaction
+    const uploadsRoot = path.join(__dirname, '../../uploads');
+    const taskDir = path.join(uploadsRoot, id);
+    
+    try {
+      // Check if directory exists before trying to delete
+      try {
+        await fs.access(taskDir);
+        await fs.rm(taskDir, { recursive: true, force: true });
+        console.log(`[Delete Task] Successfully deleted attachment directory: ${taskDir}`);
+      } catch (accessError: any) {
+        // Directory doesn't exist, which is fine
+        if (accessError.code !== 'ENOENT') {
+          throw accessError;
+        }
+        console.log(`[Delete Task] Attachment directory does not exist: ${taskDir}`);
+      }
+    } catch (fsError: any) {
+      // Log filesystem error but don't fail the request
+      // Task is already deleted from database, so this is just cleanup
+      console.error(`[Delete Task] Failed to delete attachment directory ${taskDir}:`, fsError);
+      console.error(`[Delete Task] Filesystem error details:`, {
+        code: fsError.code,
+        message: fsError.message,
+        path: taskDir,
+      });
+      // Continue - task is already deleted from database
+    }
+
+    res.json({ message: 'Task deleted successfully' });
+  } catch (error: any) {
+    console.error('[Delete Task] Database error:', error);
+    console.error('[Delete Task] Error details:', {
+      message: error.message,
+      code: error.code,
+      name: error.name,
+      stack: error.stack?.split('\n').slice(0, 5).join('\n'),
+    });
+    res.status(500).json({ 
+      error: 'Failed to delete task',
+      details: process.env.NODE_ENV === 'development' ? error.message : undefined
+    });
+  }
+};
+
+/**
+ * Test endpoint to manually trigger recurring task processing
+ * Useful for debugging and testing recurring task functionality
+ */
+/**
+ * Stop recurring task - clears recurrence settings
+ * Only creator or admin can stop recurring
+ */
+export const stopRecurringTask = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const userId = req.user!.userId;
+
+    // Get task
+    const task = await prisma.task.findUnique({
+      where: { id },
+      include: {
+        creator: { select: { id: true, name: true, email: true } },
+      },
+    });
+
+    if (!task) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    // Check if task is recurring
+    if (!task.recurrenceType || task.recurrenceType === 'none') {
+      res.status(400).json({ error: 'Task is not a recurring task' });
+      return;
+    }
+
+    // Only parent tasks can stop recurring (child instances inherit recurrence but don't control it)
+    if (task.parentTaskId) {
+      res.status(400).json({ error: 'Cannot stop recurrence on a child task instance. Please stop recurrence on the parent task.' });
+      return;
+    }
+
+    // Check permissions: only creator or admin can stop recurring
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true },
+    });
+
+    const isAdmin = user?.role === 'admin';
+    const isCreator = task.creatorId === userId;
+
+    if (!isAdmin && !isCreator) {
+      res.status(403).json({ error: 'Only task creator or admin can stop recurring' });
+      return;
+    }
+
+    // Stop recurring by clearing recurrence fields
+    const updatedTask = await prisma.task.update({
+      where: { id },
+      data: {
+        recurrenceType: null,
+        recurrenceRule: null,
+        nextRecurrenceDate: null,
+      },
+      include: {
+        creator: { select: { id: true, name: true, email: true } },
+        assignee: { select: { id: true, name: true, email: true } },
+        department: true,
+        approvalTemplate: true,
+        project: { select: { id: true, name: true, color: true } },
+        folder: { select: { id: true, name: true, color: true } },
+        flag: { select: { name: true } },
+      },
+    });
+
+    // Create activity log
+    await prisma.taskActivity.create({
+      data: {
+        taskId: id,
+        userId,
+        action: 'field_changed',
+        fieldName: 'recurrence',
+        oldValue: task.recurrenceType || 'none',
+        newValue: 'none',
+        description: `Recurring task stopped by ${isAdmin ? 'admin' : 'creator'}`,
+      },
+    });
+
+    res.json({
+      ...updatedTask,
+      flag: updatedTask.flag?.name || null, // Convert flag object to flag name string
+    });
+  } catch (error: any) {
+    console.error('Stop recurring task error:', error);
+    res.status(500).json({ error: 'Failed to stop recurring task' });
+  }
+};
+
+export const testRecurringTasks = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    
+    console.log('[Test Recurring] Manual trigger started at:', new Date().toISOString());
+    console.log('[Test Recurring] Current date (UTC midnight):', now.toISOString());
+    
+    // Fetch all tasks with recurrenceType and filter in JavaScript (Prisma queries don't work well with MongoDB)
+    const allRecurringTasksRaw = await prisma.task.findMany({
+      where: {
+        recurrenceType: { not: null },
+      },
+      select: {
+        id: true,
+        title: true,
+        recurrenceType: true,
+        recurrenceRule: true,
+        nextRecurrenceDate: true,
+        startDate: true,
+        status: true,
+        createdAt: true,
+        parentTaskId: true,
+      },
+    });
+    
+    // Filter in JavaScript for valid recurrence types
+    const validRecurrenceTypes = ['daily', 'weekly', 'monthly', 'yearly'];
+    const allRecurringTasks = allRecurringTasksRaw.filter(task => 
+      task.recurrenceType && 
+      validRecurrenceTypes.includes(task.recurrenceType) &&
+      task.parentTaskId === null
+    );
+    
+    const recurringTasksBefore = allRecurringTasks.length;
+    console.log(`[Test Recurring] Found ${recurringTasksBefore} parent recurring tasks`);
+    
+    // Get tasks with nextRecurrenceDate due today or past
+    const dueTasks = allRecurringTasks.filter(task => {
+      if (!task.nextRecurrenceDate) return false;
+      const nextDate = new Date(task.nextRecurrenceDate);
+      nextDate.setHours(0, 0, 0, 0);
+      return nextDate <= now && task.status !== 'rejected';
+    });
+    
+    console.log(`[Test Recurring] Tasks due for recurrence:`, dueTasks.length);
+    console.log(`[Test Recurring] All recurring tasks:`, allRecurringTasks.map(t => ({
+      id: t.id,
+      title: t.title,
+      recurrenceType: t.recurrenceType,
+      nextRecurrenceDate: t.nextRecurrenceDate,
+      hasNextDate: !!t.nextRecurrenceDate,
+    })));
+    
+    // Process recurring tasks
+    const createdCount = await processRecurringTasks();
+    
+    // Get count after processing (fetch and filter again)
+    const allRecurringTasksAfterRaw = await prisma.task.findMany({
+      where: {
+        recurrenceType: { not: null },
+      },
+      select: { recurrenceType: true, parentTaskId: true },
+    });
+    const recurringTasksAfter = allRecurringTasksAfterRaw.filter(task => 
+      task.recurrenceType && validRecurrenceTypes.includes(task.recurrenceType)
+    ).length;
+    
+    console.log(`[Test Recurring] Created ${createdCount} instances`);
+    
+    res.json({
+      success: true,
+      message: `Processed recurring tasks. Created ${createdCount} instances.`,
+      createdCount,
+      recurringTasksBefore,
+      recurringTasksAfter,
+      dueTasks: dueTasks.length,
+      dueTasksDetails: dueTasks,
+      allRecurringTasks: allRecurringTasks.map(t => ({
+        id: t.id,
+        title: t.title,
+        recurrenceType: t.recurrenceType,
+        nextRecurrenceDate: t.nextRecurrenceDate,
+        startDate: t.startDate,
+        status: t.status,
+        hasNextRecurrenceDate: !!t.nextRecurrenceDate,
+        isDue: t.nextRecurrenceDate ? new Date(t.nextRecurrenceDate) <= now : false,
+      })),
+      currentDate: now.toISOString(),
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error: any) {
+    console.error('[Test Recurring] Error:', error);
+    console.error('[Test Recurring] Stack:', error?.stack);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to process recurring tasks',
+      message: error.message,
+      details: process.env.NODE_ENV === 'development' ? error.stack : undefined,
+    });
+  }
+};
+
+// Add these functions at the end of the file, before the closing
+
+/**
+ * Recover deleted parent recurring tasks from orphaned child tasks
+ * Admin-only operation
+ */
+export const recoverDeletedRecurringParents = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.userId;
+
+    // Only admins can recover deleted parents
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true, isSuperAdmin: true },
+    });
+
+    if (user?.role !== 'admin' && !user?.isSuperAdmin) {
+      res.status(403).json({ error: 'Only admins can recover deleted parent tasks' });
+      return;
+    }
+
+    // Find all child tasks that have a parentTaskId but the parent doesn't exist
+    const allChildTasks = await prisma.task.findMany({
+      where: {
+        parentTaskId: { not: null },
+      },
+      include: {
+        creator: { select: { id: true, organizationId: true } },
+        department: { select: { id: true, organizationId: true } },
+        project: { select: { id: true, organizationId: true } },
+      },
+    });
+
+    // Group by parentTaskId
+    const childrenByParent = new Map<string, typeof allChildTasks>();
+    for (const child of allChildTasks) {
+      if (child.parentTaskId) {
+        if (!childrenByParent.has(child.parentTaskId)) {
+          childrenByParent.set(child.parentTaskId, []);
+        }
+        childrenByParent.get(child.parentTaskId)!.push(child);
+      }
+    }
+
+    // Check which parents don't exist
+    const orphanedParents = new Map<string, typeof allChildTasks>();
+    for (const [parentId, children] of childrenByParent.entries()) {
+      const parent = await prisma.task.findUnique({
+        where: { id: parentId },
+      });
+      if (!parent) {
+        orphanedParents.set(parentId, children);
+      }
+    }
+
+    if (orphanedParents.size === 0) {
+      res.json({
+        success: true,
+        message: 'No orphaned child tasks found. All parent tasks exist.',
+        recovered: 0,
+      });
+      return;
+    }
+
+    // Recover each parent from its most recent child
+    const recovered: any[] = [];
+    for (const [parentId, children] of orphanedParents.entries()) {
+      // Sort children by createdAt (most recent first)
+      const sortedChildren = [...children].sort((a, b) => 
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+      const mostRecentChild = sortedChildren[0];
+
+      // Rebuild parent task from child
+      const parentTask = await prisma.task.create({
+        data: {
+          title: mostRecentChild.title,
+          description: mostRecentChild.description,
+          creatorId: mostRecentChild.creatorId,
+          assigneeId: mostRecentChild.assigneeId,
+          assigneeType: mostRecentChild.assigneeType,
+          departmentId: mostRecentChild.departmentId,
+          projectId: mostRecentChild.projectId,
+          folderId: mostRecentChild.folderId,
+          amount: mostRecentChild.amount,
+          approvalType: mostRecentChild.approvalType,
+          approvalTemplateId: mostRecentChild.approvalTemplateId,
+          status: 'open',
+          startDate: mostRecentChild.startDate,
+          dueDate: mostRecentChild.dueDate,
+          recurrenceType: mostRecentChild.recurrenceType,
+          recurrenceRule: mostRecentChild.recurrenceRule,
+          nextRecurrenceDate: mostRecentChild.nextRecurrenceDate,
+          parentTaskId: null, // This is the parent
+          recurrenceActive: true,
+        },
+      });
+
+      // Update all children to point to the new parent
+      await prisma.task.updateMany({
+        where: { parentTaskId: parentId },
+        data: { parentTaskId: parentTask.id },
+      });
+
+      // Copy approvers from most recent child
+      const childApprovers = await prisma.taskApprover.findMany({
+        where: { taskId: mostRecentChild.id },
+      });
+      for (const approver of childApprovers) {
+        await prisma.taskApprover.create({
+          data: {
+            taskId: parentTask.id,
+            approverUserId: approver.approverUserId,
+            levelOrder: approver.levelOrder,
+            status: 'pending',
+          },
+        });
+      }
+
+      recovered.push({
+        oldParentId: parentId,
+        newParentId: parentTask.id,
+        title: parentTask.title,
+        childrenCount: children.length,
+      });
+    }
+
+    res.json({
+      success: true,
+      message: `Recovered ${recovered.length} deleted parent task(s)`,
+      recovered: recovered.length,
+      details: recovered,
+    });
+  } catch (error: any) {
+    console.error('[Recover Deleted Parents] Error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to recover deleted parent tasks',
+      message: error.message,
+    });
+  }
+};
+
+/**
+ * Soft delete a recurring task (sets recurrenceActive to false)
+ * Admin-only operation
+ */
+export const softDeleteRecurringTask = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const userId = req.user!.userId;
+
+    // Only admins can soft delete recurring tasks
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true, isSuperAdmin: true },
+    });
+
+    if (user?.role !== 'admin' && !user?.isSuperAdmin) {
+      res.status(403).json({ error: 'Only admins can soft delete recurring tasks' });
+      return;
+    }
+
+    const task = await prisma.task.findUnique({
+      where: { id },
+    });
+
+    if (!task) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    if (!task.parentTaskId && task.recurrenceType && task.recurrenceType !== 'none') {
+      // This is a parent recurring task
+      await prisma.task.update({
+        where: { id },
+        data: { recurrenceActive: false },
+      });
+
+      // Create activity log
+      await prisma.taskActivity.create({
+        data: {
+          taskId: id,
+          userId,
+          action: 'recurrence_deactivated',
+          fieldName: 'recurrence',
+          oldValue: 'active',
+          newValue: 'inactive',
+          description: 'Recurring task deactivated (soft deleted)',
+        },
+      });
+
+      res.json({ 
+        success: true, 
+        message: 'Recurring task deactivated successfully',
+        task: { id: task.id, title: task.title, recurrenceActive: false },
+      });
+    } else {
+      res.status(400).json({ error: 'Task is not a parent recurring task' });
+    }
+  } catch (error: any) {
+    console.error('[Soft Delete Recurring Task] Error:', error);
+    res.status(500).json({ 
+      error: 'Failed to soft delete recurring task',
+      message: error.message,
+    });
+  }
+};
+
+/**
+ * Restore a soft-deleted recurring task (sets recurrenceActive to true)
+ * Admin-only operation
+ */
+export const restoreRecurringTask = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const userId = req.user!.userId;
+
+    // Only admins can restore recurring tasks
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true, isSuperAdmin: true },
+    });
+
+    if (user?.role !== 'admin' && !user?.isSuperAdmin) {
+      res.status(403).json({ error: 'Only admins can restore recurring tasks' });
+      return;
+    }
+
+    const task = await prisma.task.findUnique({
+      where: { id },
+    });
+
+    if (!task) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    if (!task.parentTaskId && task.recurrenceType && task.recurrenceType !== 'none') {
+      await prisma.task.update({
+        where: { id },
+        data: { recurrenceActive: true },
+      });
+
+      // Create activity log
+      await prisma.taskActivity.create({
+        data: {
+          taskId: id,
+          userId,
+          action: 'recurrence_activated',
+          fieldName: 'recurrence',
+          oldValue: 'inactive',
+          newValue: 'active',
+          description: 'Recurring task restored (activated)',
+        },
+      });
+
+      res.json({ 
+        success: true, 
+        message: 'Recurring task restored successfully',
+        task: { id: task.id, title: task.title, recurrenceActive: true },
+      });
+    } else {
+      res.status(400).json({ error: 'Task is not a parent recurring task' });
+    }
+  } catch (error: any) {
+    console.error('[Restore Recurring Task] Error:', error);
+    res.status(500).json({ 
+      error: 'Failed to restore recurring task',
+      message: error.message,
+    });
+  }
+};
+
+/**
+ * Reset all recurring tasks (soft delete - sets recurrenceActive to false)
+ * Admin-only operation
+ */
+export const resetAllRecurringTasks = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.userId;
+
+    // Only admins can reset recurring tasks
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true, isSuperAdmin: true },
+    });
+
+    if (user?.role !== 'admin' && !user?.isSuperAdmin) {
+      res.status(403).json({ error: 'Only admins can reset recurring tasks' });
+      return;
+    }
+
+    console.log('[Reset Recurring Tasks] Starting soft delete operation...');
+
+    // Find all parent recurring tasks
+    const parentRecurringTasks = await prisma.task.findMany({
+      where: {
+        parentTaskId: null,
+        recurrenceType: { in: ['daily', 'weekly', 'monthly', 'yearly'] },
+      },
+      select: { id: true, title: true, recurrenceType: true, recurrenceActive: true },
+    });
+
+    console.log(`[Reset Recurring Tasks] Found ${parentRecurringTasks.length} parent recurring tasks`);
+
+    // Soft delete all parent recurring tasks
+    const updateResult = await prisma.task.updateMany({
+      where: {
+        parentTaskId: null,
+        recurrenceType: { in: ['daily', 'weekly', 'monthly', 'yearly'] },
+      },
+      data: {
+        recurrenceActive: false,
+      },
+    });
+
+    console.log(`[Reset Recurring Tasks] Soft deleted ${updateResult.count} parent recurring tasks`);
+
+    // Create activity log for each task
+    for (const task of parentRecurringTasks) {
+      await prisma.taskActivity.create({
+        data: {
+          taskId: task.id,
+          userId,
+          action: 'recurrence_deactivated',
+          fieldName: 'recurrence',
+          oldValue: 'active',
+          newValue: 'inactive',
+          description: 'Recurring task deactivated via bulk reset',
+        },
+      });
+    }
+
+    res.json({
+      success: true,
+      message: 'All recurring tasks have been soft deleted (deactivated)',
+      summary: {
+        tasksDeactivated: updateResult.count,
+      },
+      deactivatedTasks: parentRecurringTasks.map(t => ({
+        id: t.id,
+        title: t.title,
+        recurrenceType: t.recurrenceType,
+        recurrenceActive: false,
+      })),
+    });
+  } catch (error: any) {
+    console.error('[Reset Recurring Tasks] Reset operation failed:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to reset recurring tasks',
+      message: error.message,
+      details: process.env.NODE_ENV === 'development' ? error.stack : undefined,
+    });
+  }
+};
+
+/**
+ * Force stop ALL recurring tasks - HARD DELETE (destructive, irreversible)
+ * This clears all recurrence fields and parent-child relationships
+ * Admin-only operation
+ */
+export const forceStopAllRecurringTasks = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.userId;
+
+    // Only admins can force stop recurring tasks
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true, isSuperAdmin: true },
+    });
+
+    if (user?.role !== 'admin' && !user?.isSuperAdmin) {
+      res.status(403).json({ error: 'Only admins can force stop all recurring tasks' });
+      return;
+    }
+
+    console.log('[Force Stop All Recurring Tasks] Starting hard stop operation...');
+
+    // Find all tasks with recurrence fields
+    const allRecurringTasks = await prisma.task.findMany({
+      where: {
+        OR: [
+          { recurrenceType: { not: null } },
+          { recurrenceRule: { not: null } },
+          { nextRecurrenceDate: { not: null } },
+        ],
+      },
+      select: { id: true, title: true, recurrenceType: true, parentTaskId: true },
+    });
+
+    console.log(`[Force Stop All Recurring Tasks] Found ${allRecurringTasks.length} tasks with recurrence fields`);
+
+    // Find parent tasks (those with recurrenceType and no parentTaskId)
+    const parentTasks = allRecurringTasks.filter(t => t.recurrenceType && !t.parentTaskId);
+    console.log(`[Force Stop All Recurring Tasks] Found ${parentTasks.length} parent recurring tasks`);
+
+    // Find child tasks (those with parentTaskId)
+    const childTasks = await prisma.task.findMany({
+      where: {
+        parentTaskId: { not: null },
+      },
+      select: { id: true, title: true, parentTaskId: true },
+    });
+    console.log(`[Force Stop All Recurring Tasks] Found ${childTasks.length} child tasks`);
+
+    // Clear all recurrence fields from all tasks
+    const clearRecurrenceFields = await prisma.task.updateMany({
+      where: {
+        OR: [
+          { recurrenceType: { not: null } },
+          { recurrenceRule: { not: null } },
+          { nextRecurrenceDate: { not: null } },
+        ],
+      },
+      data: {
+        recurrenceType: null,
+        recurrenceRule: null,
+        nextRecurrenceDate: null,
+        recurrenceActive: false, // Mark recurrence as inactive after hard stop
+      },
+    });
+
+    // Clear parentTaskId from all child tasks
+    const clearParentTaskIds = await prisma.task.updateMany({
+      where: {
+        parentTaskId: { not: null },
+      },
+      data: {
+        parentTaskId: null,
+      },
+    });
+
+    // Create activity logs for parent tasks
+    const activityLogs = [];
+    for (const task of parentTasks) {
+      activityLogs.push(
+        prisma.taskActivity.create({
+          data: {
+            taskId: task.id,
+            userId,
+            action: 'recurrence_stopped',
+            fieldName: 'recurrence',
+            oldValue: task.recurrenceType || 'unknown',
+            newValue: 'stopped',
+            description: 'Recurring task forcefully stopped - all recurrence data cleared',
+          },
+        })
+      );
+    }
+
+    await Promise.all(activityLogs);
+
+    console.log(`[Force Stop All Recurring Tasks] Operation completed successfully`);
+
+    res.json({
+      success: true,
+      message: 'All recurring tasks have been forcefully stopped',
+      warning: 'This operation is irreversible. All recurrence relationships have been permanently removed.',
+      summary: {
+        totalTasksFound: allRecurringTasks.length,
+        recurrenceFieldsCleared: clearRecurrenceFields.count,
+        parentTaskIdsCleared: clearParentTaskIds.count,
+        parentTasksStopped: parentTasks.length,
+        childTasksMadeIndependent: clearParentTaskIds.count,
+        activityLogsCreated: parentTasks.length,
+      },
+    });
+  } catch (error: any) {
+    console.error('[Force Stop All Recurring Tasks] Operation failed:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to force stop all recurring tasks',
+      message: error.message,
+      details: process.env.NODE_ENV === 'development' ? error.stack : undefined,
+    });
+  }
+};
+
+// Request to change due date
+export const requestDueDateChange = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { newDueDate, reason } = req.body;
+
+    if (!newDueDate) {
+      res.status(400).json({ error: 'New due date is required' });
+      return;
+    }
+
+    const task = await prisma.task.findUnique({
+      where: { id },
+      include: {
+        creator: { select: { id: true, name: true, email: true } },
+      },
+    });
+
+    if (!task) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    // Check if user is creator - creators can change directly, no need to request
+    if (task.creatorId === req.user!.userId) {
+      res.status(400).json({ error: 'You are the task creator. You can change the due date directly.' });
+      return;
+    }
+
+    // Parse new due date
+    let parsedNewDueDate: Date;
+    if (typeof newDueDate === 'string') {
+      if (newDueDate.includes('T')) {
+        const datePart = newDueDate.split('T')[0];
+        const [year, month, day] = datePart.split('-').map(Number);
+        parsedNewDueDate = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+      } else {
+        const [year, month, day] = newDueDate.split('-').map(Number);
+        parsedNewDueDate = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+      }
+    } else {
+      const d = new Date(newDueDate);
+      const year = d.getUTCFullYear();
+      const month = d.getUTCMonth();
+      const day = d.getUTCDate();
+      parsedNewDueDate = new Date(Date.UTC(year, month, day, 0, 0, 0, 0));
+    }
+
+    if (isNaN(parsedNewDueDate.getTime())) {
+      res.status(400).json({ error: 'Invalid due date format' });
+      return;
+    }
+
+    // Check if there's already a pending request
+    const existingRequest = await prisma.dueDateChangeRequest.findFirst({
+      where: {
+        taskId: id,
+        status: 'pending',
+      },
+    });
+
+    if (existingRequest) {
+      res.status(400).json({ error: 'A pending due date change request already exists for this task' });
+      return;
+    }
+
+    // Create the request
+    const request = await prisma.dueDateChangeRequest.create({
+      data: {
+        taskId: id,
+        requestedById: req.user!.userId,
+        newDueDate: parsedNewDueDate,
+        reason: reason || null,
+        status: 'pending',
+      },
+      include: {
+        requestedBy: { select: { id: true, name: true, email: true } },
+      },
+    });
+
+    // Create activity log
+    await prisma.taskActivity.create({
+      data: {
+        taskId: id,
+        userId: req.user!.userId,
+        action: 'due_date_change_requested',
+        description: `Requested to change due date from ${task.dueDate ? new Date(task.dueDate).toLocaleDateString() : 'N/A'} to ${parsedNewDueDate.toLocaleDateString()}${reason ? `: ${reason}` : ''}`,
+        fieldName: 'dueDate',
+        oldValue: task.dueDate ? new Date(task.dueDate).toLocaleDateString() : null,
+        newValue: parsedNewDueDate.toLocaleDateString(),
+      },
+    });
+
+    // Notify creator
+    const io = req.app.get('io');
+    const requester = await prisma.user.findUnique({
+      where: { id: req.user!.userId },
+      select: { name: true },
+    });
+    await createNotification({
+      userId: task.creatorId,
+      type: NotificationTypes.DUE_DATE_CHANGE_REQUESTED,
+      title: 'Due Date Change Requested',
+      message: `${requester?.name || 'Someone'} requested to change the due date for "${task.title}" to ${parsedNewDueDate.toLocaleDateString()}`,
+      link: `/tasks/${id}`,
+      metadata: { taskId: id, requestId: request.id },
+    }, io);
+
+    res.status(201).json(request);
+  } catch (error: any) {
+    console.error('Request due date change error:', error);
+    res.status(500).json({ error: 'Failed to create due date change request', details: error.message });
+  }
+};
+
+// Get due date change requests for a task
+export const getDueDateChangeRequests = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+
+    const task = await prisma.task.findUnique({
+      where: { id },
+      select: { id: true, creatorId: true },
+    });
+
+    if (!task) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    // Only creator can see all requests, others can only see their own
+    const where: any = { taskId: id };
+    if (task.creatorId !== req.user!.userId) {
+      where.requestedById = req.user!.userId;
+    }
+
+    const requests = await prisma.dueDateChangeRequest.findMany({
+      where,
+      include: {
+        requestedBy: { select: { id: true, name: true, email: true } },
+        reviewedBy: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    res.json(requests);
+  } catch (error: any) {
+    console.error('Get due date change requests error:', error);
+    res.status(500).json({ error: 'Failed to fetch due date change requests', details: error.message });
+  }
+};
+
+// Approve due date change request
+export const approveDueDateChangeRequest = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id, requestId } = req.params;
+    const { reviewComment } = req.body;
+
+    const task = await prisma.task.findUnique({
+      where: { id },
+      include: {
+        creator: { select: { id: true, name: true, email: true } },
+      },
+    });
+
+    if (!task) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    // Only creator can approve
+    if (task.creatorId !== req.user!.userId) {
+      res.status(403).json({ error: 'Only the task creator can approve due date change requests' });
+      return;
+    }
+
+    const request = await prisma.dueDateChangeRequest.findUnique({
+      where: { id: requestId },
+      include: {
+        requestedBy: { select: { id: true, name: true, email: true } },
+      },
+    });
+
+    if (!request) {
+      res.status(404).json({ error: 'Request not found' });
+      return;
+    }
+
+    if (request.taskId !== id) {
+      res.status(400).json({ error: 'Request does not belong to this task' });
+      return;
+    }
+
+    if (request.status !== 'pending') {
+      res.status(400).json({ error: 'Request has already been processed' });
+      return;
+    }
+
+    // Update request status
+    await prisma.dueDateChangeRequest.update({
+      where: { id: requestId },
+      data: {
+        status: 'approved',
+        reviewedById: req.user!.userId,
+        reviewedAt: new Date(),
+        reviewComment: reviewComment || null,
+      },
+    });
+
+    // Update task due date
+    const oldDueDate = task.dueDate;
+    await prisma.task.update({
+      where: { id },
+      data: {
+        dueDate: request.newDueDate,
+      },
+    });
+
+    // Create activity log
+    await prisma.taskActivity.create({
+      data: {
+        taskId: id,
+        userId: req.user!.userId,
+        action: 'due_date_changed',
+        description: `Due date changed from ${oldDueDate ? new Date(oldDueDate).toLocaleDateString() : 'N/A'} to ${request.newDueDate.toLocaleDateString()} (approved request from ${request.requestedBy.name})${reviewComment ? `: ${reviewComment}` : ''}`,
+        fieldName: 'dueDate',
+        oldValue: oldDueDate ? new Date(oldDueDate).toLocaleDateString() : null,
+        newValue: request.newDueDate.toLocaleDateString(),
+      },
+    });
+
+    // Notify requester
+    const io = req.app.get('io');
+    await createNotification({
+      userId: request.requestedById,
+      type: NotificationTypes.DUE_DATE_CHANGE_APPROVED,
+      title: 'Due Date Change Approved',
+      message: `Your request to change the due date for "${task.title}" has been approved`,
+      link: `/tasks/${id}`,
+      metadata: { taskId: id, requestId: request.id },
+    }, io);
+
+    res.json({ message: 'Due date change request approved', task: await prisma.task.findUnique({ where: { id } }) });
+  } catch (error: any) {
+    console.error('Approve due date change request error:', error);
+    res.status(500).json({ error: 'Failed to approve due date change request', details: error.message });
+  }
+};
+
+// Reject due date change request
+export const rejectDueDateChangeRequest = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id, requestId } = req.params;
+    const { reviewComment } = req.body;
+
+    const task = await prisma.task.findUnique({
+      where: { id },
+    });
+
+    if (!task) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    // Only creator can reject
+    if (task.creatorId !== req.user!.userId) {
+      res.status(403).json({ error: 'Only the task creator can reject due date change requests' });
+      return;
+    }
+
+    const request = await prisma.dueDateChangeRequest.findUnique({
+      where: { id: requestId },
+      include: {
+        requestedBy: { select: { id: true, name: true, email: true } },
+      },
+    });
+
+    if (!request) {
+      res.status(404).json({ error: 'Request not found' });
+      return;
+    }
+
+    if (request.taskId !== id) {
+      res.status(400).json({ error: 'Request does not belong to this task' });
+      return;
+    }
+
+    if (request.status !== 'pending') {
+      res.status(400).json({ error: 'Request has already been processed' });
+      return;
+    }
+
+    // Update request status
+    await prisma.dueDateChangeRequest.update({
+      where: { id: requestId },
+      data: {
+        status: 'rejected',
+        reviewedById: req.user!.userId,
+        reviewedAt: new Date(),
+        reviewComment: reviewComment || null,
+      },
+    });
+
+    // Create activity log
+    await prisma.taskActivity.create({
+      data: {
+        taskId: id,
+        userId: req.user!.userId,
+        action: 'due_date_change_rejected',
+        description: `Rejected request to change due date to ${request.newDueDate.toLocaleDateString()} from ${request.requestedBy.name}${reviewComment ? `: ${reviewComment}` : ''}`,
+        fieldName: 'dueDate',
+        oldValue: null,
+        newValue: null,
+      },
+    });
+
+    // Notify requester
+    const io = req.app.get('io');
+    await createNotification({
+      userId: request.requestedById,
+      type: NotificationTypes.DUE_DATE_CHANGE_REJECTED,
+      title: 'Due Date Change Rejected',
+      message: `Your request to change the due date for "${task.title}" has been rejected${reviewComment ? `: ${reviewComment}` : ''}`,
+      link: `/tasks/${id}`,
+      metadata: { taskId: id, requestId: request.id },
+    }, io);
+
+    res.json({ message: 'Due date change request rejected' });
+  } catch (error: any) {
+    console.error('Reject due date change request error:', error);
+    res.status(500).json({ error: 'Failed to reject due date change request', details: error.message });
   }
 };
