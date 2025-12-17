@@ -2,7 +2,9 @@ import { useMemo, useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
-import StatCard from '../components/admin/StatCard';
+import AdminStatCard from '../components/admin/AdminStatCard';
+import AdminSection from '../components/admin/AdminSection';
+import AdminModuleCard from '../components/admin/AdminModuleCard';
 import UserTable from '../components/admin/UserTable';
 import UserFormModal from '../components/admin/UserFormModal';
 import StatusManager from '../components/admin/StatusManager';
@@ -25,23 +27,17 @@ const AdminPanel = () => {
   const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const [formData, setFormData] = useState<AdminUserPayload>(createEmptyUserPayload());
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(
-    new Set(['users', 'departments', 'roles', 'status', 'flags', 'recurringTasks', 'broadcasts'])
-  );
+  const [activeModule, setActiveModule] = useState<string | null>(null);
   const [allowBackDatedEntries, setAllowBackDatedEntries] = useState(false);
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
 
-  const toggleSection = (sectionId: string) => {
-    setExpandedSections(prev => {
-      const newSet = new Set(prev);
-      if (newSet.has(sectionId)) {
-        newSet.delete(sectionId);
-      } else {
-        newSet.add(sectionId);
-      }
-      return newSet;
-    });
+  const openModule = (moduleId: string) => {
+    setActiveModule(moduleId);
+  };
+
+  const closeModule = () => {
+    setActiveModule(null);
   };
 
   const resetForm = () => {
@@ -161,322 +157,381 @@ const AdminPanel = () => {
 
   if (currentUser?.role !== 'admin') {
     return (
-      <div className="min-h-screen bg-gray-100 flex items-center justify-center">
-        <div className="bg-white p-8 rounded-lg shadow-md">
-          <h2 className="text-2xl font-bold text-red-600">Access Denied</h2>
-          <p className="mt-2">You don't have permission to access this page.</p>
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800 flex items-center justify-center">
+        <div className="bg-white dark:bg-slate-800 p-8 rounded-xl shadow-lg border border-slate-200 dark:border-slate-700">
+          <h2 className="text-2xl font-bold text-red-600 dark:text-red-400">Access Denied</h2>
+          <p className="mt-2 text-slate-600 dark:text-slate-400">You don't have permission to access this page.</p>
         </div>
       </div>
     );
   }
 
-  return (
-    <div className="min-h-screen bg-slate-900 text-slate-100 py-8">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Header */}
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-slate-100">Admin Panel</h1>
-          <p className="mt-2 text-slate-400">Manage users and system settings</p>
-          
-          {/* Approval Templates & Holiday Calendar Buttons */}
-          <div className="mt-4 flex gap-3 flex-wrap">
-            <Link
-              to="/admin/templates"
-              className="inline-flex items-center gap-2 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-4 py-2 text-sm font-medium text-cyan-400 transition-all hover:border-cyan-500/50 hover:bg-cyan-500/20"
-            >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-              Approval Templates
-            </Link>
-            <Link
-              to="/admin/holiday-calendar"
-              className="inline-flex items-center gap-2 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-4 py-2 text-sm font-medium text-cyan-400 transition-all hover:border-cyan-500/50 hover:bg-cyan-500/20"
-            >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-              </svg>
-              Holiday Calendar
-            </Link>
-            <Link
-              to="/admin/cheque-workflows"
-              className="inline-flex items-center gap-2 rounded-lg border border-violet-500/30 bg-violet-500/10 px-4 py-2 text-sm font-medium text-violet-400 transition-all hover:border-violet-500/50 hover:bg-violet-500/20"
-            >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-              Cheque Workflows
-            </Link>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          {stats.map((card) => (
-            <StatCard key={card.title} title={card.title} value={card.value} colorClass={card.color} />
-          ))}
-        </div>
-
-        {/* User Management - Collapsible */}
-        <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm mb-6">
-          <div className="px-6 py-4 border-b border-slate-700 flex justify-between items-center">
+  // If a module is active, show the dedicated module view
+  if (activeModule) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          {/* Module Header with Back Button */}
+          <div className="mb-6">
             <button
-              onClick={() => toggleSection('users')}
-              className="flex-1 flex justify-between items-center hover:bg-slate-700/30 transition -mx-6 -my-4 px-6 py-4"
+              onClick={closeModule}
+              className="flex items-center gap-2 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 mb-4 transition-colors group"
             >
-              <h2 className="text-xl font-semibold text-slate-100">User Management</h2>
-              <svg
-                className={`h-5 w-5 text-slate-400 transition-transform ${
-                  expandedSections.has('users') ? 'rotate-90' : ''
-                }`}
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              <svg className="w-5 h-5 transition-transform group-hover:-translate-x-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
               </svg>
+              <span className="font-medium">Back to Admin Panel</span>
             </button>
-            {expandedSections.has('users') && (
-              <button
-                onClick={openCreateModal}
-                className="bg-cyan-500 hover:bg-cyan-600 text-white px-4 py-2 rounded-md font-medium transition text-sm ml-4"
-              >
-                + Add New User
-              </button>
-            )}
-          </div>
-          {expandedSections.has('users') && (
-            <div className="p-6">
-              {loading ? (
-                <div className="p-8 text-center">
-                  <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-cyan-400 mx-auto"></div>
-                  <p className="mt-4 text-slate-400">Loading users...</p>
-                </div>
-              ) : error ? (
-                <div className="p-8 text-center text-rose-400">{error}</div>
-              ) : (
-                <UserTable
-                  users={users}
-                  onEdit={openEditModal}
-                  onDelete={handleDeleteUser}
-                  currentUserId={currentUser?.id}
-                />
+            <div className="flex items-center justify-between">
+              <div>
+                <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+                  {activeModule === 'users' && 'User Management'}
+                  {activeModule === 'roles' && 'Role Management'}
+                  {activeModule === 'departments' && 'Department Management'}
+                  {activeModule === 'status' && 'Status Manager'}
+                  {activeModule === 'flags' && 'Flag Manager'}
+                  {activeModule === 'taskSettings' && 'Task Settings'}
+                  {activeModule === 'recurringTasks' && 'Recurring Tasks Management'}
+                  {activeModule === 'broadcasts' && 'Broadcast Messages'}
+                </h1>
+                <p className="mt-2 text-slate-600 dark:text-slate-400">
+                  {activeModule === 'users' && 'Manage users, activation, and credentials'}
+                  {activeModule === 'roles' && 'Configure user roles and permissions'}
+                  {activeModule === 'departments' && 'Organize users into departments'}
+                  {activeModule === 'status' && 'Configure task statuses and workflows'}
+                  {activeModule === 'flags' && 'Manage priority flags and task labels'}
+                  {activeModule === 'taskSettings' && 'Configure task behavior and rules'}
+                  {activeModule === 'recurringTasks' && 'Manage recurring task configurations'}
+                  {activeModule === 'broadcasts' && 'Send system-wide announcements to users'}
+                </p>
+              </div>
+              {activeModule === 'users' && (
+                <button
+                  onClick={openCreateModal}
+                  className="bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 text-white px-4 py-2 rounded-lg font-medium transition text-sm shadow-sm"
+                >
+                  + Add New User
+                </button>
               )}
             </div>
-          )}
-        </div>
-
-        {/* Status Manager & Flag Manager - Collapsible */}
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-6">
-          <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm">
-            <button
-              onClick={() => toggleSection('status')}
-              className="w-full px-6 py-4 border-b border-slate-700 flex justify-between items-center hover:bg-slate-700/30 transition"
-            >
-              <h2 className="text-xl font-semibold text-slate-100">Status Manager</h2>
-              <svg
-                className={`h-5 w-5 text-slate-400 transition-transform ${
-                  expandedSections.has('status') ? 'rotate-90' : ''
-                }`}
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
-            {expandedSections.has('status') && (
-              <div>
-                <StatusManager />
-              </div>
-            )}
           </div>
 
-          <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm">
-            <button
-              onClick={() => toggleSection('flags')}
-              className="w-full px-6 py-4 border-b border-slate-700 flex justify-between items-center hover:bg-slate-700/30 transition"
-            >
-              <h2 className="text-xl font-semibold text-slate-100">Flag Manager</h2>
-              <svg
-                className={`h-5 w-5 text-slate-400 transition-transform ${
-                  expandedSections.has('flags') ? 'rotate-90' : ''
-                }`}
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
-            {expandedSections.has('flags') && (
-              <div>
-                <FlagManager />
-              </div>
+          {/* Module Content */}
+          <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm p-6">
+            {activeModule === 'users' && (
+              <>
+                {loading ? (
+                  <div className="p-8 text-center">
+                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 dark:border-indigo-400 mx-auto"></div>
+                    <p className="mt-4 text-slate-600 dark:text-slate-400">Loading users...</p>
+                  </div>
+                ) : error ? (
+                  <div className="p-8 text-center text-red-600 dark:text-red-400">{error}</div>
+                ) : (
+                  <div className="bg-slate-50 dark:bg-slate-900/50 rounded-lg p-4">
+                    <UserTable
+                      users={users}
+                      onEdit={openEditModal}
+                      onDelete={handleDeleteUser}
+                      currentUserId={currentUser?.id}
+                    />
+                  </div>
+                )}
+              </>
             )}
-          </div>
-        </div>
 
-        {/* Department Manager & Role Manager - Collapsible */}
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-6">
-          <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm">
-            <button
-              onClick={() => toggleSection('departments')}
-              className="w-full px-6 py-4 border-b border-slate-700 flex justify-between items-center hover:bg-slate-700/30 transition"
-            >
-              <h2 className="text-xl font-semibold text-slate-100">Department Management</h2>
-              <svg
-                className={`h-5 w-5 text-slate-400 transition-transform ${
-                  expandedSections.has('departments') ? 'rotate-90' : ''
-                }`}
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
-            {expandedSections.has('departments') && (
-              <div>
-                <DepartmentManager />
-              </div>
-            )}
-          </div>
-
-          <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm">
-            <button
-              onClick={() => toggleSection('roles')}
-              className="w-full px-6 py-4 border-b border-slate-700 flex justify-between items-center hover:bg-slate-700/30 transition"
-            >
-              <h2 className="text-xl font-semibold text-slate-100">Role Management</h2>
-              <svg
-                className={`h-5 w-5 text-slate-400 transition-transform ${
-                  expandedSections.has('roles') ? 'rotate-90' : ''
-                }`}
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
-            {expandedSections.has('roles') && (
-              <div>
+            {activeModule === 'roles' && (
+              <div className="bg-slate-50 dark:bg-slate-900/50 rounded-lg p-4">
                 <RoleManager />
               </div>
             )}
+
+            {activeModule === 'departments' && (
+              <div className="bg-slate-50 dark:bg-slate-900/50 rounded-lg p-4">
+                <DepartmentManager />
+              </div>
+            )}
+
+            {activeModule === 'status' && (
+              <div className="bg-slate-50 dark:bg-slate-900/50 rounded-lg p-4">
+                <StatusManager />
+              </div>
+            )}
+
+            {activeModule === 'flags' && (
+              <div className="bg-slate-50 dark:bg-slate-900/50 rounded-lg p-4">
+                <FlagManager />
+              </div>
+            )}
+
+            {activeModule === 'taskSettings' && (
+              <div className="bg-slate-50 dark:bg-slate-900/50 rounded-lg p-4">
+                {settingsLoading ? (
+                  <div className="text-center py-4">
+                    <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-indigo-600 dark:border-indigo-400 mx-auto"></div>
+                    <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Loading settings...</p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between p-4 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      <div className="flex-1">
+                        <label htmlFor="backDatedEntries" className="block text-sm font-medium text-slate-900 dark:text-slate-100 cursor-pointer">
+                          Allow Back-Dated Task Creation
+                        </label>
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                          When enabled, users can create tasks with start dates or due dates in the past. When disabled, only future dates are allowed.
+                        </p>
+                      </div>
+                      <div className="ml-4">
+                        <label className="relative inline-flex items-center cursor-pointer">
+                          <input
+                            type="checkbox"
+                            id="backDatedEntries"
+                            checked={allowBackDatedEntries}
+                            onChange={(e) => handleToggleBackDatedEntries(e.target.checked)}
+                            disabled={settingsSaving}
+                            className="sr-only peer"
+                          />
+                          <div className="w-11 h-6 bg-slate-300 dark:bg-slate-600 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 dark:peer-focus:ring-indigo-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600 dark:peer-checked:bg-indigo-500"></div>
+                        </label>
+                      </div>
+                    </div>
+                    {settingsSaving && (
+                      <div className="text-center py-2">
+                        <span className="text-xs text-indigo-600 dark:text-indigo-400">Saving...</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeModule === 'recurringTasks' && (
+              <div className="bg-slate-50 dark:bg-slate-900/50 rounded-lg p-4">
+                <RecurringTasksManager />
+              </div>
+            )}
+
+            {activeModule === 'broadcasts' && (
+              <div className="bg-slate-50 dark:bg-slate-900/50 rounded-lg p-4">
+                <BroadcastManager />
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Recurring Tasks Management - Collapsible */}
-        <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm mb-6">
-          <button
-            onClick={() => toggleSection('recurringTasks')}
-            className="w-full px-6 py-4 border-b border-slate-700 flex justify-between items-center hover:bg-slate-700/30 transition"
-          >
-            <h2 className="text-xl font-semibold text-slate-100">Recurring Tasks Management</h2>
-            <svg
-              className={`h-5 w-5 text-slate-400 transition-transform ${
-                expandedSections.has('recurringTasks') ? 'rotate-90' : ''
-              }`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
-          {expandedSections.has('recurringTasks') && (
-            <div className="p-6">
-              <RecurringTasksManager />
-            </div>
-          )}
+        <UserFormModal
+          isOpen={modalOpen}
+          onClose={closeModal}
+          onSubmit={handleSubmit}
+          formData={formData}
+          onInputChange={handleInputChange}
+          isEditMode={modalMode === 'edit'}
+        />
+      </div>
+    );
+  }
+
+  // Main Admin Panel View (Module Cards)
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800 py-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {/* Header */}
+        <div className="mb-10">
+          <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100 mb-2">Admin Control Panel</h1>
+          <p className="text-slate-600 dark:text-slate-400">System configuration and governance center</p>
         </div>
 
-        {/* Task Settings - Collapsible */}
-        <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm">
-          <button
-            onClick={() => toggleSection('taskSettings')}
-            className="w-full px-6 py-4 border-b border-slate-700 flex justify-between items-center hover:bg-slate-700/30 transition"
-          >
-            <h2 className="text-xl font-semibold text-slate-100">Task Settings</h2>
-            <svg
-              className={`h-5 w-5 text-slate-400 transition-transform ${
-                expandedSections.has('taskSettings') ? 'rotate-90' : ''
-              }`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
-          {expandedSections.has('taskSettings') && (
-            <div className="p-6">
-              {settingsLoading ? (
-                <div className="text-center py-4">
-                  <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-cyan-400 mx-auto"></div>
-                  <p className="mt-2 text-sm text-slate-400">Loading settings...</p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between p-4 rounded-lg bg-slate-700/30 border border-slate-600">
-                    <div className="flex-1">
-                      <label htmlFor="backDatedEntries" className="block text-sm font-medium text-slate-200 cursor-pointer">
-                        Allow Back-Dated Task Creation
-                      </label>
-                      <p className="mt-1 text-xs text-slate-400">
-                        When enabled, users can create tasks with start dates or due dates in the past. When disabled, only future dates are allowed.
-                      </p>
-                    </div>
-                    <div className="ml-4">
-                      <label className="relative inline-flex items-center cursor-pointer">
-                        <input
-                          type="checkbox"
-                          id="backDatedEntries"
-                          checked={allowBackDatedEntries}
-                          onChange={(e) => handleToggleBackDatedEntries(e.target.checked)}
-                          disabled={settingsSaving}
-                          className="sr-only peer"
-                        />
-                        <div className="w-11 h-6 bg-slate-600 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-cyan-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-cyan-500"></div>
-                      </label>
-                    </div>
-                  </div>
-                  {settingsSaving && (
-                    <div className="text-center py-2">
-                      <span className="text-xs text-cyan-400">Saving...</span>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+        {/* Admin Overview - Stats */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-10">
+          {stats.map((stat) => (
+            <AdminStatCard
+              key={stat.title}
+              title={stat.title}
+              value={stat.value}
+              colorClass={stat.color}
+            />
+          ))}
         </div>
 
-        {/* Broadcast Manager - Collapsible */}
-        <div className="bg-slate-800/60 rounded-lg shadow-lg border border-slate-700 backdrop-blur-sm mb-6">
-          <button
-            onClick={() => toggleSection('broadcasts')}
-            className="w-full px-6 py-4 border-b border-slate-700 flex justify-between items-center hover:bg-slate-700/30 transition"
-          >
-            <h2 className="text-xl font-semibold text-slate-100">Broadcast Messages</h2>
-            <svg
-              className={`h-5 w-5 text-slate-400 transition-transform ${
-                expandedSections.has('broadcasts') ? 'rotate-90' : ''
-              }`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
-          {expandedSections.has('broadcasts') && (
-            <div>
-              <BroadcastManager />
-            </div>
-          )}
-        </div>
+        {/* Section A: User & Org Governance */}
+        <AdminSection
+          title="Organisation & Access"
+          subtitle="Users, roles, departments, and access control"
+        >
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+              </svg>
+            }
+            title="User Management"
+            description="Manage users, activation, and credentials"
+            onClick={() => openModule('users')}
+          />
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z" />
+              </svg>
+            }
+            title="Role Management"
+            description="Configure user roles and permissions"
+            onClick={() => openModule('roles')}
+          />
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+              </svg>
+            }
+            title="Department Management"
+            description="Organize users into departments"
+            onClick={() => openModule('departments')}
+          />
+        </AdminSection>
+
+        {/* Section B: Task System Configuration */}
+        <AdminSection
+          title="Task Engine Settings"
+          subtitle="Define how tasks behave across the organisation"
+        >
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
+              </svg>
+            }
+            title="Status Manager"
+            description="Configure task statuses and workflows"
+            onClick={() => openModule('status')}
+          />
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+              </svg>
+            }
+            title="Flag Manager"
+            description="Manage priority flags and task labels"
+            onClick={() => openModule('flags')}
+          />
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+            }
+            title="Task Settings"
+            description="Configure task behavior and rules"
+            onClick={() => openModule('taskSettings')}
+          />
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+            }
+            title="Recurring Tasks"
+            description="Manage recurring task configurations"
+            onClick={() => openModule('recurringTasks')}
+          />
+        </AdminSection>
+
+        {/* Section C: Communication & Control */}
+        <AdminSection
+          title="Communication & Governance"
+          subtitle="System-wide messaging and announcements"
+        >
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" />
+              </svg>
+            }
+            title="Broadcast Messages"
+            description="Send system-wide announcements to users"
+            onClick={() => openModule('broadcasts')}
+          />
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+            }
+            title="Approval Templates"
+            description="Configure approval workflow templates"
+            to="/admin/templates"
+          />
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+            }
+            title="Holiday Calendar"
+            description="Manage organization holidays and non-working days"
+            to="/admin/holiday-calendar"
+          />
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+            }
+            title="Cheque Workflows"
+            description="Configure cheque approval workflows"
+            to="/admin/cheque-workflows"
+          />
+        </AdminSection>
+
+        {/* Section D: Advanced / Future Ready */}
+        <AdminSection
+          title="Advanced Controls"
+          subtitle="Extended governance and compliance features"
+        >
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z" />
+              </svg>
+            }
+            title="Rewards & Discipline"
+            description="Employee recognition and performance management"
+            comingSoon={true}
+          />
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            }
+            title="SLA Rules"
+            description="Configure service level agreements and thresholds"
+            comingSoon={true}
+          />
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+            }
+            title="Audit Logs"
+            description="View system activity and compliance records"
+            comingSoon={true}
+          />
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+            }
+            title="Document Control"
+            description="Manage document workflows and approvals"
+            comingSoon={true}
+          />
+        </AdminSection>
       </div>
 
       <UserFormModal
@@ -492,5 +547,3 @@ const AdminPanel = () => {
 };
 
 export default AdminPanel;
-
-

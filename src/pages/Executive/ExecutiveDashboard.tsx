@@ -1,0 +1,383 @@
+import { useEffect, useState } from 'react';
+import { useAuth } from '../../contexts/AuthContext';
+import api from '../../services/api';
+import ConfidenceHeader from '../../components/executive/ConfidenceHeader';
+import SlaKpiCard from '../../components/executive/SlaKpiCard';
+import PendingWithWhomPanel from '../../components/executive/PendingWithWhomPanel';
+import DepartmentHealthMatrix from '../../components/executive/DepartmentHealthMatrix';
+import RiskAlertsPanel from '../../components/executive/RiskAlertsPanel';
+import SlaDrillDownModal from '../../components/executive/SlaDrillDownModal';
+
+interface SlaSummary {
+  systemHealth: string;
+  currentTime: string;
+  tasksTouchedToday: {
+    created: number;
+    approved: number;
+    completed: number;
+    total: number;
+  };
+  avgApprovalTurnaround: number;
+}
+
+interface OpenBeyondSla {
+  count: number;
+  slaDays: number;
+  tasks: Array<{
+    id: string;
+    title: string;
+    department: string;
+    currentOwner: string;
+    openSince: number;
+  }>;
+}
+
+interface Overdue {
+  count: number;
+  slaDays: number;
+  tasks: Array<{
+    id: string;
+    title: string;
+    assignedTo: string;
+    dueDate: string | null;
+    overdueBy: number;
+    severity: 'critical' | 'high' | 'medium';
+    department: string;
+  }>;
+}
+
+interface PendingApprovals {
+  total: number;
+  breakdown: {
+    lessThan1Day: number;
+    oneToThreeDays: number;
+    moreThan3Days: number;
+  };
+  pendingWithWhom: Array<{
+    approverId: string;
+    approverName: string;
+    approverRole: string;
+    pendingCount: number;
+    longestPending: number;
+  }>;
+}
+
+interface PendingDocs {
+  count: number;
+  documents: Array<{
+    id: string;
+    documentName: string;
+    pendingWith: string;
+    pendingWithRole: string;
+    daysPending: number;
+  }>;
+}
+
+interface PendingWithWhom {
+  items: Array<{
+    approverId: string;
+    name: string;
+    role: string;
+    email: string;
+    pendingItems: number;
+    longestPending: number;
+    taskCount: number;
+    docCount: number;
+  }>;
+}
+
+interface DepartmentHealth {
+  departments: Array<{
+    id: string;
+    name: string;
+    openBeyondSla: number;
+    overdueBeyondSla: number;
+    pendingApprovals: number;
+    status: 'good' | 'warning' | 'critical';
+    statusLabel: string;
+  }>;
+  summary: {
+    total: number;
+    good: number;
+    warning: number;
+    critical: number;
+  };
+}
+
+interface DrillDownData {
+  type: 'open' | 'overdue' | 'approvals' | 'docs' | 'department';
+  title: string;
+  items: any[];
+}
+
+const ExecutiveDashboard = () => {
+  const { user } = useAuth();
+  const [loading, setLoading] = useState(true);
+  const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
+  const [slaSummary, setSlaSummary] = useState<SlaSummary | null>(null);
+  const [openBeyondSla, setOpenBeyondSla] = useState<OpenBeyondSla | null>(null);
+  const [overdue, setOverdue] = useState<Overdue | null>(null);
+  const [pendingApprovals, setPendingApprovals] = useState<PendingApprovals | null>(null);
+  const [pendingDocs, setPendingDocs] = useState<PendingDocs | null>(null);
+  const [pendingWithWhom, setPendingWithWhom] = useState<PendingWithWhom | null>(null);
+  const [departmentHealth, setDepartmentHealth] = useState<DepartmentHealth | null>(null);
+  const [drillDownData, setDrillDownData] = useState<DrillDownData | null>(null);
+  const [showDrillDown, setShowDrillDown] = useState(false);
+
+  const fetchAllData = async () => {
+    try {
+      setLoading(true);
+      const [
+        slaSummaryRes,
+        openBeyondSlaRes,
+        overdueRes,
+        pendingApprovalsRes,
+        pendingDocsRes,
+        pendingWithWhomRes,
+        departmentHealthRes,
+      ] = await Promise.all([
+        api.executive.getSlaSummary(),
+        api.executive.getOpenBeyondSla(),
+        api.executive.getOverdue(),
+        api.executive.getPendingApprovals(),
+        api.executive.getPendingDocs(),
+        api.executive.getPendingWithWhom(),
+        api.executive.getDepartmentHealth(),
+      ]);
+
+      setSlaSummary(slaSummaryRes.data);
+      setOpenBeyondSla(openBeyondSlaRes.data);
+      setOverdue(overdueRes.data);
+      setPendingApprovals(pendingApprovalsRes.data);
+      setPendingDocs(pendingDocsRes.data);
+      // Ensure pendingWithWhom has the correct structure
+      setPendingWithWhom(
+        pendingWithWhomRes.data && pendingWithWhomRes.data.items
+          ? pendingWithWhomRes.data
+          : { items: [] }
+      );
+      setDepartmentHealth(departmentHealthRes.data);
+      setLastRefresh(new Date());
+    } catch (error: any) {
+      console.error('Failed to fetch executive dashboard:', error);
+      // Set empty data on error to prevent crashes
+      setPendingWithWhom({ items: [] });
+      setDepartmentHealth({ departments: [], summary: { total: 0, good: 0, warning: 0, critical: 0 } });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAllData();
+    // Auto-refresh every 60 seconds
+    const interval = setInterval(fetchAllData, 60000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const handleKpiClick = (type: string, data: any) => {
+    let drillDown: DrillDownData | null = null;
+
+    switch (type) {
+      case 'open':
+        drillDown = {
+          type: 'open',
+          title: 'Tasks Open Beyond SLA',
+          items: openBeyondSla?.tasks || [],
+        };
+        break;
+      case 'overdue':
+        drillDown = {
+          type: 'overdue',
+          title: 'Overdue Tasks',
+          items: overdue?.tasks || [],
+        };
+        break;
+      case 'approvals':
+        drillDown = {
+          type: 'approvals',
+          title: 'Pending Approvals',
+          items: pendingApprovals?.pendingWithWhom || [],
+        };
+        break;
+      case 'docs':
+        drillDown = {
+          type: 'docs',
+          title: 'Pending Documents',
+          items: pendingDocs?.documents || [],
+        };
+        break;
+    }
+
+    if (drillDown) {
+      setDrillDownData(drillDown);
+      setShowDrillDown(true);
+    }
+  };
+
+  const handleDepartmentClick = (dept: any) => {
+    setDrillDownData({
+      type: 'department',
+      title: `${dept.name} - Details`,
+      items: [dept],
+    });
+    setShowDrillDown(true);
+  };
+
+  const handlePendingWithWhomClick = (item: any) => {
+    setDrillDownData({
+      type: 'approvals',
+      title: `Pending Items with ${item.name}`,
+      items: item.items || [],
+    });
+    setShowDrillDown(true);
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800">
+        <div className="flex h-screen items-center justify-center">
+          <div className="flex flex-col items-center gap-4">
+            <div className="h-12 w-12 animate-spin rounded-full border-4 border-indigo-500 dark:border-indigo-400 border-t-transparent" />
+            <p className="text-slate-600 dark:text-slate-400">Loading executive dashboard...</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800">
+      {/* Modern Header with Glassmorphism */}
+      <header className="sticky top-0 z-50 border-b border-slate-200/80 dark:border-slate-700/50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl shadow-sm">
+        <div className="mx-auto max-w-7xl px-6 py-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Executive Dashboard</h1>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                Welcome back, {user?.name || 'Executive'} • Last updated:{' '}
+                {lastRefresh.toLocaleTimeString()}
+              </p>
+            </div>
+            <button
+              onClick={fetchAllData}
+              className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 transition-colors hover:bg-slate-50 dark:hover:bg-slate-700/50 shadow-sm"
+            >
+              <svg
+                className="h-4 w-4"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                />
+              </svg>
+              Refresh
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto max-w-7xl px-6 py-8">
+        {/* Executive Confidence Header */}
+        {slaSummary && (
+          <div className="mb-8">
+            <ConfidenceHeader data={slaSummary} />
+          </div>
+        )}
+
+        {/* SLA Risk KPI Cards */}
+        <div className="mb-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <SlaKpiCard
+            title="Open Tasks > 2 Days"
+            value={openBeyondSla?.count || 0}
+            subText="Open beyond SLA"
+            color="red"
+            onClick={() => handleKpiClick('open', openBeyondSla)}
+            slaDays={openBeyondSla?.slaDays}
+          />
+          <SlaKpiCard
+            title="Overdue Tasks > 3 Days"
+            value={overdue?.count || 0}
+            subText="Needs attention"
+            color="red"
+            onClick={() => handleKpiClick('overdue', overdue)}
+            slaDays={overdue?.slaDays}
+            severity={overdue?.tasks[0]?.severity}
+          />
+          <SlaKpiCard
+            title="Pending Approvals"
+            value={pendingApprovals?.total || 0}
+            subText="Awaiting action"
+            color="amber"
+            onClick={() => handleKpiClick('approvals', pendingApprovals)}
+            breakdown={pendingApprovals?.breakdown}
+          />
+          <SlaKpiCard
+            title="Pending Documents"
+            value={pendingDocs?.count || 0}
+            subText="Awaiting approval"
+            color="amber"
+            onClick={() => handleKpiClick('docs', pendingDocs)}
+          />
+          <SlaKpiCard
+            title="Tasks in Resubmission"
+            value={0}
+            subText="Under control"
+            color="green"
+          />
+        </div>
+
+        {/* Main Dashboard Grid */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          {/* Left Column - Pending With Whom */}
+          <div className="lg:col-span-2 space-y-6">
+            {pendingWithWhom && (
+              <PendingWithWhomPanel
+                data={pendingWithWhom}
+                onItemClick={handlePendingWithWhomClick}
+              />
+            )}
+
+            {departmentHealth && (
+              <DepartmentHealthMatrix
+                data={departmentHealth}
+                onDepartmentClick={handleDepartmentClick}
+              />
+            )}
+          </div>
+
+          {/* Right Column - Risk Alerts */}
+          <div>
+            <RiskAlertsPanel
+              openBeyondSla={openBeyondSla}
+              overdue={overdue}
+              pendingApprovals={pendingApprovals}
+              departmentHealth={departmentHealth}
+              onAlertClick={handleKpiClick}
+            />
+          </div>
+        </div>
+      </main>
+
+      {/* Drill-down Modal */}
+      {showDrillDown && drillDownData && (
+        <SlaDrillDownModal
+          data={drillDownData}
+          onClose={() => {
+            setShowDrillDown(false);
+            setDrillDownData(null);
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+export default ExecutiveDashboard;
+

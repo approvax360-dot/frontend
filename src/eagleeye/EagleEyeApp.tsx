@@ -18,6 +18,9 @@ import TestLogin from '../pages/TestLogin';
 import MyTasksPage from '../pages/MyTasksPage';
 import DocumentsPage from '../pages/DocumentsPage';
 
+// Lazy load executive dashboard
+const ExecutiveDashboard = lazy(() => import('../pages/Executive/ExecutiveDashboard'));
+
 // Lazy load cheque module - only loads when user navigates to cheque routes
 const ChequeCreate = lazy(() => import('../pages/Cheques/ChequeCreate'));
 const ReceptionDashboard = lazy(() => import('../pages/Reception/ReceptionDashboard'));
@@ -76,6 +79,16 @@ const RoleRoute = ({
   return <>{children}</>;
 };
 
+const ExecutiveRoute = ({ children }: { children: ReactNode }) => {
+  const { isAuthenticated, user } = useAuth();
+  if (!isAuthenticated) return <Navigate to="/login" />;
+  const executiveRoles = ['admin', 'director', 'cfo', 'hod'];
+  if (!user?.role || !executiveRoles.includes(user.role)) {
+    return <Navigate to="/workspace" />;
+  }
+  return <>{children}</>;
+};
+
 const EagleEyeApp = () => {
   return (
     <Routes>
@@ -104,6 +117,25 @@ const EagleEyeApp = () => {
           }
         >
           <Route path="/workspace" element={<EagleEyeHome />} />
+          <Route
+            path="/workspace/executive"
+            element={
+              <ExecutiveRoute>
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-screen items-center justify-center">
+                      <div className="text-center">
+                        <div className="mb-4 text-4xl animate-spin">⚙️</div>
+                        <p className="text-slate-600">Loading executive dashboard...</p>
+                      </div>
+                    </div>
+                  }
+                >
+                  <ExecutiveDashboard />
+                </Suspense>
+              </ExecutiveRoute>
+            }
+          />
           <Route path="/approval-bucket" element={<ApprovalBucket />} />
           <Route path="/resubmission" element={<ResubmissionBucket />} />
           <Route path="/waiting-on" element={<WaitingOn />} />

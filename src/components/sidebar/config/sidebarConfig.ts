@@ -65,6 +65,22 @@ export const sidebarConfig = {
       roles: ['accounts', 'director', 'reception', 'admin'],
     },
     {
+      id: 'executive',
+      name: 'Executive View',
+      icon: '📊',
+      defaultPath: '/workspace/executive',
+      defaultExpanded: true,
+      items: [
+        { 
+          name: 'Control Tower', 
+          path: '/workspace/executive', 
+          icon: '📊',
+          roles: ['admin', 'director', 'cfo', 'hod']
+        },
+      ],
+      roles: ['admin', 'director', 'cfo', 'hod'],
+    },
+    {
       id: 'admin',
       name: 'Admin',
       icon: '⚙️',

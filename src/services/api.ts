@@ -143,6 +143,17 @@ const api = {
     });
     return response.data;
   },
+
+  // Executive Dashboard APIs
+  executive: {
+    getSlaSummary: () => api.get('/executive/sla-summary'),
+    getOpenBeyondSla: () => api.get('/executive/open-beyond-sla'),
+    getOverdue: () => api.get('/executive/overdue'),
+    getPendingApprovals: () => api.get('/executive/pending-approvals'),
+    getPendingDocs: () => api.get('/executive/pending-docs'),
+    getPendingWithWhom: () => api.get('/executive/pending-with-whom'),
+    getDepartmentHealth: () => api.get('/executive/department-health'),
+  },
 };
 
 export default api;

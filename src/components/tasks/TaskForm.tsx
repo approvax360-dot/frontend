@@ -327,7 +327,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
               : [...prev.weekdays, weekday],
           };
         });
-      };
+    };
 
     const toggleReminderWeekday = (weekday: string) => {
         setReminder((prev) => {

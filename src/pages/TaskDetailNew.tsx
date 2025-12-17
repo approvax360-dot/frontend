@@ -1574,7 +1574,7 @@ const TaskDetailNew = () => {
                 <div className="mt-1">
                   <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
                     {parseReminderSummary(task.reminderType, task.reminderFrequency, task.reminderRule)}
-                  </p>
+                </p>
                   {/* Show additional reminder details if available */}
                   {task.reminderType && task.reminderType !== 'none' && task.reminderRule && (() => {
                     try {
