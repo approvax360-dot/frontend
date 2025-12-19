@@ -2,11 +2,15 @@ import { useState, useEffect } from 'react';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import SearchableUserSelect from './SearchableUserSelect';
+import { format } from 'date-fns';
 
 interface ChecklistItem {
   id: string;
   title: string;
+  description?: string | null;
   completed: boolean;
+  completedAt?: string | null;
+  completedBy?: { id: string; name: string; email: string } | null;
   userId: string;
   user: { id: string; name: string; email: string };
   assigneeId?: string | null;
@@ -34,6 +38,11 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [editingAssigneeId, setEditingAssigneeId] = useState('');
+  // Bulk update state
+  const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
+  const [showBulkUpdateModal, setShowBulkUpdateModal] = useState(false);
+  const [bulkUpdateDescription, setBulkUpdateDescription] = useState('');
+  const [bulkUpdateBusy, setBulkUpdateBusy] = useState(false);
 
   useEffect(() => {
     fetchChecklistItems();
@@ -41,10 +50,21 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
 
   const fetchChecklistItems = async () => {
     try {
+      setLoading(true);
+      console.log('[ChecklistCard] Fetching items for taskId:', taskId);
       const response = await api.get(`/tasks/${taskId}/checklist`);
+      console.log('[ChecklistCard] Fetched items:', response.data);
       setItems(response.data || []);
-    } catch (error) {
-      console.error('Failed to fetch checklist items:', error);
+    } catch (error: any) {
+      console.error('[ChecklistCard] Failed to fetch checklist items:', error);
+      console.error('[ChecklistCard] Error response:', error.response?.data);
+      console.error('[ChecklistCard] Status:', error.response?.status);
+      // Show error to user instead of silently failing
+      if (error.response?.status === 403) {
+        console.warn('[ChecklistCard] Access denied to checklist items');
+      } else if (error.response?.status === 404) {
+        console.warn('[ChecklistCard] Task not found');
+      }
       setItems([]);
     } finally {
       setLoading(false);
@@ -178,6 +198,99 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
     setEditingAssigneeId('');
   };
 
+  // Selection handlers
+  const handleSelectItem = (itemId: string) => {
+    const newSelected = new Set(selectedItems);
+    if (newSelected.has(itemId)) {
+      newSelected.delete(itemId);
+    } else {
+      newSelected.add(itemId);
+    }
+    setSelectedItems(newSelected);
+  };
+
+  const handleSelectAll = () => {
+    if (selectedItems.size === items.length) {
+      setSelectedItems(new Set());
+    } else {
+      setSelectedItems(new Set(items.map(i => i.id)));
+    }
+  };
+
+  const handleOpenBulkUpdate = () => {
+    setShowBulkUpdateModal(true);
+    setBulkUpdateDescription('');
+  };
+
+  const handleCloseBulkUpdate = () => {
+    setShowBulkUpdateModal(false);
+    setBulkUpdateDescription('');
+    setSelectedItems(new Set());
+  };
+
+  const handleBulkUpdate = async () => {
+    if (bulkUpdateBusy || selectedItems.size === 0) return;
+    
+    setBulkUpdateBusy(true);
+    try {
+      const selectedArray = Array.from(selectedItems);
+      const description = bulkUpdateDescription.trim() || null;
+      
+      // Update all selected items in parallel
+      const updatePromises = selectedArray.map(itemId =>
+        api.patch(`/tasks/${taskId}/checklist/${itemId}`, {
+          description: description,
+          completed: true, // Always mark as completed when bulk updating
+        })
+      );
+
+      const responses = await Promise.all(updatePromises);
+      
+      // Create a map of itemId to updated item
+      const updatedItemsMap = new Map<string, ChecklistItem>();
+      selectedArray.forEach((itemId, index) => {
+        if (responses[index]?.data) {
+          updatedItemsMap.set(itemId, responses[index].data);
+        }
+      });
+      
+      // Update local state
+      const updatedItems = items.map(item => {
+        if (updatedItemsMap.has(item.id)) {
+          return updatedItemsMap.get(item.id)!;
+        }
+        return item;
+      });
+      
+      setItems(updatedItems);
+      handleCloseBulkUpdate();
+      
+      if (onItemsChange) {
+        try {
+          await onItemsChange();
+        } catch (callbackError) {
+          console.error('Error in onItemsChange callback:', callbackError);
+        }
+      }
+    } catch (error: any) {
+      console.error('Bulk update error:', error);
+      alert(error.response?.data?.error || 'Failed to update checklist items');
+    } finally {
+      setBulkUpdateBusy(false);
+    }
+  };
+
+  const formatDate = (value?: string | null) => {
+    if (!value) return '';
+    try {
+      const date = new Date(value);
+      if (isNaN(date.getTime())) return '';
+      return format(date, 'MMM dd, yyyy • HH:mm');
+    } catch (error) {
+      return '';
+    }
+  };
+
   const completedCount = items.filter(i => i.completed).length;
   const totalCount = items.length;
   const progress = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
@@ -205,6 +318,16 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
             </p>
           )}
         </div>
+        {/* Bulk Update Button - appears when items are selected */}
+        {selectedItems.size > 0 && (
+          <button
+            type="button"
+            onClick={handleOpenBulkUpdate}
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:bg-indigo-500 dark:hover:bg-indigo-600"
+          >
+            Update Selected ({selectedItems.size})
+          </button>
+        )}
       </header>
 
       <div className="px-3 py-2 sm:px-6 sm:py-4">
@@ -228,8 +351,8 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
             </p>
           ) : (
             items.map((item, index) => (
+              <div key={item.id}>
               <div
-                key={item.id}
                 className={`group flex items-center gap-2 rounded px-2 py-1.5 transition ${
                   item.completed
                     ? 'bg-slate-50 dark:bg-slate-900/50'
@@ -241,14 +364,16 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
                   {index + 1}
                 </span>
                 
-                {/* Checkbox */}
+                {/* Selection Checkbox - linked to bulk update */}
+                {(canEdit || item.assigneeId === user?.id || item.userId === user?.id) && (
                 <input
                   type="checkbox"
-                  checked={item.completed}
-                  onChange={() => handleToggleComplete(item)}
-                  disabled={!(canEdit || item.assigneeId === user?.id || item.userId === user?.id)}
-                  className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                    checked={selectedItems.has(item.id)}
+                    onChange={() => handleSelectItem(item.id)}
+                    className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                    title="Select for bulk update"
                 />
+                )}
                 
                 {/* Title - Single Line */}
                 {editingId === item.id ? (
@@ -306,16 +431,25 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
                       </span>
                     )}
 
+                    {/* Description indicator */}
+                    {item.description && (
+                      <span className="text-xs text-slate-400 dark:text-slate-500" title={item.description}>
+                        <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                      </span>
+                    )}
+
                     {/* Actions - Only show on hover */}
                     <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
                       {canEdit && (
                         <button
                           type="button"
                           onClick={() => handleStartEdit(item)}
-                          className="p-1 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
-                          title="Edit"
+                          className="p-1.5 rounded text-xs text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:text-slate-300 dark:hover:bg-slate-700 transition"
+                          title="Edit Title"
                         >
-                          <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                           </svg>
                         </button>
@@ -325,10 +459,10 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
                         <button
                           type="button"
                           onClick={() => handleDeleteItem(item.id)}
-                          className="p-1 text-xs text-rose-400 hover:text-rose-600"
+                          className="p-1.5 rounded text-xs text-rose-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition"
                           title="Delete"
                         >
-                          <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                           </svg>
                         </button>
@@ -336,10 +470,106 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
                     </div>
                   </>
                 )}
+                </div>
               </div>
             ))
           )}
         </div>
+
+        {/* Bulk Update Modal */}
+        {showBulkUpdateModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+            <div className="w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-2xl">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                  Update Selected Items ({selectedItems.size})
+                </h3>
+                <button
+                  type="button"
+                  onClick={handleCloseBulkUpdate}
+                  className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-700 dark:hover:text-slate-300 transition"
+                >
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              {/* Selected Items List */}
+              <div className="mb-4 max-h-48 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 p-3">
+                <p className="text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  Selected Items:
+                </p>
+                <ul className="space-y-1">
+                  {Array.from(selectedItems).map(itemId => {
+                    const item = items.find(i => i.id === itemId);
+                    return item ? (
+                      <li key={itemId} className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+                        <svg className="h-4 w-4 text-indigo-600 dark:text-indigo-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        <span className={item.completed ? 'line-through text-slate-500' : ''}>{item.title}</span>
+                      </li>
+                    ) : null;
+                  })}
+                </ul>
+              </div>
+
+              {/* Description/Notes Textarea */}
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  Description / Notes
+                  <span className="text-slate-400 dark:text-slate-500 ml-1 text-xs">(optional - will be applied to all selected items)</span>
+                </label>
+                <textarea
+                  value={bulkUpdateDescription}
+                  onChange={(e) => setBulkUpdateDescription(e.target.value)}
+                  rows={4}
+                  placeholder="Add description, notes, or completion details for all selected items..."
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-indigo-400 transition"
+                />
+                <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                  All selected items will be marked as completed and acknowledged with this description.
+                </p>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={handleBulkUpdate}
+                  disabled={bulkUpdateBusy}
+                  className="flex-1 rounded-lg bg-gradient-to-r from-indigo-600 to-indigo-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:from-indigo-700 hover:to-indigo-800 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:from-indigo-500 dark:to-indigo-600 dark:hover:from-indigo-600 dark:hover:to-indigo-700"
+                >
+                  {bulkUpdateBusy ? (
+                    <span className="flex items-center justify-center gap-2">
+                      <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                      </svg>
+                      Updating...
+                    </span>
+                  ) : (
+                    <span className="flex items-center justify-center gap-2">
+                      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                      </svg>
+                      Complete & Acknowledge Selected ({selectedItems.size})
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCloseBulkUpdate}
+                  disabled={bulkUpdateBusy}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-all duration-150 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Add New Item - Single Line Form */}
         {canEdit && (

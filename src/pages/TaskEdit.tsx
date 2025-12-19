@@ -6,6 +6,8 @@ import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { isEagleEyeUIEnabled } from '../lib/featureFlags';
 import ModernCalendar from '../components/shared/ModernCalendar';
+import PriorityFlagDropdown from '../components/PriorityFlagDropdown';
+import { TaskFlag } from '../types/task';
 
 interface User {
   id: string;
@@ -31,6 +33,15 @@ interface Task {
   projectId?: string;
   folderId?: string;
   creatorId?: string;
+  priorityFlag?: string;
+  priorityNotes?: string;
+  recurrenceType?: string;
+  recurrenceRule?: string;
+  reminderType?: string;
+  reminderFrequency?: number;
+  reminderRule?: string;
+  reminderStartDate?: string;
+  reminderEndDate?: string;
 }
 
 // SectionCard component moved outside to prevent recreation on every render
@@ -77,7 +88,39 @@ const TaskEdit = () => {
     dueDate: '',
     projectId: '',
     folderId: '',
+    priorityFlag: 'NONE' as TaskFlag,
+    priorityNotes: '',
   });
+
+  const [recurrence, setRecurrence] = useState({
+    type: 'none' as 'none' | 'daily' | 'weekly' | 'monthly',
+    interval: 1,
+    weekdays: [] as string[],
+    monthlyDay: 1,
+    ends: 'never' as 'never' | 'on_date' | 'after',
+    endDate: null as Date | null,
+    occurrences: 10,
+    durationDays: undefined as number | undefined,
+  });
+
+  const [reminder, setReminder] = useState({
+    type: 'none' as 'none' | 'daily' | 'weekly' | 'monthly',
+    frequency: 1,
+    weekdays: [] as string[],
+    monthlyDay: 1,
+    startDate: null as Date | null,
+    endDate: null as Date | null,
+  });
+
+  const WEEKDAYS = [
+    { value: 'MO', label: 'Mon' },
+    { value: 'TU', label: 'Tue' },
+    { value: 'WE', label: 'Wed' },
+    { value: 'TH', label: 'Thu' },
+    { value: 'FR', label: 'Fri' },
+    { value: 'SA', label: 'Sat' },
+    { value: 'SU', label: 'Sun' },
+  ];
   // Parse date value from backend (YYYY-MM-DD string) to Date object at local midnight
   const parseDateValue = (value: string) => {
     if (!value) return null;
@@ -190,7 +233,45 @@ const TaskEdit = () => {
         })() : '',
         projectId: taskData.projectId || '',
         folderId: taskData.folderId || '',
+        priorityFlag: (taskData.priorityFlag as TaskFlag) || 'NONE',
+        priorityNotes: taskData.priorityNotes || '',
       });
+
+      // Parse recurrence data
+      if (taskData.recurrenceType && taskData.recurrenceType !== 'none' && taskData.recurrenceRule) {
+        try {
+          const parsedRule = JSON.parse(taskData.recurrenceRule);
+          setRecurrence({
+            type: taskData.recurrenceType as 'none' | 'daily' | 'weekly' | 'monthly',
+            interval: parsedRule.interval || 1,
+            weekdays: parsedRule.weekdays || [],
+            monthlyDay: parsedRule.monthlyDay || 1,
+            ends: parsedRule.ends || 'never',
+            endDate: parsedRule.endDate ? new Date(parsedRule.endDate) : null,
+            occurrences: parsedRule.occurrences || 10,
+            durationDays: parsedRule.durationDays,
+          });
+        } catch (e) {
+          console.error('Failed to parse recurrence rule:', e);
+        }
+      }
+
+      // Parse reminder data
+      if (taskData.reminderType && taskData.reminderType !== 'none') {
+        try {
+          const parsedRule = taskData.reminderRule ? JSON.parse(taskData.reminderRule) : {};
+          setReminder({
+            type: taskData.reminderType as 'none' | 'daily' | 'weekly' | 'monthly',
+            frequency: taskData.reminderFrequency || 1,
+            weekdays: parsedRule.weekdays || [],
+            monthlyDay: parsedRule.monthlyDay || 1,
+            startDate: taskData.reminderStartDate ? new Date(taskData.reminderStartDate) : null,
+            endDate: taskData.reminderEndDate ? new Date(taskData.reminderEndDate) : null,
+          });
+        } catch (e) {
+          console.error('Failed to parse reminder rule:', e);
+        }
+      }
 
       // Fetch folders if project is selected
       if (taskData.projectId) {
@@ -243,6 +324,46 @@ const TaskEdit = () => {
     setLoading(true);
 
     try {
+      // Build recurrence rule
+      const buildRecurrenceRule = () => {
+        if (recurrence.type === 'none') return null;
+        const rule: any = {
+          interval: recurrence.interval,
+          ends: recurrence.ends,
+        };
+        if (recurrence.type === 'weekly' && recurrence.weekdays.length > 0) {
+          rule.weekdays = recurrence.weekdays;
+        }
+        if (recurrence.type === 'monthly') {
+          rule.monthlyDay = recurrence.monthlyDay;
+        }
+        if (recurrence.ends === 'on_date' && recurrence.endDate) {
+          rule.endDate = format(recurrence.endDate, 'yyyy-MM-dd');
+        }
+        if (recurrence.ends === 'after') {
+          rule.occurrences = recurrence.occurrences;
+        }
+        if (recurrence.durationDays && recurrence.durationDays > 0) {
+          rule.durationDays = recurrence.durationDays;
+        }
+        return JSON.stringify(rule);
+      };
+
+      // Build reminder rule
+      const buildReminderRule = () => {
+        if (reminder.type === 'none') return null;
+        const rule: any = {
+          interval: reminder.frequency,
+        };
+        if (reminder.type === 'weekly' && reminder.weekdays.length > 0) {
+          rule.weekdays = reminder.weekdays;
+        }
+        if (reminder.type === 'monthly') {
+          rule.monthlyDay = reminder.monthlyDay;
+        }
+        return JSON.stringify(rule);
+      };
+
       const payload: any = {
         title: formData.title,
         description: formData.description,
@@ -253,6 +374,15 @@ const TaskEdit = () => {
         dueDate: formData.dueDate && formData.dueDate.trim() ? formData.dueDate.trim() : null,
         projectId: formData.projectId || null,
         folderId: formData.folderId || null,
+        priorityFlag: formData.priorityFlag,
+        priorityNotes: formData.priorityNotes || null,
+        recurrenceType: recurrence.type,
+        recurrenceRule: buildRecurrenceRule(),
+        reminderType: reminder.type,
+        reminderFrequency: reminder.type !== 'none' ? reminder.frequency : null,
+        reminderRule: buildReminderRule(),
+        reminderStartDate: reminder.startDate ? format(reminder.startDate, 'yyyy-MM-dd') : null,
+        reminderEndDate: reminder.endDate ? format(reminder.endDate, 'yyyy-MM-dd') : null,
       };
 
       await api.patch(`/tasks/${id}`, payload);
@@ -573,6 +703,328 @@ const TaskEdit = () => {
                     Budget or cost estimate for this task.
                   </p>
                 </div>
+              </div>
+            </SectionCard>
+
+            <SectionCard title="Priority & Flags" subtitle="Set task priority and status flags">
+              <div className="space-y-5">
+                <div>
+                  <label htmlFor="priorityFlag" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+                    Priority Flag
+                  </label>
+                  <div className="mt-1.5">
+                    <PriorityFlagDropdown
+                      value={formData.priorityFlag}
+                      onChange={(flag) => setFormData(prev => ({ ...prev, priorityFlag: flag }))}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="priorityNotes" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+                    Priority Notes <span className="text-slate-400">(optional)</span>
+                  </label>
+                  <textarea
+                    id="priorityNotes"
+                    name="priorityNotes"
+                    value={formData.priorityNotes}
+                    onChange={handleChange}
+                    rows={3}
+                    placeholder="Add notes about priority or urgency..."
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 placeholder:text-slate-400 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-cyan-500"
+                  />
+                </div>
+              </div>
+            </SectionCard>
+
+            <SectionCard title="Recurrence" subtitle="Set up task repetition schedule">
+              <div className="space-y-5">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                    Recurrence Type
+                  </label>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {(['none', 'daily', 'weekly', 'monthly'] as const).map((type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => setRecurrence(prev => ({ ...prev, type }))}
+                        className={`rounded-lg border px-3 py-2 text-sm font-medium capitalize transition focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
+                          recurrence.type === type
+                            ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
+                            : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                        }`}
+                      >
+                        {type}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {recurrence.type !== 'none' && (
+                  <>
+                    <div className={`grid grid-cols-1 gap-4 ${recurrence.type === 'monthly' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                          Repeat every
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            min={1}
+                            max={30}
+                            value={recurrence.interval}
+                            onChange={(e) => setRecurrence(prev => ({ ...prev, interval: Number(e.target.value) || 1 }))}
+                            className="w-20 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                          />
+                          <span className="text-xs text-slate-600 dark:text-slate-400">
+                            {recurrence.type === 'daily' ? 'day(s)' : recurrence.type === 'weekly' ? 'week(s)' : 'month(s)'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className={`block text-xs font-medium mb-1.5 ${(recurrence.type === 'weekly' || recurrence.type === 'monthly') ? 'text-slate-700 dark:text-slate-300' : 'text-slate-500 dark:text-slate-400'}`}>
+                          Task Completion Duration
+                          {(recurrence.type === 'weekly' || recurrence.type === 'monthly') && <span className="text-red-500 ml-1">*</span>}
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            min={1}
+                            max={365}
+                            value={recurrence.durationDays || ''}
+                            onChange={(e) => setRecurrence(prev => ({ ...prev, durationDays: e.target.value ? Number(e.target.value) : undefined }))}
+                            placeholder={recurrence.type === 'daily' ? "Auto (default: 1 day)" : "Required"}
+                            className={`w-24 rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 ${
+                              (recurrence.type === 'weekly' || recurrence.type === 'monthly') && !recurrence.durationDays
+                                ? 'border-red-300 bg-red-50 dark:border-red-700 dark:bg-red-900/20'
+                                : 'border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-900 focus:border-indigo-500'
+                            } text-slate-900 dark:text-slate-100`}
+                          />
+                          <span className="text-xs text-slate-600 dark:text-slate-400">day(s)</span>
+                        </div>
+                      </div>
+
+                      {recurrence.type === 'monthly' && (
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                            Day of month
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={31}
+                            value={recurrence.monthlyDay}
+                            onChange={(e) => setRecurrence(prev => ({ ...prev, monthlyDay: Math.min(Math.max(Number(e.target.value) || 1, 1), 31) }))}
+                            className="w-24 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {recurrence.type === 'weekly' && (
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
+                          On weekdays
+                        </label>
+                        <div className="flex flex-wrap gap-2">
+                          {WEEKDAYS.map((day) => {
+                            const active = recurrence.weekdays.includes(day.value);
+                            return (
+                              <button
+                                key={day.value}
+                                type="button"
+                                onClick={() => {
+                                  const weekdays = recurrence.weekdays.includes(day.value)
+                                    ? recurrence.weekdays.filter(d => d !== day.value)
+                                    : [...recurrence.weekdays, day.value];
+                                  setRecurrence(prev => ({ ...prev, weekdays }));
+                                }}
+                                className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                                  active
+                                    ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
+                                    : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                                }`}
+                              >
+                                {day.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
+                        Recurrence ends
+                      </label>
+                      <div className="grid grid-cols-3 gap-2">
+                        {(['never', 'on_date', 'after'] as const).map((endType) => (
+                          <button
+                            key={endType}
+                            type="button"
+                            onClick={() => setRecurrence(prev => ({ ...prev, ends: endType }))}
+                            className={`rounded-lg border px-3 py-2 text-xs font-medium capitalize transition ${
+                              recurrence.ends === endType
+                                ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
+                                : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                            }`}
+                          >
+                            {endType === 'on_date' ? 'On date' : endType === 'after' ? 'After' : 'Never'}
+                          </button>
+                        ))}
+                      </div>
+                      {recurrence.ends === 'on_date' && (
+                        <div className="mt-3">
+                          <ModernCalendar
+                            value={recurrence.endDate}
+                            onChange={(date) => setRecurrence(prev => ({ ...prev, endDate: date }))}
+                            placeholder="Select end date"
+                            minDate={parseDateValue(formData.startDate) || undefined}
+                          />
+                        </div>
+                      )}
+                      {recurrence.ends === 'after' && (
+                        <div className="mt-3">
+                          <input
+                            type="number"
+                            min={1}
+                            max={100}
+                            value={recurrence.occurrences}
+                            onChange={(e) => setRecurrence(prev => ({ ...prev, occurrences: Math.max(1, Number(e.target.value) || 1) }))}
+                            className="w-24 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                          />
+                          <span className="ml-2 text-xs text-slate-600 dark:text-slate-400">occurrences</span>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            </SectionCard>
+
+            <SectionCard title="Reminders" subtitle="Set up reminder notifications">
+              <div className="space-y-5">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                    Reminder Type
+                  </label>
+                  <select
+                    value={reminder.type}
+                    onChange={(e) => {
+                      const type = e.target.value as 'none' | 'daily' | 'weekly' | 'monthly';
+                      setReminder(prev => ({
+                        ...prev,
+                        type,
+                        weekdays: type === 'weekly' ? prev.weekdays : [],
+                        monthlyDay: type === 'monthly' ? prev.monthlyDay : 1,
+                      }));
+                    }}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-500"
+                  >
+                    <option value="none">No reminders</option>
+                    <option value="daily">Daily</option>
+                    <option value="weekly">Weekly</option>
+                    <option value="monthly">Monthly</option>
+                  </select>
+                </div>
+
+                {reminder.type !== 'none' && (
+                  <>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                          Every
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            min={1}
+                            max={30}
+                            value={reminder.frequency}
+                            onChange={(e) => setReminder(prev => ({ ...prev, frequency: Math.max(1, Number(e.target.value) || 1) }))}
+                            className="w-20 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                          />
+                          <span className="text-xs text-slate-600 dark:text-slate-400">
+                            {reminder.type === 'daily' ? 'day(s)' : reminder.type === 'weekly' ? 'week(s)' : 'month(s)'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {reminder.type === 'monthly' && (
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                            Day of month
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={31}
+                            value={reminder.monthlyDay}
+                            onChange={(e) => setReminder(prev => ({ ...prev, monthlyDay: Math.min(Math.max(Number(e.target.value) || 1, 1), 31) }))}
+                            className="w-24 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {reminder.type === 'weekly' && (
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
+                          On weekdays
+                        </label>
+                        <div className="flex flex-wrap gap-2">
+                          {WEEKDAYS.map((day) => {
+                            const active = reminder.weekdays.includes(day.value);
+                            return (
+                              <button
+                                key={day.value}
+                                type="button"
+                                onClick={() => {
+                                  const weekdays = reminder.weekdays.includes(day.value)
+                                    ? reminder.weekdays.filter(d => d !== day.value)
+                                    : [...reminder.weekdays, day.value];
+                                  setReminder(prev => ({ ...prev, weekdays }));
+                                }}
+                                className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                                  active
+                                    ? 'border-amber-500 bg-amber-50 text-amber-700 dark:border-amber-400 dark:bg-amber-900/30 dark:text-amber-300'
+                                    : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                                }`}
+                              >
+                                {day.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                          Start Date
+                        </label>
+                        <ModernCalendar
+                          value={reminder.startDate}
+                          onChange={(date) => setReminder(prev => ({ ...prev, startDate: date }))}
+                          placeholder="Start date"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                          End Date
+                        </label>
+                        <ModernCalendar
+                          value={reminder.endDate}
+                          onChange={(date) => setReminder(prev => ({ ...prev, endDate: date }))}
+                          minDate={reminder.startDate || undefined}
+                          placeholder="End date"
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             </SectionCard>
 

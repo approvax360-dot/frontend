@@ -353,34 +353,13 @@ const TaskDetailNew = () => {
   const [showAcknowledgeModal, setShowAcknowledgeModal] = useState(false);
   const [acknowledgeComment, setAcknowledgeComment] = useState('');
   const [acknowledgeBusy, setAcknowledgeBusy] = useState(false);
-  const [editingReminder, setEditingReminder] = useState(false);
-  const [reminderEditData, setReminderEditData] = useState({
-    reminderType: 'none' as 'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly',
-    reminderFrequency: 1,
-    weekdays: [] as string[],
-    monthlyDay: 1,
-    reminderStartDate: null as Date | null,
-    reminderEndDate: null as Date | null,
-  });
-  const [reminderEditBusy, setReminderEditBusy] = useState(false);
-  const [editingRecurrence, setEditingRecurrence] = useState(false);
-  const [recurrenceEditData, setRecurrenceEditData] = useState({
-    type: 'none' as 'none' | 'daily' | 'weekly' | 'monthly',
-    interval: 1,
-    weekdays: [] as string[],
-    monthlyDay: 1,
-    ends: 'never' as 'never' | 'on_date' | 'after',
-    endDate: null as Date | null,
-    occurrences: 10,
-    durationDays: undefined as number | undefined,
-  });
-  const [recurrenceEditBusy, setRecurrenceEditBusy] = useState(false);
   const [showDueDateRequestModal, setShowDueDateRequestModal] = useState(false);
   const [dueDateRequestNewDate, setDueDateRequestNewDate] = useState<Date | null>(null);
   const [dueDateRequestReason, setDueDateRequestReason] = useState('');
   const [dueDateRequestBusy, setDueDateRequestBusy] = useState(false);
   const [dueDateChangeRequests, setDueDateChangeRequests] = useState<any[]>([]);
   const [showDueDateRequests, setShowDueDateRequests] = useState(false);
+  const [syncChecklistBusy, setSyncChecklistBusy] = useState(false);
 
   const handleSuggestChanges = async (reason: string = '') => {
     if (!id || rejectBusy) return;
@@ -421,69 +400,6 @@ const TaskDetailNew = () => {
     loadInitial();
   }, [id]);
 
-  // Initialize reminder edit data when task loads or editing starts
-  useEffect(() => {
-    if (task && editingReminder) {
-      // Parse reminderRule if available
-      let parsedReminderRule: { weekdays?: string[]; monthlyDay?: number } = {};
-      if (task.reminderRule) {
-        try {
-          parsedReminderRule = JSON.parse(task.reminderRule);
-        } catch (e) {
-          console.error('Failed to parse reminderRule:', e);
-        }
-      }
-
-      setReminderEditData({
-        reminderType: (task.reminderType as any) || 'none',
-        reminderFrequency: task.reminderFrequency || 1,
-        weekdays: parsedReminderRule.weekdays || [],
-        monthlyDay: parsedReminderRule.monthlyDay || 1,
-        reminderStartDate: task.reminderStartDate 
-          ? new Date(task.reminderStartDate)
-          : (task.startDate ? new Date(task.startDate) : null),
-        reminderEndDate: task.reminderEndDate
-          ? new Date(task.reminderEndDate)
-          : (task.dueDate ? new Date(task.dueDate) : null),
-      });
-    }
-  }, [task, editingReminder]);
-
-  // Parse existing recurrence when task loads or editing starts
-  useEffect(() => {
-    if (task && editingRecurrence) {
-      const type = (task.recurrenceType as any) || 'none';
-      let parsedRule: any = {};
-      
-      if (task.recurrenceRule) {
-        try {
-          parsedRule = JSON.parse(task.recurrenceRule);
-        } catch (e) {
-          console.error('Failed to parse recurrence rule:', e);
-        }
-      }
-      
-      // Calculate durationDays from startDate and dueDate if not in rule
-      let durationDays = parsedRule.durationDays;
-      if (!durationDays && task.startDate && task.dueDate) {
-        const start = new Date(task.startDate);
-        const due = new Date(task.dueDate);
-        const diffTime = due.getTime() - start.getTime();
-        durationDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-      }
-      
-      setRecurrenceEditData({
-        type,
-        interval: parsedRule.interval || 1,
-        weekdays: parsedRule.weekdays || [],
-        monthlyDay: parsedRule.monthlyDay || 1,
-        ends: parsedRule.ends || 'never',
-        endDate: parsedRule.endDate ? new Date(parsedRule.endDate) : null,
-        occurrences: parsedRule.occurrences || 10,
-        durationDays,
-      });
-    }
-  }, [task, editingRecurrence]);
 
   const fetchTask = async () => {
     if (!id) return;
@@ -764,31 +680,6 @@ const TaskDetailNew = () => {
     { value: 'SU', label: 'Sun' },
   ];
 
-  const toggleRecurrenceWeekday = (weekday: string) => {
-    setRecurrenceEditData((prev) => {
-      const weekdays = prev.weekdays || [];
-      const exists = weekdays.includes(weekday);
-      return {
-        ...prev,
-        weekdays: exists
-          ? weekdays.filter((d) => d !== weekday)
-          : [...weekdays, weekday],
-      };
-    });
-  };
-
-  const toggleReminderWeekday = (weekday: string) => {
-    setReminderEditData((prev) => {
-      const weekdays = prev.weekdays || [];
-      const exists = weekdays.includes(weekday);
-      return {
-        ...prev,
-        weekdays: exists
-          ? weekdays.filter((d) => d !== weekday)
-          : [...weekdays, weekday],
-      };
-    });
-  };
 
   const handleAddComment = async (value?: string) => {
     const content = (value ?? comment).trim();
@@ -963,6 +854,35 @@ const TaskDetailNew = () => {
     }
   };
 
+  const handleSyncChecklistToChildren = async () => {
+    if (!id || syncChecklistBusy) return;
+    
+    if (!confirm('This will copy all checklist items from this parent task to all incomplete child task instances (open, in_progress, pending_approval, overdue) that don\'t already have checklist items. Completed and rejected tasks will be skipped. Continue?')) {
+      return;
+    }
+
+    setSyncChecklistBusy(true);
+    try {
+      const response = await api.post(`/tasks/${id}/sync-checklist-to-children`);
+      await Promise.all([fetchTask(), fetchTimeline(), fetchChecklistItems()]);
+      
+      const { synced, skipped, message } = response.data;
+      if (synced > 0) {
+        alert(`✓ ${message}`);
+      } else if (skipped > 0) {
+        alert(`All eligible child tasks already have checklist items. No sync needed.`);
+      } else {
+        alert('No incomplete child tasks found to sync.');
+      }
+    } catch (error: any) {
+      const errorMsg = error.response?.data?.error || 'Failed to sync checklist items';
+      alert(errorMsg);
+      console.error('Sync checklist error:', error);
+    } finally {
+      setSyncChecklistBusy(false);
+    }
+  };
+
   const handleAcknowledgeReminder = async () => {
     if (!id || acknowledgeBusy) return;
     
@@ -981,89 +901,6 @@ const TaskDetailNew = () => {
     }
   };
 
-  const handleSaveReminderSettings = async () => {
-    if (!id || reminderEditBusy) return;
-    
-    setReminderEditBusy(true);
-    try {
-      await api.put(`/tasks/${id}/reminder-settings`, {
-        reminderType: reminderEditData.reminderType,
-        reminderFrequency: reminderEditData.reminderFrequency,
-        reminderRule: reminderEditData.reminderType !== 'none' ? JSON.stringify({
-          interval: reminderEditData.reminderFrequency,
-          weekdays: reminderEditData.reminderType === 'weekly' ? reminderEditData.weekdays : undefined,
-          monthlyDay: reminderEditData.reminderType === 'monthly' ? reminderEditData.monthlyDay : undefined,
-        }) : null,
-        reminderStartDate: reminderEditData.reminderStartDate 
-          ? reminderEditData.reminderStartDate.toISOString().split('T')[0]
-          : null,
-        reminderEndDate: reminderEditData.reminderEndDate
-          ? reminderEditData.reminderEndDate.toISOString().split('T')[0]
-          : null,
-      });
-      await fetchTask();
-      setEditingReminder(false);
-    } catch (error: any) {
-      alert(error.response?.data?.error || 'Failed to update reminder settings');
-    } finally {
-      setReminderEditBusy(false);
-    }
-  };
-
-  const buildRecurrenceRule = () => {
-    if (recurrenceEditData.type === 'none') return null;
-
-    const endDate =
-      recurrenceEditData.ends === 'on_date' && recurrenceEditData.endDate
-        ? recurrenceEditData.endDate.toISOString().split('T')[0]
-        : undefined;
-
-    const rule = {
-      interval: recurrenceEditData.interval,
-      weekdays: recurrenceEditData.type === 'weekly' ? (recurrenceEditData.weekdays || []) : undefined,
-      monthlyDay: recurrenceEditData.type === 'monthly' ? recurrenceEditData.monthlyDay : undefined,
-      ends: recurrenceEditData.ends,
-      endDate,
-      occurrences: recurrenceEditData.ends === 'after' ? recurrenceEditData.occurrences : undefined,
-      durationDays: recurrenceEditData.durationDays && recurrenceEditData.durationDays > 0 
-        ? recurrenceEditData.durationDays 
-        : undefined,
-    };
-
-    return JSON.stringify(rule);
-  };
-
-  const handleSaveRecurrenceSettings = async () => {
-    if (!id || recurrenceEditBusy) return;
-    
-    // Validation: Recurrence and Reminder are mutually exclusive
-    if (recurrenceEditData.type !== 'none' && task.reminderType && task.reminderType !== 'none') {
-      alert('Task cannot have both recurrence and reminder. Please remove the reminder first.');
-      return;
-    }
-    
-    // Validation for weekly/monthly
-    if (recurrenceEditData.type !== 'none' && 
-        recurrenceEditData.type !== 'daily' && 
-        !recurrenceEditData.durationDays) {
-      alert('Task Completion Duration is required for weekly and monthly recurring tasks');
-      return;
-    }
-    
-    setRecurrenceEditBusy(true);
-    try {
-      await api.patch(`/tasks/${id}`, {
-        recurrenceType: recurrenceEditData.type,
-        recurrenceRule: buildRecurrenceRule(),
-      });
-      await fetchTask();
-      setEditingRecurrence(false);
-    } catch (error: any) {
-      alert(error.response?.data?.error || 'Failed to update recurrence settings');
-    } finally {
-      setRecurrenceEditBusy(false);
-    }
-  };
 
   const handleReject = async (reason: string = '') => {
     if (!id || rejectBusy) return;
@@ -1477,44 +1314,6 @@ const TaskDetailNew = () => {
 
           <SectionCard 
             title="Priority & Recurrence"
-            right={
-              canEdit && !editingReminder && !editingRecurrence ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    // Initialize with task values or defaults
-                    // Parse reminderRule if available
-                    let parsedReminderRule: { weekdays?: string[]; monthlyDay?: number } = {};
-                    if (task.reminderRule) {
-                      try {
-                        parsedReminderRule = JSON.parse(task.reminderRule);
-                      } catch (e) {
-                        console.error('Failed to parse reminderRule:', e);
-                      }
-                    }
-
-                    setReminderEditData({
-                      reminderType: (task.reminderType as any) || 'none',
-                      reminderFrequency: task.reminderFrequency || 1,
-                      weekdays: parsedReminderRule.weekdays || [],
-                      monthlyDay: parsedReminderRule.monthlyDay || 1,
-                      reminderStartDate: task.reminderStartDate 
-                        ? new Date(task.reminderStartDate)
-                        : (task.startDate ? new Date(task.startDate) : null),
-                      reminderEndDate: task.reminderEndDate
-                        ? new Date(task.reminderEndDate)
-                        : (task.dueDate ? new Date(task.dueDate) : null),
-                    });
-                    setEditingReminder(true);
-                  }}
-                  className="inline-flex items-center justify-center rounded-lg p-2 text-amber-600 hover:bg-amber-50 hover:text-amber-700 transition focus:outline-none focus:ring-2 focus:ring-amber-400 dark:text-amber-400 dark:hover:bg-amber-900/20 dark:hover:text-amber-300"
-                  aria-label={task.reminderType && task.reminderType !== 'none' ? 'Edit reminder' : 'Enable reminder'}
-                  title={task.reminderType && task.reminderType !== 'none' ? 'Edit reminder' : 'Enable reminder'}
-                >
-                  <EditIcon />
-                </button>
-              ) : null
-            }
           >
             <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-3">
               <div>
@@ -1525,39 +1324,53 @@ const TaskDetailNew = () => {
               </div>
               <div>
                 <p className="text-xs uppercase tracking-wide text-slate-400">Repeats</p>
-                <div className="mt-1 flex items-center gap-2">
+                <div className="mt-1 flex items-center gap-2 flex-wrap">
                   <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
                   {parseRecurrenceSummary(task.recurrenceType, task.recurrenceRule)}
                 </p>
-                  {/* Edit button - only show when not editing reminder and user can edit */}
-                  {canEdit && !editingReminder && !task.parentTaskId && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingRecurrence(true);
-                      }}
-                      className="inline-flex items-center justify-center rounded-lg p-1.5 text-indigo-600 hover:bg-indigo-50 hover:text-indigo-700 transition focus:outline-none focus:ring-2 focus:ring-indigo-400 dark:text-indigo-400 dark:hover:bg-indigo-900/20 dark:hover:text-indigo-300"
-                      aria-label={task.recurrenceType && task.recurrenceType !== 'none' ? 'Edit recurrence' : 'Add recurrence'}
-                      title={task.recurrenceType && task.recurrenceType !== 'none' ? 'Edit recurrence' : 'Add recurrence'}
-                    >
-                      <EditIcon />
-                    </button>
-                  )}
                   {/* Only show stop button on parent tasks (not child instances) */}
                   {task.recurrenceType && 
                    task.recurrenceType !== 'none' && 
                    !task.parentTaskId && // Only parent tasks can stop recurrence
-                   !editingRecurrence &&
                    (user?.id === task.creator.id || user?.role === 'admin') && (
+                    <>
                     <button
                       type="button"
                       onClick={handleStopRecurringClick}
                       disabled={stopRecurringBusy}
-                      className="ml-2 rounded px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-900/20 disabled:opacity-50"
+                        className="ml-2 rounded px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-900/20 disabled:opacity-50 transition"
                       title="Stop recurring task (prevents future instances)"
                     >
                       {stopRecurringBusy ? 'Stopping...' : 'Stop'}
                     </button>
+                      {/* Sync Checklist Button - only show if parent has checklist items */}
+                      {checklistItems && checklistItems.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleSyncChecklistToChildren}
+                          disabled={syncChecklistBusy}
+                          className="ml-2 rounded px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-900/20 disabled:opacity-50 transition flex items-center gap-1"
+                          title="Sync checklist items to all incomplete child task instances"
+                        >
+                          {syncChecklistBusy ? (
+                            <>
+                              <svg className="h-3 w-3 animate-spin" fill="none" viewBox="0 0 24 24">
+                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                              </svg>
+                              Syncing...
+                            </>
+                          ) : (
+                            <>
+                              <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                              </svg>
+                              Sync Checklist
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </>
                   )}
                   {/* Show info for child tasks */}
                   {task.parentTaskId && task.recurrenceType && task.recurrenceType !== 'none' && (
@@ -1610,484 +1423,6 @@ const TaskDetailNew = () => {
                 </div>
               </div>
             </div>
-            
-            {/* Collapsible Reminder Edit Form */}
-            {editingReminder && (
-              <div className="mt-4 space-y-3 rounded-lg border border-amber-200 bg-amber-50/50 p-4 dark:border-amber-800 dark:bg-amber-900/20">
-                    <div>
-                      <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
-                        Frequency
-                      </label>
-                      <select
-                        value={reminderEditData.reminderType}
-                        onChange={(e) => setReminderEditData(prev => ({ 
-                          ...prev, 
-                          reminderType: e.target.value as any,
-                          weekdays: e.target.value === 'weekly' ? prev.weekdays : [],
-                          monthlyDay: e.target.value === 'monthly' ? prev.monthlyDay : 1,
-                        }))}
-                        className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
-                      >
-                        <option value="none">No reminders</option>
-                        <option value="daily">Daily</option>
-                        <option value="weekly">Weekly</option>
-                        <option value="monthly">Monthly</option>
-                      </select>
-                    </div>
-                    {reminderEditData.reminderType !== 'none' && (
-                      <>
-                        <div>
-                          <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
-                            Every
-                          </label>
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="number"
-                              min={1}
-                              max={30}
-                              value={reminderEditData.reminderFrequency}
-                              onChange={(e) => setReminderEditData(prev => ({ 
-                                ...prev, 
-                                reminderFrequency: Math.max(1, parseInt(e.target.value) || 1) 
-                              }))}
-                              className="w-20 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
-                            />
-                            <span className="text-xs text-amber-700 dark:text-amber-300">
-                              {reminderEditData.reminderType === 'daily' ? 'day(s)' :
-                               reminderEditData.reminderType === 'weekly' ? 'week(s)' :
-                               'month(s)'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Day of month - only shown for monthly reminders */}
-                        {reminderEditData.reminderType === 'monthly' && (
-                          <div>
-                            <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
-                              Day of month
-                            </label>
-                            <input
-                              type="number"
-                              min={1}
-                              max={31}
-                              value={reminderEditData.monthlyDay}
-                              onChange={(e) => setReminderEditData(prev => ({
-                                ...prev,
-                                monthlyDay: Math.min(Math.max(Number(e.target.value) || 1, 1), 31),
-                              }))}
-                              className="w-24 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
-                            />
-                          </div>
-                        )}
-
-                        {/* Weekday selection - only shown for weekly reminders */}
-                        {reminderEditData.reminderType === 'weekly' && (
-                          <div>
-                            <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
-                              On
-                            </label>
-                            <div className="mt-2 flex flex-wrap gap-2">
-                              {WEEKDAYS.map((day) => {
-                                const active = reminderEditData.weekdays.includes(day.value);
-                                return (
-                                  <button
-                                    key={day.value}
-                                    type="button"
-                                    onClick={() => toggleReminderWeekday(day.value)}
-                                    className={`rounded-full border px-3 py-1 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-amber-200 ${
-                                      active
-                                        ? 'border-amber-500 bg-amber-50 text-amber-700 dark:border-amber-400 dark:bg-amber-900/30 dark:text-amber-300'
-                                        : 'border-amber-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-                                    }`}
-                                  >
-                                    {day.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="space-y-3">
-                          <div>
-                            <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
-                              Start Date
-                            </label>
-                            <ModernCalendar
-                              value={reminderEditData.reminderStartDate}
-                              onChange={(date) => setReminderEditData(prev => ({ ...prev, reminderStartDate: date }))}
-                              placeholder="Start date"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
-                              End Date
-                            </label>
-                            <ModernCalendar
-                              value={reminderEditData.reminderEndDate}
-                              onChange={(date) => setReminderEditData(prev => ({ ...prev, reminderEndDate: date }))}
-                              minDate={reminderEditData.reminderStartDate || undefined}
-                              placeholder="End date"
-                            />
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={handleSaveReminderSettings}
-                            disabled={reminderEditBusy}
-                            className="flex-1 rounded-lg bg-amber-600 px-3 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50 dark:bg-amber-500 dark:hover:bg-amber-600"
-                          >
-                            {reminderEditBusy ? 'Saving...' : 'Save'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingReminder(false);
-                              // Reset to task values
-                              if (task) {
-                                // Parse reminderRule if available
-                                let parsedReminderRule: { weekdays?: string[]; monthlyDay?: number } = {};
-                                if (task.reminderRule) {
-                                  try {
-                                    parsedReminderRule = JSON.parse(task.reminderRule);
-                                  } catch (e) {
-                                    console.error('Failed to parse reminderRule:', e);
-                                  }
-                                }
-
-                                setReminderEditData({
-                                  reminderType: (task.reminderType as any) || 'none',
-                                  reminderFrequency: task.reminderFrequency || 1,
-                                  weekdays: parsedReminderRule.weekdays || [],
-                                  monthlyDay: parsedReminderRule.monthlyDay || 1,
-                                  reminderStartDate: task.reminderStartDate 
-                                    ? new Date(task.reminderStartDate)
-                                    : (task.startDate ? new Date(task.startDate) : null),
-                                  reminderEndDate: task.reminderEndDate
-                                    ? new Date(task.reminderEndDate)
-                                    : (task.dueDate ? new Date(task.dueDate) : null),
-                                });
-                              }
-                            }}
-                            className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </>
-                    )}
-                    {reminderEditData.reminderType === 'none' && (
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleSaveReminderSettings}
-                          disabled={reminderEditBusy}
-                          className="flex-1 rounded-lg bg-amber-600 px-3 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50 dark:bg-amber-500 dark:hover:bg-amber-600"
-                        >
-                          {reminderEditBusy ? 'Saving...' : 'Save'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingReminder(false);
-                            // Reset to task values
-                            if (task) {
-                              setReminderEditData({
-                                reminderType: (task.reminderType as any) || 'none',
-                                reminderFrequency: task.reminderFrequency || 1,
-                                reminderStartDate: task.reminderStartDate 
-                                  ? new Date(task.reminderStartDate)
-                                  : (task.startDate ? new Date(task.startDate) : null),
-                                reminderEndDate: task.reminderEndDate
-                                  ? new Date(task.reminderEndDate)
-                                  : (task.dueDate ? new Date(task.dueDate) : null),
-                              });
-                            }
-                          }}
-                          className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    )}
-              </div>
-            )}
-
-            {/* Collapsible Recurrence Edit Form */}
-            {editingRecurrence && (
-              <div className="mt-4 space-y-4 rounded-lg border border-indigo-200 bg-indigo-50/50 p-4 dark:border-indigo-800 dark:bg-indigo-900/20">
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {(['none', 'daily', 'weekly', 'monthly'] as const).map((type) => (
-                    <button
-                      key={type}
-                      type="button"
-                      onClick={() => {
-                        setRecurrenceEditData((prev) => ({
-                          ...prev,
-                          type,
-                        }));
-                      }}
-                      className={`rounded-lg border px-3 py-2 text-sm font-medium capitalize transition focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
-                        recurrenceEditData.type === type
-                          ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
-                          : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-                      }`}
-                    >
-                      {type}
-                    </button>
-                  ))}
-                </div>
-                
-                {recurrenceEditData.type !== 'none' && (
-                  <>
-                    <div className={`grid grid-cols-1 gap-4 ${recurrenceEditData.type === 'monthly' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
-                      <div>
-                        <label className="block text-xs font-medium text-indigo-900 dark:text-indigo-200 mb-1.5">
-                          Repeat every
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="number"
-                            min={1}
-                            max={30}
-                            value={recurrenceEditData.interval}
-                            onChange={(e) =>
-                              setRecurrenceEditData((prev) => ({
-                                ...prev,
-                                interval: Number(e.target.value) || 1,
-                              }))
-                            }
-                            className="w-20 rounded-lg border border-indigo-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-700 dark:bg-slate-900 dark:text-slate-100"
-                          />
-                          <span className="text-xs text-indigo-700 dark:text-indigo-300">
-                            {recurrenceEditData.type === 'daily'
-                              ? 'day(s)'
-                              : recurrenceEditData.type === 'weekly'
-                              ? 'week(s)'
-                              : 'month(s)'}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className={`block text-xs font-medium ${(recurrenceEditData.type === 'weekly' || recurrenceEditData.type === 'monthly') ? 'text-indigo-900 dark:text-indigo-200' : 'text-indigo-700 dark:text-indigo-300'} mb-1.5`}>
-                          Task Completion Duration
-                          {(recurrenceEditData.type === 'weekly' || recurrenceEditData.type === 'monthly') && (
-                            <span className="text-red-500 ml-1">*</span>
-                          )}
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="number"
-                            min={1}
-                            max={365}
-                            value={recurrenceEditData.durationDays || ''}
-                            onChange={(e) => {
-                              const value = e.target.value;
-                              setRecurrenceEditData((prev) => ({
-                                ...prev,
-                                durationDays: value ? Math.max(Number(value) || 1, 1) : undefined,
-                              }));
-                            }}
-                            placeholder={recurrenceEditData.type === 'daily' ? "Auto (default: 1 day)" : "Required"}
-                            className={`w-24 rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
-                              (recurrenceEditData.type === 'weekly' || recurrenceEditData.type === 'monthly') && !recurrenceEditData.durationDays
-                                ? 'border-red-300 bg-red-50 dark:border-red-700 dark:bg-red-900/20 text-slate-900 dark:text-slate-100'
-                                : 'border-indigo-300 bg-white dark:border-indigo-700 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:border-indigo-500'
-                            }`}
-                          />
-                          <span className="text-xs text-indigo-700 dark:text-indigo-300">
-                            day(s)
-                          </span>
-                        </div>
-                      </div>
-
-                      {recurrenceEditData.type === 'monthly' && (
-                        <div>
-                          <label className="block text-xs font-medium text-indigo-900 dark:text-indigo-200 mb-1.5">
-                            Day of month
-                          </label>
-                          <input
-                            type="number"
-                            min={1}
-                            max={31}
-                            value={recurrenceEditData.monthlyDay}
-                            onChange={(e) =>
-                              setRecurrenceEditData((prev) => ({
-                                ...prev,
-                                monthlyDay: Math.min(Math.max(Number(e.target.value) || 1, 1), 31),
-                              }))
-                            }
-                            className="w-24 rounded-lg border border-indigo-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-700 dark:bg-slate-900 dark:text-slate-100"
-                          />
-                        </div>
-                      )}
-                    </div>
-
-                    {recurrenceEditData.type === 'weekly' && (
-                      <div>
-                        <p className="text-xs font-medium text-indigo-900 dark:text-indigo-200 mb-2">
-                          On
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          {WEEKDAYS.map((day) => {
-                            const weekdays = recurrenceEditData.weekdays || [];
-                            const active = weekdays.includes(day.value);
-                            return (
-                              <button
-                                key={day.value}
-                                type="button"
-                                onClick={() => toggleRecurrenceWeekday(day.value)}
-                                className={`rounded-full border px-3 py-1 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
-                                  active
-                                    ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
-                                    : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-                                }`}
-                              >
-                                {day.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    <div>
-                      <label className="block text-xs font-medium text-indigo-900 dark:text-indigo-200 mb-2">
-                        Recurrence ends
-                      </label>
-                      <div className="grid grid-cols-3 gap-2">
-                        {(['never', 'on_date', 'after'] as const).map((endType) => (
-                          <button
-                            key={endType}
-                            type="button"
-                            onClick={() =>
-                              setRecurrenceEditData((prev) => ({
-                                ...prev,
-                                ends: endType,
-                                endDate: endType === 'on_date' ? prev.endDate : null,
-                              }))
-                            }
-                            className={`rounded-lg border px-3 py-2 text-xs font-medium capitalize transition focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
-                              recurrenceEditData.ends === endType
-                                ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
-                                : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-                            }`}
-                          >
-                            {endType === 'on_date' ? 'On date' : endType === 'after' ? 'After' : 'Never'}
-                          </button>
-                        ))}
-                      </div>
-                      {recurrenceEditData.ends === 'on_date' && (
-                        <div className="mt-3">
-                          <label className="block text-xs font-medium text-indigo-900 dark:text-indigo-200 mb-1.5">
-                            End date
-                          </label>
-                          <ModernCalendar
-                            value={recurrenceEditData.endDate}
-                            onChange={(date) => setRecurrenceEditData((prev) => ({ ...prev, endDate: date }))}
-                            placeholder="Select end date"
-                            minDate={task.startDate ? new Date(task.startDate) : undefined}
-                          />
-                        </div>
-                      )}
-                      {recurrenceEditData.ends === 'after' && (
-                        <div className="mt-3">
-                          <label className="block text-xs font-medium text-indigo-900 dark:text-indigo-200 mb-1.5">
-                            Occurrences
-                          </label>
-                          <input
-                            type="number"
-                            min={1}
-                            max={100}
-                            value={recurrenceEditData.occurrences}
-                            onChange={(e) =>
-                              setRecurrenceEditData((prev) => ({
-                                ...prev,
-                                occurrences: Math.max(1, Number(e.target.value) || 1),
-                              }))
-                            }
-                            className="w-24 rounded-lg border border-indigo-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-700 dark:bg-slate-900 dark:text-slate-100"
-                          />
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2 pt-2">
-                      <button
-                        type="button"
-                        onClick={handleSaveRecurrenceSettings}
-                        disabled={recurrenceEditBusy}
-                        className="flex-1 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50 dark:bg-indigo-500 dark:hover:bg-indigo-600"
-                      >
-                        {recurrenceEditBusy ? 'Saving...' : 'Save'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingRecurrence(false);
-                          // Reset to task values
-                          if (task) {
-                            const type = (task.recurrenceType as any) || 'none';
-                            let parsedRule: any = {};
-                            if (task.recurrenceRule) {
-                              try {
-                                parsedRule = JSON.parse(task.recurrenceRule);
-                              } catch (e) {
-                                // ignore
-                              }
-                            }
-                            let durationDays = parsedRule.durationDays;
-                            if (!durationDays && task.startDate && task.dueDate) {
-                              const start = new Date(task.startDate);
-                              const due = new Date(task.dueDate);
-                              const diffTime = due.getTime() - start.getTime();
-                              durationDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-                            }
-                            setRecurrenceEditData({
-                              type,
-                              interval: parsedRule.interval || 1,
-                              weekdays: parsedRule.weekdays || [],
-                              monthlyDay: parsedRule.monthlyDay || 1,
-                              ends: parsedRule.ends || 'never',
-                              endDate: parsedRule.endDate ? new Date(parsedRule.endDate) : null,
-                              occurrences: parsedRule.occurrences || 10,
-                              durationDays,
-                            });
-                          }
-                        }}
-                        className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </>
-                )}
-                
-                {recurrenceEditData.type === 'none' && (
-                  <div className="flex items-center gap-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={handleSaveRecurrenceSettings}
-                      disabled={recurrenceEditBusy}
-                      className="flex-1 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50 dark:bg-indigo-500 dark:hover:bg-indigo-600"
-                    >
-                      {recurrenceEditBusy ? 'Saving...' : 'Save'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingRecurrence(false);
-                      }}
-                      className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
 
             {task.priorityNotes && (
               <div className="mt-3 sm:mt-4 rounded-lg bg-amber-50 p-2 sm:p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
