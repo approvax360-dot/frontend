@@ -150,6 +150,10 @@ const api = {
     getPendingDocs: () => api.get('/executive/pending-docs'),
     getPendingWithWhom: () => api.get('/executive/pending-with-whom'),
     getDepartmentHealth: () => api.get('/executive/department-health'),
+    getDepartmentPendingApprovals: (departmentId: string) => api.get(`/executive/department/${departmentId}/pending-approvals`),
+    getDepartmentOpenBeyondSla: (departmentId: string) => api.get(`/executive/department/${departmentId}/open-beyond-sla`),
+    getDepartmentOverdue: (departmentId: string) => api.get(`/executive/department/${departmentId}/overdue`),
+    getResubmissionTasks: () => api.get('/executive/resubmission'),
   },
 };
 

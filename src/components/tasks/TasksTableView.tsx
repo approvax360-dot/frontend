@@ -264,18 +264,25 @@ type TitleCellProps = {
   busy: boolean;
   justSaved: boolean;
   onSave: (value: string) => void;
+  onStatusChange?: (status: string) => void;
 };
 
-const TitleCell = ({ task, canEdit, busy, justSaved, onSave }: TitleCellProps) => {
+const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onStatusChange }: TitleCellProps) => {
   const [value, setValue] = useState(task.title);
   const [isFocused, setIsFocused] = useState(false);
+  const isCompleted = task.status === 'completed';
 
   useEffect(() => {
+    // #region agent log
+    const logData = {location:'TasksTableView.tsx:TitleCell:useEffect',message:'Task data updated',data:{taskId:task.id,status:task.status,isCompleted,title:task.title},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'F'};
+    console.log('[DEBUG] TitleCell useEffect:', logData);
+    fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData)}).catch(()=>{});
+    // #endregion
     // Only sync when not focused to prevent interrupting user typing
     if (!isFocused) {
     setValue(task.title);
     }
-  }, [task.title, isFocused]);
+  }, [task.title, task.status, isFocused, isCompleted, task.id]);
 
   const handleCommit = () => {
     if (!canEdit) return;
@@ -298,9 +305,46 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave }: TitleCellProps) =
     task.lastReminderSentAt && // Check if reminder was sent
     !task.reminderAcknowledgedAt; // Check if not yet acknowledged
 
+  const handleCheckboxChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    // #region agent log
+    const logData = {location:'TasksTableView.tsx:handleCheckboxChange',message:'Checkbox clicked',data:{taskId:task.id,currentStatus:task.status,checked:e.target.checked,isCompleted},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'};
+    console.log('[DEBUG] Checkbox clicked:', logData);
+    fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData)}).catch(()=>{});
+    // #endregion
+    if (!canEdit || !onStatusChange) {
+      console.log('[DEBUG] Checkbox change blocked:', { canEdit, hasOnStatusChange: !!onStatusChange });
+      return;
+    }
+    const newStatus = e.target.checked ? 'completed' : 'open';
+    // #region agent log
+    const logData2 = {location:'TasksTableView.tsx:handleCheckboxChange',message:'Calling onStatusChange',data:{taskId:task.id,newStatus,currentStatus:task.status},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'};
+    console.log('[DEBUG] Calling onStatusChange:', logData2);
+    fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData2)}).catch(()=>{});
+    // #endregion
+    onStatusChange(newStatus);
+  };
+
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-1.5">
+        {/* Checkbox for completion - controlled by task.status */}
+        {canEdit && onStatusChange && (
+          <input
+            type="checkbox"
+            checked={isCompleted}
+            onChange={handleCheckboxChange}
+            disabled={busy}
+            className={cn(
+              'h-4 w-4 rounded border-slate-300 text-purple-600 focus:ring-purple-500 focus:ring-2 cursor-pointer',
+              'dark:border-slate-600 dark:bg-slate-700',
+              isCompleted && 'bg-purple-600 border-purple-600',
+              busy && 'opacity-50 cursor-not-allowed'
+            )}
+            // #region agent log
+            onFocus={() => fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'TasksTableView.tsx:checkbox',message:'Checkbox focused',data:{taskId:task.id,isCompleted,currentStatus:task.status},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{})}
+            // #endregion
+          />
+        )}
         {/* Recurring task icons (existing) */}
         {isRecurring && !isChildTask && (
           <span
@@ -370,7 +414,8 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave }: TitleCellProps) =
           className={cn(
             'w-full rounded-md border border-transparent bg-transparent text-sm font-medium text-slate-900 dark:text-slate-100 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
             !isFocused && 'truncate',
-            (!canEdit || busy) && 'cursor-not-allowed opacity-70'
+            (!canEdit || busy) && 'cursor-not-allowed opacity-70',
+            isCompleted && 'line-through text-slate-500 dark:text-slate-400'
           )}
           placeholder="Task title"
         />
@@ -949,15 +994,35 @@ const TasksTableView = () => {
   };
 
   const updateStatus = async (taskId: string, status: string) => {
+    // #region agent log
+    const logData = {location:'TasksTableView.tsx:updateStatus',message:'updateStatus called',data:{taskId,status},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'};
+    console.log('[DEBUG] updateStatus called:', logData);
+    fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData)}).catch(()=>{});
+    // #endregion
     setSavingMap((prev) => ({ ...prev, [taskId]: 'status' }));
     setLastSavedField((prev) => ({ ...prev, [taskId]: null }));
     try {
-      await api.patch(`/tasks/${taskId}/status`, { status });
+      const response = await api.patch(`/tasks/${taskId}/status`, { status });
+      // #region agent log
+      const logData2 = {location:'TasksTableView.tsx:updateStatus',message:'API call successful',data:{taskId,status,responseStatus:response.status,responseData:response.data},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'};
+      console.log('[DEBUG] API call successful:', logData2);
+      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData2)}).catch(()=>{});
+      // #endregion
       // Invalidate tasks cache to refetch fresh data
       queryClient.invalidateQueries(['tasks']);
+      // #region agent log
+      const logData3 = {location:'TasksTableView.tsx:updateStatus',message:'Cache invalidated',data:{taskId,status},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'D'};
+      console.log('[DEBUG] Cache invalidated:', logData3);
+      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData3)}).catch(()=>{});
+      // #endregion
       setLastSavedField((prev) => ({ ...prev, [taskId]: 'status' }));
       enqueueSnackbar('Status updated', { variant: 'success' });
     } catch (error: any) {
+      // #region agent log
+      const logData4 = {location:'TasksTableView.tsx:updateStatus',message:'API call failed',data:{taskId,status,error:error.message,errorResponse:error.response?.data},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'E'};
+      console.log('[DEBUG] API call failed:', logData4);
+      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData4)}).catch(()=>{});
+      // #endregion
       console.error('Failed to update status', error);
       enqueueSnackbar(error.response?.data?.error || 'Failed to update status', { variant: 'error' });
     } finally {
@@ -1096,6 +1161,7 @@ const TasksTableView = () => {
               busy={busy}
               justSaved={!!justSaved}
               onSave={(value) => patchTask(task.id, { title: value }, 'title')}
+              onStatusChange={(status) => updateStatus(task.id, status)}
             />
           );
         },

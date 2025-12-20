@@ -3,7 +3,6 @@ import { useAuth } from '../../contexts/AuthContext';
 import api from '../../services/api';
 import ConfidenceHeader from '../../components/executive/ConfidenceHeader';
 import SlaKpiCard from '../../components/executive/SlaKpiCard';
-import PendingWithWhomPanel from '../../components/executive/PendingWithWhomPanel';
 import DepartmentHealthMatrix from '../../components/executive/DepartmentHealthMatrix';
 import RiskAlertsPanel from '../../components/executive/RiskAlertsPanel';
 import SlaDrillDownModal from '../../components/executive/SlaDrillDownModal';
@@ -18,6 +17,7 @@ interface SlaSummary {
     total: number;
   };
   avgApprovalTurnaround: number;
+  resubmissionCount?: number; // Tasks requiring resubmission
 }
 
 interface OpenBeyondSla {
@@ -73,18 +73,6 @@ interface PendingDocs {
   }>;
 }
 
-interface PendingWithWhom {
-  items: Array<{
-    approverId: string;
-    name: string;
-    role: string;
-    email: string;
-    pendingItems: number;
-    longestPending: number;
-    taskCount: number;
-    docCount: number;
-  }>;
-}
 
 interface DepartmentHealth {
   departments: Array<{
@@ -105,9 +93,11 @@ interface DepartmentHealth {
 }
 
 interface DrillDownData {
-  type: 'open' | 'overdue' | 'approvals' | 'docs' | 'department';
+  type: 'open' | 'overdue' | 'approvals' | 'docs' | 'department' | 'resubmission';
   title: string;
   items: any[];
+  departmentId?: string;
+  metric?: 'open' | 'overdue' | 'pendingApprovals';
 }
 
 const ExecutiveDashboard = () => {
@@ -119,8 +109,8 @@ const ExecutiveDashboard = () => {
   const [overdue, setOverdue] = useState<Overdue | null>(null);
   const [pendingApprovals, setPendingApprovals] = useState<PendingApprovals | null>(null);
   const [pendingDocs, setPendingDocs] = useState<PendingDocs | null>(null);
-  const [pendingWithWhom, setPendingWithWhom] = useState<PendingWithWhom | null>(null);
   const [departmentHealth, setDepartmentHealth] = useState<DepartmentHealth | null>(null);
+  const [resubmissionTasks, setResubmissionTasks] = useState<any[] | null>(null);
   const [drillDownData, setDrillDownData] = useState<DrillDownData | null>(null);
   const [showDrillDown, setShowDrillDown] = useState(false);
 
@@ -133,16 +123,16 @@ const ExecutiveDashboard = () => {
         overdueRes,
         pendingApprovalsRes,
         pendingDocsRes,
-        pendingWithWhomRes,
         departmentHealthRes,
+        resubmissionRes,
       ] = await Promise.all([
         api.executive.getSlaSummary(),
         api.executive.getOpenBeyondSla(),
         api.executive.getOverdue(),
         api.executive.getPendingApprovals(),
         api.executive.getPendingDocs(),
-        api.executive.getPendingWithWhom(),
         api.executive.getDepartmentHealth(),
+        api.executive.getResubmissionTasks(),
       ]);
 
       setSlaSummary(slaSummaryRes.data);
@@ -150,18 +140,12 @@ const ExecutiveDashboard = () => {
       setOverdue(overdueRes.data);
       setPendingApprovals(pendingApprovalsRes.data);
       setPendingDocs(pendingDocsRes.data);
-      // Ensure pendingWithWhom has the correct structure
-      setPendingWithWhom(
-        pendingWithWhomRes.data && pendingWithWhomRes.data.items
-          ? pendingWithWhomRes.data
-          : { items: [] }
-      );
       setDepartmentHealth(departmentHealthRes.data);
+      setResubmissionTasks(resubmissionRes.data?.items || []);
       setLastRefresh(new Date());
     } catch (error: any) {
       console.error('Failed to fetch executive dashboard:', error);
       // Set empty data on error to prevent crashes
-      setPendingWithWhom({ items: [] });
       setDepartmentHealth({ departments: [], summary: { total: 0, good: 0, warning: 0, critical: 0 } });
     } finally {
       setLoading(false);
@@ -207,6 +191,13 @@ const ExecutiveDashboard = () => {
           items: pendingDocs?.documents || [],
         };
         break;
+      case 'resubmission':
+        drillDown = {
+          type: 'resubmission',
+          title: 'Tasks in Resubmission',
+          items: resubmissionTasks || [],
+        };
+        break;
     }
 
     if (drillDown) {
@@ -218,20 +209,30 @@ const ExecutiveDashboard = () => {
   const handleDepartmentClick = (dept: any) => {
     setDrillDownData({
       type: 'department',
-      title: `${dept.name} - Details`,
+      title: `${dept.name} - Department Details`,
       items: [dept],
+      departmentId: dept.id,
     });
     setShowDrillDown(true);
   };
 
-  const handlePendingWithWhomClick = (item: any) => {
+  const handleMetricClick = async (departmentId: string, metric: 'open' | 'overdue' | 'pendingApprovals', value: number) => {
+    if (value === 0) return;
+
+    // Find the department data
+    const dept = departmentHealth?.departments.find(d => d.id === departmentId);
+    if (!dept) return;
+
     setDrillDownData({
-      type: 'approvals',
-      title: `Pending Items with ${item.name}`,
-      items: item.items || [],
+      type: 'department',
+      title: `${dept.name} - ${metric === 'open' ? 'Open Beyond SLA' : metric === 'overdue' ? 'Overdue Tasks' : 'Pending Approvals'}`,
+      items: [dept],
+      departmentId: departmentId,
+      metric: metric,
     });
     setShowDrillDown(true);
   };
+
 
   if (loading) {
     return (
@@ -327,27 +328,22 @@ const ExecutiveDashboard = () => {
           />
           <SlaKpiCard
             title="Tasks in Resubmission"
-            value={0}
+            value={slaSummary?.resubmissionCount || 0}
             subText="Under control"
             color="green"
+            onClick={() => handleKpiClick('resubmission', { items: resubmissionTasks || [] })}
           />
         </div>
 
         {/* Main Dashboard Grid */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          {/* Left Column - Pending With Whom */}
+          {/* Left Column - Department Health */}
           <div className="lg:col-span-2 space-y-6">
-            {pendingWithWhom && (
-              <PendingWithWhomPanel
-                data={pendingWithWhom}
-                onItemClick={handlePendingWithWhomClick}
-              />
-            )}
-
             {departmentHealth && (
               <DepartmentHealthMatrix
                 data={departmentHealth}
                 onDepartmentClick={handleDepartmentClick}
+                onMetricClick={handleMetricClick}
               />
             )}
           </div>

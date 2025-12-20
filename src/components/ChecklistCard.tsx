@@ -52,7 +52,13 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
     try {
       setLoading(true);
       const response = await api.get(`/tasks/${taskId}/checklist`);
-      setItems(response.data || []);
+      const fetchedItems = response.data || [];
+      // #region agent log
+      const logData = {location:'ChecklistCard.tsx:fetchChecklistItems',message:'Checklist items fetched',data:{itemCount:fetchedItems.length,completedItems:fetchedItems.filter((i:ChecklistItem) => i.completed).map((i:ChecklistItem) => ({id:i.id,completed:i.completed,title:i.title}))},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'K'};
+      console.log('[DEBUG]', logData);
+      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData)}).catch(()=>{});
+      // #endregion
+      setItems(fetchedItems);
     } catch (error: any) {
       console.error('[ChecklistCard] Failed to fetch checklist items:', error);
       console.error('[ChecklistCard] Error response:', error.response?.data);
@@ -107,16 +113,42 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
   };
 
   const handleToggleComplete = async (item: ChecklistItem) => {
+    // #region agent log
+    const logData = {location:'ChecklistCard.tsx:handleToggleComplete',message:'handleToggleComplete called',data:{itemId:item.id,currentCompleted:item.completed,newCompleted:!item.completed},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'};
+    console.log('[DEBUG]', logData);
+    fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData)}).catch(()=>{});
+    // #endregion
     // Allow update if user is assignee, creator, or has canEdit permission
     // This allows checklist updates even for rejected tasks
     const canUpdate = canEdit || item.assigneeId === user?.id || item.userId === user?.id;
-    if (!canUpdate) return;
+    if (!canUpdate) {
+      // #region agent log
+      const logData2 = {location:'ChecklistCard.tsx:handleToggleComplete',message:'Update blocked',data:{itemId:item.id,canEdit,isAssignee:item.assigneeId === user?.id,isCreator:item.userId === user?.id},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'};
+      console.log('[DEBUG]', logData2);
+      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData2)}).catch(()=>{});
+      // #endregion
+      return;
+    }
 
     try {
+      const newCompletedState = !item.completed;
       const response = await api.patch(`/tasks/${taskId}/checklist/${item.id}`, {
-        completed: !item.completed,
+        completed: newCompletedState,
       });
-      setItems(items.map(i => i.id === item.id ? response.data : i));
+      // #region agent log
+      const logData3 = {location:'ChecklistCard.tsx:handleToggleComplete',message:'API call successful',data:{itemId:item.id,requestedCompleted:newCompletedState,responseCompleted:response.data?.completed,responseData:response.data},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'D'};
+      console.log('[DEBUG]', logData3);
+      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData3)}).catch(()=>{});
+      // #endregion
+      // Ensure the response data has the correct completed state
+      const updatedItem = response.data ? { ...response.data, completed: response.data.completed ?? newCompletedState } : { ...item, completed: newCompletedState };
+      const updatedItems = items.map(i => i.id === item.id ? updatedItem : i);
+      setItems(updatedItems);
+      // #region agent log
+      const logData4 = {location:'ChecklistCard.tsx:handleToggleComplete',message:'State updated',data:{itemId:item.id,updatedItemCompleted:updatedItems.find(i => i.id === item.id)?.completed,allItemsCompleted:updatedItems.filter(i => i.completed).length},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'E'};
+      console.log('[DEBUG]', logData4);
+      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData4)}).catch(()=>{});
+      // #endregion
       
       // Notify parent component (handle errors silently)
       if (onItemsChange) {
@@ -127,6 +159,11 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
         }
       }
     } catch (error: any) {
+      // #region agent log
+      const logData5 = {location:'ChecklistCard.tsx:handleToggleComplete',message:'API call failed',data:{itemId:item.id,error:error.message,errorResponse:error.response?.data},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'F'};
+      console.log('[DEBUG]', logData5);
+      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData5)}).catch(()=>{});
+      // #endregion
       alert(error.response?.data?.error || 'Failed to update checklist item');
     }
   };
@@ -198,6 +235,13 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
 
   // Selection handlers
   const handleSelectItem = (itemId: string) => {
+    const item = items.find(i => i.id === itemId);
+    
+    // Don't allow selecting already-completed items
+    if (item?.completed) {
+      return;
+    }
+    
     const newSelected = new Set(selectedItems);
     if (newSelected.has(itemId)) {
       newSelected.delete(itemId);
@@ -229,39 +273,63 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
   const handleBulkUpdate = async () => {
     if (bulkUpdateBusy || selectedItems.size === 0) return;
     
+    // #region agent log
+    const logData = {location:'ChecklistCard.tsx:handleBulkUpdate',message:'Bulk update started',data:{selectedCount:selectedItems.size,selectedItems:Array.from(selectedItems)},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'G'};
+    console.log('[DEBUG]', logData);
+    fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData)}).catch(()=>{});
+    // #endregion
+    
     setBulkUpdateBusy(true);
     try {
       const selectedArray = Array.from(selectedItems);
       const description = bulkUpdateDescription.trim() || null;
       
-      // Update all selected items in parallel
-      const updatePromises = selectedArray.map(itemId =>
-        api.patch(`/tasks/${taskId}/checklist/${itemId}`, {
-          description: description,
-          completed: true, // Always mark as completed when bulk updating
-        })
-      );
-
-      const responses = await Promise.all(updatePromises);
+      // Use bulk update endpoint to create single consolidated activity log
+      const response = await api.patch(`/tasks/${taskId}/checklist/bulk`, {
+        itemIds: selectedArray,
+        description: description,
+        completed: true, // Always mark as completed when bulk updating
+      });
+      
+      // #region agent log
+      const logData2 = {location:'ChecklistCard.tsx:handleBulkUpdate',message:'Bulk update API call successful',data:{selectedCount:selectedArray.length,updatedItemsCount:response.data?.length,updatedItems:response.data?.map((i:ChecklistItem) => ({id:i.id,completed:i.completed,title:i.title}))},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'H'};
+      console.log('[DEBUG]', logData2);
+      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData2)}).catch(()=>{});
+      // #endregion
       
       // Create a map of itemId to updated item
       const updatedItemsMap = new Map<string, ChecklistItem>();
-      selectedArray.forEach((itemId, index) => {
-        if (responses[index]?.data) {
-          updatedItemsMap.set(itemId, responses[index].data);
-        }
-      });
+      if (Array.isArray(response.data)) {
+        response.data.forEach((item: ChecklistItem) => {
+          updatedItemsMap.set(item.id, item);
+        });
+      }
       
-      // Update local state
+      // Update local state - ensure all updated items have completed: true
       const updatedItems = items.map(item => {
         if (updatedItemsMap.has(item.id)) {
-          return updatedItemsMap.get(item.id)!;
+          const updatedItem = updatedItemsMap.get(item.id)!;
+          // Ensure completed is true (bulk update always marks as completed)
+          return { ...updatedItem, completed: true };
         }
         return item;
       });
       
+      // #region agent log
+      const logData3 = {location:'ChecklistCard.tsx:handleBulkUpdate',message:'State updated after bulk update',data:{updatedItemsCount:updatedItems.length,completedItems:updatedItems.filter(i => i.completed).map(i => ({id:i.id,completed:i.completed,title:i.title}))},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'I'};
+      console.log('[DEBUG]', logData3);
+      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData3)}).catch(()=>{});
+      // #endregion
+      
       setItems(updatedItems);
-      handleCloseBulkUpdate();
+      // Don't clear selections immediately - let user see the update
+      // Only clear after a short delay or when modal closes
+      setShowBulkUpdateModal(false);
+      setBulkUpdateDescription('');
+      // Clear selections after a brief moment to show the update was successful
+      setTimeout(() => {
+        setSelectedItems(new Set());
+      }, 500);
       
       if (onItemsChange) {
         try {
@@ -271,6 +339,11 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
         }
       }
     } catch (error: any) {
+      // #region agent log
+      const logData4 = {location:'ChecklistCard.tsx:handleBulkUpdate',message:'Bulk update failed',data:{error:error.message,errorResponse:error.response?.data},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'J'};
+      console.log('[DEBUG]', logData4);
+      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData4)}).catch(()=>{});
+      // #endregion
       console.error('Bulk update error:', error);
       alert(error.response?.data?.error || 'Failed to update checklist items');
     } finally {
@@ -362,15 +435,30 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
                   {index + 1}
                 </span>
                 
-                {/* Selection Checkbox - linked to bulk update */}
-                {(canEdit || item.assigneeId === user?.id || item.userId === user?.id) && (
-                <input
-                  type="checkbox"
+                {/* Checkbox - ONLY selects for bulk update (doesn't complete immediately) */}
+                {(canEdit || item.assigneeId === user?.id || item.userId === user?.id) && !item.completed && (
+                  <input
+                    type="checkbox"
                     checked={selectedItems.has(item.id)}
-                    onChange={() => handleSelectItem(item.id)}
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                    title="Select for bulk update"
-                />
+                    onChange={() => {
+                      handleSelectItem(item.id);
+                    }}
+                    className="h-4 w-4 rounded border-slate-300 text-purple-600 focus:ring-purple-500 focus:ring-2 cursor-pointer dark:border-slate-600 dark:bg-slate-700"
+                    style={{
+                      backgroundColor: selectedItems.has(item.id) ? '#9333ea' : undefined,
+                      borderColor: selectedItems.has(item.id) ? '#9333ea' : undefined,
+                    }}
+                    title="Select for update"
+                  />
+                )}
+                
+                {/* Completed indicator - show checkmark for completed items */}
+                {item.completed && (
+                  <span className="flex-shrink-0 h-4 w-4 flex items-center justify-center rounded border border-green-500 bg-green-500 text-white" title="Completed">
+                    <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                  </span>
                 )}
                 
                 {/* Title - Single Line */}
@@ -421,6 +509,13 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
                     >
                       {item.title}
                     </span>
+                    
+                    {/* Completed badge - show if item is already completed */}
+                    {item.completed && (
+                      <span className="ml-2 text-xs text-green-600 dark:text-green-400 font-medium flex-shrink-0">
+                        ✓ Completed
+                      </span>
+                    )}
 
                     {/* Assignee Badge - Compact */}
                     {item.assignee && (

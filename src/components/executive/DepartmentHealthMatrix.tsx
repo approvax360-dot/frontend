@@ -8,6 +8,9 @@ interface DepartmentHealthMatrixProps {
       pendingApprovals: number;
       status: 'good' | 'warning' | 'critical';
       statusLabel: string;
+      totalTasks?: number;
+      openBeyondSlaPercent?: number;
+      overdueBeyondSlaPercent?: number;
     }>;
     summary: {
       total: number;
@@ -17,9 +20,10 @@ interface DepartmentHealthMatrixProps {
     };
   } | null;
   onDepartmentClick: (dept: any) => void;
+  onMetricClick?: (departmentId: string, metric: 'open' | 'overdue' | 'pendingApprovals', value: number) => void;
 }
 
-const DepartmentHealthMatrix = ({ data, onDepartmentClick }: DepartmentHealthMatrixProps) => {
+const DepartmentHealthMatrix = ({ data, onDepartmentClick, onMetricClick }: DepartmentHealthMatrixProps) => {
   // Safety check for null/undefined data
   if (!data || !data.departments) {
     return (
@@ -123,19 +127,67 @@ const DepartmentHealthMatrix = ({ data, onDepartmentClick }: DepartmentHealthMat
                     <p className="font-medium text-slate-900 dark:text-slate-100">{dept.name}</p>
                   </td>
                   <td className="px-6 py-4 text-center">
-                    <span className="inline-flex items-center rounded-full px-3 py-1 text-sm font-medium bg-slate-100 dark:bg-slate-700/50 text-slate-700 dark:text-slate-300">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onMetricClick && dept.openBeyondSla > 0) {
+                          onMetricClick(dept.id, 'open', dept.openBeyondSla);
+                        }
+                      }}
+                      className={`inline-flex items-center rounded-full px-3 py-1 text-sm font-medium transition-colors ${
+                        dept.openBeyondSla > 0 && onMetricClick
+                          ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 hover:bg-red-200 dark:hover:bg-red-900/50 cursor-pointer'
+                          : 'bg-slate-100 dark:bg-slate-700/50 text-slate-700 dark:text-slate-300'
+                      }`}
+                      disabled={!onMetricClick || dept.openBeyondSla === 0}
+                      title={dept.openBeyondSla > 0 ? `Click to view ${dept.openBeyondSla} tasks open beyond SLA` : 'No tasks open beyond SLA'}
+                    >
                       {dept.openBeyondSla}
-                    </span>
+                      {dept.openBeyondSlaPercent !== undefined && (
+                        <span className="ml-1.5 text-xs opacity-75">({dept.openBeyondSlaPercent}%)</span>
+                      )}
+                    </button>
                   </td>
                   <td className="px-6 py-4 text-center">
-                    <span className="inline-flex items-center rounded-full px-3 py-1 text-sm font-medium bg-slate-100 dark:bg-slate-700/50 text-slate-700 dark:text-slate-300">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onMetricClick && dept.overdueBeyondSla > 0) {
+                          onMetricClick(dept.id, 'overdue', dept.overdueBeyondSla);
+                        }
+                      }}
+                      className={`inline-flex items-center rounded-full px-3 py-1 text-sm font-medium transition-colors ${
+                        dept.overdueBeyondSla > 0 && onMetricClick
+                          ? 'bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300 hover:bg-orange-200 dark:hover:bg-orange-900/50 cursor-pointer'
+                          : 'bg-slate-100 dark:bg-slate-700/50 text-slate-700 dark:text-slate-300'
+                      }`}
+                      disabled={!onMetricClick || dept.overdueBeyondSla === 0}
+                      title={dept.overdueBeyondSla > 0 ? `Click to view ${dept.overdueBeyondSla} overdue tasks` : 'No overdue tasks'}
+                    >
                       {dept.overdueBeyondSla}
-                    </span>
+                      {dept.overdueBeyondSlaPercent !== undefined && (
+                        <span className="ml-1.5 text-xs opacity-75">({dept.overdueBeyondSlaPercent}%)</span>
+                      )}
+                    </button>
                   </td>
                   <td className="px-6 py-4 text-center">
-                    <span className="inline-flex items-center rounded-full px-3 py-1 text-sm font-medium bg-slate-100 dark:bg-slate-700/50 text-slate-700 dark:text-slate-300">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onMetricClick && dept.pendingApprovals > 0) {
+                          onMetricClick(dept.id, 'pendingApprovals', dept.pendingApprovals);
+                        }
+                      }}
+                      className={`inline-flex items-center rounded-full px-3 py-1 text-sm font-medium transition-colors ${
+                        dept.pendingApprovals > 0 && onMetricClick
+                          ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 hover:bg-amber-200 dark:hover:bg-amber-900/50 cursor-pointer'
+                          : 'bg-slate-100 dark:bg-slate-700/50 text-slate-700 dark:text-slate-300'
+                      }`}
+                      disabled={!onMetricClick || dept.pendingApprovals === 0}
+                      title={dept.pendingApprovals > 0 ? `Click to view ${dept.pendingApprovals} pending approvals` : 'No pending approvals'}
+                    >
                       {dept.pendingApprovals}
-                    </span>
+                    </button>
                   </td>
                   <td className="px-6 py-4 text-center">
                     {getStatusBadge(dept.status, dept.statusLabel)}
