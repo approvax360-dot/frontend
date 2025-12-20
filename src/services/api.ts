@@ -7,9 +7,6 @@ const API_BASE_URL = import.meta.env.VITE_API_URL ||
     ? 'http://localhost:3001/api' 
     : 'https://api.approvax360.cloud/api');
 
-console.log('[API Config] Mode:', import.meta.env.MODE);
-console.log('[API Config] Base URL:', API_BASE_URL);
-
 const axiosInstance = axios.create({
   baseURL: API_BASE_URL,
   headers: {

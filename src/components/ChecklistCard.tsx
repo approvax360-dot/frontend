@@ -51,9 +51,7 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
   const fetchChecklistItems = async () => {
     try {
       setLoading(true);
-      console.log('[ChecklistCard] Fetching items for taskId:', taskId);
       const response = await api.get(`/tasks/${taskId}/checklist`);
-      console.log('[ChecklistCard] Fetched items:', response.data);
       setItems(response.data || []);
     } catch (error: any) {
       console.error('[ChecklistCard] Failed to fetch checklist items:', error);

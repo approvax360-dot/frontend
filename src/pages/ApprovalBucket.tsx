@@ -52,8 +52,6 @@ const ApprovalBucket = () => {
       const response = await api.get('/tasks/approval/bucket?all=true');
       // Ensure response.data is an array
       const approvals = Array.isArray(response.data) ? response.data : [];
-      console.log('[ApprovalBucket] Fetched approvals:', approvals.length);
-      console.log('[ApprovalBucket] Sample approval:', approvals[0]);
       
       // Log items that will be filtered out
       const itemsWithMissingData = approvals.filter(approval => {
@@ -87,13 +85,6 @@ const ApprovalBucket = () => {
     const validFiltered = filtered.filter((approval) => {
       const item = approval.type === 'task' ? approval.task : approval.document;
       return item && item.id;
-    });
-    
-    console.log('[ApprovalBucket] Filtered approvals:', {
-      activeFilter,
-      total: filtered.length,
-      valid: validFiltered.length,
-      filteredOut: filtered.length - validFiltered.length
     });
     
     setFilteredApprovals(validFiltered);

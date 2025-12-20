@@ -17,11 +17,8 @@ const Login = () => {
     setError('');
     setLoading(true);
 
-    console.log('Form submitted with:', { email, password: '***' });
-
     try {
       await login(email, password);
-      console.log('Login successful, navigating to dashboard...');
       navigate('/dashboard');
     } catch (err: any) {
       console.error('Login failed:', err);

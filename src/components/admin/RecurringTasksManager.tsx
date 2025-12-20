@@ -34,17 +34,7 @@ const RecurringTasksManager = () => {
       setError(null);
       // Fetch all parent recurring tasks
       const response = await api.get('/tasks?showParentRecurringOnly=true&pageSize=1000');
-      console.log('[RecurringTasksManager] Full API response:', response.data);
       const allTasks = response.data?.tasks || response.data || [];
-      console.log('[RecurringTasksManager] All tasks from API:', allTasks.length);
-      
-      if (allTasks.length > 0) {
-        console.log('[RecurringTasksManager] First task sample:', allTasks[0]);
-        console.log('[RecurringTasksManager] Task fields:', Object.keys(allTasks[0]));
-        console.log('[RecurringTasksManager] First task recurrenceType:', allTasks[0].recurrenceType);
-        console.log('[RecurringTasksManager] First task parentTaskId:', allTasks[0].parentTaskId);
-        console.log('[RecurringTasksManager] First task recurrenceActive:', allTasks[0].recurrenceActive);
-      }
       
       // Filter to only get parent recurring tasks
       // A parent recurring task must:
@@ -71,27 +61,10 @@ const RecurringTasksManager = () => {
         
         const matches = (hasRecurrenceType && isParent) || isStoppedRecurring;
         
-        // Enhanced logging for debugging
-        if (!matches && allTasks.length > 0) {
-          console.log('[RecurringTasksManager] Filtered out task:', {
-            id: task.id,
-            title: task.title?.substring(0, 50),
-            recurrenceType: task.recurrenceType,
-            parentTaskId: task.parentTaskId,
-            hasRecurrenceType,
-            isParent,
-            isStoppedRecurring,
-            childTasksCount: task._count?.childTasks || task.childTasks?.length || task.childTasksCount || 0
-          });
-        }
-        
         return matches;
       });
       
-      console.log('[RecurringTasksManager] Filtered parent recurring tasks:', parentRecurringTasks.length);
-      if (parentRecurringTasks.length > 0) {
-        console.log('[RecurringTasksManager] Sample filtered task:', parentRecurringTasks[0]);
-      } else if (allTasks.length > 0) {
+      if (parentRecurringTasks.length === 0 && allTasks.length > 0) {
         console.warn('[RecurringTasksManager] No parent recurring tasks found, but API returned', allTasks.length, 'tasks');
         console.warn('[RecurringTasksManager] Sample of returned tasks:', allTasks.slice(0, 3).map((t: any) => ({
           id: t.id,

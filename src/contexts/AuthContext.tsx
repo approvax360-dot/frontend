@@ -47,7 +47,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (response.data?.valid && response.data?.user) {
             setUser(response.data.user);
       setToken(storedToken);
-            console.log('Session verified and restored');
           } else {
             // Token invalid, clear storage
             localStorage.removeItem('token');
@@ -57,7 +56,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         } catch (error) {
           // Token verification failed, clear storage
-          console.log('Token verification failed, clearing session');
           localStorage.removeItem('token');
           localStorage.removeItem('user');
           setUser(null);
@@ -72,9 +70,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (email: string, password: string) => {
     try {
-      console.log('Attempting login...', { email });
       const response = await api.post('/auth/login', { email, password });
-      console.log('Login response:', response.data);
       
       const { user, token } = response.data;
       
@@ -86,7 +82,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(token);
       localStorage.setItem('token', token);
       localStorage.setItem('user', JSON.stringify(user));
-      console.log('Login successful!');
     } catch (error: any) {
       console.error('Login error:', error);
       console.error('Error response:', error.response?.data);

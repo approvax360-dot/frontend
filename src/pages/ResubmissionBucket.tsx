@@ -18,6 +18,7 @@ interface Task {
   requiresResubmission: boolean;
   createdAt: string;
   updatedAt: string;
+  dueDate?: string | null;
   creator: TaskUser;
   assignee?: TaskUser | null;
   department?: { id: string; name: string } | null;
@@ -27,6 +28,9 @@ const ResubmissionBucket = () => {
   const navigate = useNavigate();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showResubmitConfirm, setShowResubmitConfirm] = useState(false);
+  const [taskToResubmit, setTaskToResubmit] = useState<string | null>(null);
+  const [resubmitBusy, setResubmitBusy] = useState(false);
 
   useEffect(() => {
     fetchTasks();
@@ -44,12 +48,24 @@ const ResubmissionBucket = () => {
   };
 
   const handleResubmit = async (taskId: string) => {
+    setTaskToResubmit(taskId);
+    setShowResubmitConfirm(true);
+  };
+
+  const handleConfirmResubmit = async () => {
+    if (!taskToResubmit) return;
+    
+    setResubmitBusy(true);
     try {
-      await api.post(`/tasks/${taskId}/resubmit`);
+      await api.post(`/tasks/${taskToResubmit}/resubmit`);
       alert('Task resubmitted successfully');
       fetchTasks();
+      setShowResubmitConfirm(false);
+      setTaskToResubmit(null);
     } catch (error: any) {
       alert(error.response?.data?.error || 'Failed to resubmit task');
+    } finally {
+      setResubmitBusy(false);
     }
   };
 
@@ -59,11 +75,18 @@ const ResubmissionBucket = () => {
       in_progress: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300',
       pending_approval: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300',
       completed: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
-      rejected: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300',
+      rejected: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300', // Red for rejected
+      changes_requested: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300', // Blue for changes requested
+      overdue: 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300', // Orange for overdue
     };
+    
+    const statusLabel = status === 'changes_requested' 
+      ? 'CHANGES REQUESTED' 
+      : status.replace(/_/g, ' ').toUpperCase();
+      
     return (
       <span className={`inline-flex rounded-md px-2 py-1 text-xs font-medium ${badges[status] || 'bg-slate-100 text-slate-700 dark:bg-slate-800/60 dark:text-slate-300'}`}>
-        {status.replace(/_/g, ' ').toUpperCase()}
+        {statusLabel}
       </span>
     );
   };
@@ -124,28 +147,58 @@ const ResubmissionBucket = () => {
                         </span>
                       </div>
 
-                      {/* Rejection Reason */}
+                      {/* Rejection Reason / Changes Requested */}
                       {task.rejectionReason && (
-                        <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 dark:border-rose-800 dark:bg-rose-900/20">
+                        <div className={`mt-3 rounded-lg border p-3 ${
+                          task.status === 'changes_requested'
+                            ? 'border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-900/20' // Blue for changes requested
+                            : 'border-rose-200 bg-rose-50 dark:border-rose-800 dark:bg-rose-900/20' // Red for rejected
+                        }`}>
                           <div className="flex items-start gap-2">
-                            <svg
-                              className="h-5 w-5 flex-shrink-0 text-rose-600 dark:text-rose-400"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-                              />
-                            </svg>
+                            {task.status === 'changes_requested' ? (
+                              // Blue info icon for changes requested
+                              <svg
+                                className="h-5 w-5 flex-shrink-0 text-blue-600 dark:text-blue-400"
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  strokeWidth={2}
+                                  d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                                />
+                              </svg>
+                            ) : (
+                              // Red warning icon for rejected
+                              <svg
+                                className="h-5 w-5 flex-shrink-0 text-rose-600 dark:text-rose-400"
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  strokeWidth={2}
+                                  d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+                                />
+                              </svg>
+                            )}
                             <div className="flex-1">
-                              <p className="text-sm font-medium text-rose-900 dark:text-rose-300">
-                                Rejection Reason:
+                              <p className={`text-sm font-medium ${
+                                task.status === 'changes_requested'
+                                  ? 'text-blue-900 dark:text-blue-300' // Blue text for changes requested
+                                  : 'text-rose-900 dark:text-rose-300' // Red text for rejected
+                              }`}>
+                                {task.status === 'changes_requested' ? 'CHANGES REQUESTED:' : 'Rejection Reason:'}
                               </p>
-                              <p className="mt-1 text-sm text-rose-700 dark:text-rose-400">
+                              <p className={`mt-1 text-sm ${
+                                task.status === 'changes_requested'
+                                  ? 'text-blue-700 dark:text-blue-400' // Blue text for changes requested
+                                  : 'text-rose-700 dark:text-rose-400' // Red text for rejected
+                              }`}>
                                 {task.rejectionReason}
                               </p>
                             </div>
@@ -258,6 +311,64 @@ const ResubmissionBucket = () => {
           </div>
         )}
       </main>
+
+      {/* Resubmission Confirmation Modal */}
+      {showResubmitConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-slate-800">
+            <div className="flex items-start gap-4">
+              <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-indigo-100 dark:bg-indigo-900/40">
+                <svg className="h-5 w-5 text-indigo-600 dark:text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                </svg>
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                  Resubmit Task
+                </h3>
+                <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+                  Are you sure you want to resubmit this task? The task will be set to{' '}
+                  <span className="font-medium text-slate-900 dark:text-slate-100">In Progress</span>
+                  {taskToResubmit && tasks.find(t => t.id === taskToResubmit)?.dueDate && 
+                   new Date(tasks.find(t => t.id === taskToResubmit)!.dueDate!) < new Date() && (
+                    <span className="font-medium text-orange-600 dark:text-orange-400"> (or Overdue if due date has passed)</span>
+                  )}
+                  {' '}and you'll need to complete it again before it goes back for approval.
+                </p>
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                onClick={() => {
+                  setShowResubmitConfirm(false);
+                  setTaskToResubmit(null);
+                }}
+                disabled={resubmitBusy}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-2 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmResubmit}
+                disabled={resubmitBusy}
+                className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-60"
+              >
+                {resubmitBusy ? (
+                  <>
+                    <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    Resubmitting...
+                  </>
+                ) : (
+                  'Resubmit'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

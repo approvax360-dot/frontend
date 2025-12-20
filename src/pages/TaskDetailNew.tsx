@@ -791,11 +791,6 @@ const TaskDetailNew = () => {
     try {
       const response = await api.post(`/tasks/${id}/approve`);
       await Promise.all([fetchTask(), fetchTimeline()]);
-      // Show success message if available
-      if (response.data?.message) {
-        // Could use a toast here if available
-        console.log('Completed:', response.data.message);
-      }
     } catch (error: any) {
       const errorMsg = error.response?.data?.error || error.response?.data?.message || 'Failed to approve task';
       alert(errorMsg);
@@ -814,11 +809,9 @@ const TaskDetailNew = () => {
       // Pass status as array to include all statuses
       const childTasksResponse = await api.get(`/tasks?parentTaskId=${id}&status=open&status=in_progress&status=pending_approval&status=completed&status=rejected&status=overdue`);
       const childTasks = childTasksResponse.data?.tasks || childTasksResponse.data || [];
-      console.log('[Stop Recurring] Child tasks fetched:', childTasks.length);
       const incomplete = childTasks.filter(
         (child: any) => child.status !== 'completed' && child.status !== 'rejected'
       );
-      console.log('[Stop Recurring] Incomplete children:', incomplete.length);
       setIncompleteChildrenCount(incomplete.length);
     } catch (error) {
       console.error('Failed to fetch child tasks:', error);
@@ -831,15 +824,12 @@ const TaskDetailNew = () => {
   const handleStopRecurring = async (reason: string) => {
     if (!id || stopRecurringBusy) return;
     
-    console.log('[Stop Recurring Frontend] Reason to send:', reason);
-    
     setStopRecurringBusy(true);
     try {
       const requestBody = {
         reason: reason && reason.trim() ? reason.trim() : undefined,
         forceStop: true,
       };
-      console.log('[Stop Recurring Frontend] Request body:', requestBody);
       
       await api.post(`/tasks/${id}/stop-recurring`, requestBody);
       await Promise.all([fetchTask(), fetchTimeline()]);
@@ -913,9 +903,6 @@ const TaskDetailNew = () => {
       });
       await Promise.all([fetchTask(), fetchTimeline(), fetchApprovers(), fetchApprovalBucket()]);
       setShowRejectionModal(false); // Close modal on success
-      if (response.data?.message) {
-        console.log('Rejected:', response.data.message);
-      }
     } catch (error: any) {
       const errorMsg = error.response?.data?.error || error.response?.data?.message || 'Failed to reject task';
       alert(errorMsg);
