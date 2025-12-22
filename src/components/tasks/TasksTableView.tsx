@@ -728,6 +728,7 @@ const TasksTableView = () => {
       showParentRecurringOnly: filterStore.showParentRecurringOnly,
       showChildTasksOnly: filterStore.showChildTasksOnly,
       showPendingRemindersOnly: filterStore.showPendingRemindersOnly,
+      search: filterStore.searchQuery && filterStore.searchQuery.trim().length > 0 ? filterStore.searchQuery.trim() : undefined,
     },
     {
       staleTime: 30 * 1000, // 30 seconds
@@ -819,6 +820,12 @@ const TasksTableView = () => {
   }, []);
 
   // Infinite scroll removed - using pagination UI only
+
+  // Reset to page 1 when filters or project/folder selection changes
+  useEffect(() => {
+    setCurrentPage(1);
+    // React Query will automatically refetch when query key changes
+  }, [selectedProjectId, selectedFolderId, filterStore.selectedStatuses, filterStore.selectedAssignees, filterStore.searchQuery, filterStore.selectedFlags, filterStore.startDateFrom, filterStore.startDateTo, filterStore.dueDateFrom, filterStore.dueDateTo]);
 
   const visibleColumnOrder = useMemo(() => {
     return storedColumns
@@ -912,14 +919,8 @@ const TasksTableView = () => {
         return false;
       }
       
-      if (searchQuery) {
-        const q = searchQuery.toLowerCase();
-        const matches =
-          task.title.toLowerCase().includes(q) ||
-          task.description?.toLowerCase().includes(q) ||
-          task.assignee?.name.toLowerCase().includes(q);
-        if (!matches) return false;
-      }
+      // Note: searchQuery is now handled by the backend via useTasksQuery
+      // No need to filter by search here since backend already filtered before pagination
       if (selectedStatuses.length > 0) {
         // Handle "overdue" as both a real status and computed status
         const hasOverdueFilter = selectedStatuses.includes('overdue');

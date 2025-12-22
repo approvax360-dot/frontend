@@ -425,7 +425,13 @@ const ApprovalBucket = () => {
                             )}
                             <button
                               onClick={() => handleAction(itemId, itemType, 'reject')}
-                              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700 sm:flex-initial"
+                              disabled={!isTask}
+                              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold shadow-sm transition sm:flex-initial ${
+                                !isTask
+                                  ? 'cursor-not-allowed bg-slate-300 text-slate-500 opacity-50 dark:bg-slate-700 dark:text-slate-400'
+                                  : 'bg-rose-600 text-white hover:bg-rose-700'
+                              }`}
+                              title={!isTask ? 'Reject is not available for documents' : 'Reject this item'}
                             >
                               <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import ModernCalendar from '../shared/ModernCalendar';
 import SearchableUserSelect from '../SearchableUserSelect';
@@ -27,6 +28,7 @@ interface AgendaItem {
   decisionDate?: string;
   followUpRequired: boolean;
   followUpDate?: string;
+  taskId?: string; // Linked task ID
 }
 
 interface AgendaItemsTableProps {
@@ -40,6 +42,7 @@ const AgendaItemsTable = ({
   onItemsChange,
   users,
 }: AgendaItemsTableProps) => {
+  const navigate = useNavigate();
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
   const [newAgendaItem, setNewAgendaItem] = useState<Partial<AgendaItem>>({
     category: 'discussion',
@@ -75,14 +78,45 @@ const AgendaItemsTable = ({
   const agendaItems = items.filter((item) => item.category !== 'action_item' && !item.parentAgendaItemId);
   const actionItemsByParent = new Map<string, AgendaItem[]>();
   
+  // Create a map of parent agenda item ID to itemNumber for lookup
+  const parentIdToItemNumber = new Map<string, string | number>();
+  agendaItems.forEach((item) => {
+    if (item.id) {
+      parentIdToItemNumber.set(item.id, item.itemNumber);
+    }
+  });
+  
   items
     .filter((item) => item.category === 'action_item' || item.parentAgendaItemId)
     .forEach((item) => {
-      const parentKey = item.parentAgendaItemId || item.parentItemNumber || '';
-      if (!actionItemsByParent.has(parentKey)) {
-        actionItemsByParent.set(parentKey, []);
+      // Group by parent ID if available (from backend)
+      if (item.parentAgendaItemId) {
+        const parentKey = item.parentAgendaItemId;
+        if (!actionItemsByParent.has(parentKey)) {
+          actionItemsByParent.set(parentKey, []);
+        }
+        actionItemsByParent.get(parentKey)!.push(item);
+        
+        // Also group by parent's itemNumber for retrieval by itemNumber
+        const parentItemNumber = parentIdToItemNumber.get(parentKey);
+        if (parentItemNumber !== undefined) {
+          const itemNumKey = String(parentItemNumber);
+          if (!actionItemsByParent.has(itemNumKey)) {
+            actionItemsByParent.set(itemNumKey, []);
+          }
+          // Only add if not already added (avoid duplicates)
+          if (!actionItemsByParent.get(itemNumKey)!.some(ai => ai.id === item.id)) {
+            actionItemsByParent.get(itemNumKey)!.push(item);
+          }
+        }
+      } else if (item.parentItemNumber) {
+        // Group by parentItemNumber (for new items being created)
+        const parentKey = String(item.parentItemNumber);
+        if (!actionItemsByParent.has(parentKey)) {
+          actionItemsByParent.set(parentKey, []);
+        }
+        actionItemsByParent.get(parentKey)!.push(item);
       }
-      actionItemsByParent.get(parentKey)!.push(item);
     });
 
   const toggleExpand = (itemNumber: string) => {
@@ -249,7 +283,12 @@ const AgendaItemsTable = ({
 
         {agendaItems.map((item) => {
           const isExpanded = expandedItems.has(item.itemNumber);
-          const actionItems = actionItemsByParent.get(item.itemNumber) || [];
+          // Try to get action items by parent ID first (for items loaded from backend),
+          // then fallback to itemNumber (for new items or backward compatibility)
+          const actionItemsById = item.id ? actionItemsByParent.get(item.id) || [] : [];
+          const actionItemsByNumber = actionItemsByParent.get(String(item.itemNumber)) || [];
+          // Use the one that has items, or combine if both have items (shouldn't happen, but safe)
+          const actionItems = actionItemsById.length > 0 ? actionItemsById : actionItemsByNumber;
           const isAddingAction = newActionItems.has(item.itemNumber);
           const newActionItem = newActionItems.get(item.itemNumber) || {};
 
@@ -339,11 +378,17 @@ const AgendaItemsTable = ({
                     {/* Action Items Section */}
                     {actionItems.length > 0 && (
                       <div className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2">
-                        {actionItems.map((actionItem) => (
-                          <div
-                            key={actionItem.itemNumber}
-                            className="ml-4 pl-4 border-l-2 border-indigo-300 dark:border-indigo-700 rounded-r-lg bg-indigo-50/50 dark:bg-indigo-900/10 p-3 space-y-2"
-                          >
+                        {actionItems.map((actionItem) => {
+                          // #region agent log
+                          if (typeof window !== 'undefined') {
+                            fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'AgendaItemsTable.tsx:345',message:'Rendering action item',data:{actionItemId:actionItem.id,actionItemTitle:actionItem.title,actionItemTaskId:actionItem.taskId,hasTaskId:!!actionItem.taskId,category:actionItem.category},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'D'})}).catch(()=>{});
+                          }
+                          // #endregion
+                          return (
+                            <div
+                              key={actionItem.itemNumber}
+                              className="ml-4 pl-4 border-l-2 border-indigo-300 dark:border-indigo-700 rounded-r-lg bg-indigo-50/50 dark:bg-indigo-900/10 p-3 space-y-2"
+                            >
                             <div className="flex items-start gap-2">
                               <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">
                                 {actionItem.displayNumber || actionItem.itemNumber}
@@ -414,8 +459,27 @@ const AgendaItemsTable = ({
                                 </select>
                               </div>
                             </div>
+                            {/* Linked Task Display */}
+                            {actionItem.taskId && (
+                              <div className="mt-2 pt-2 border-t border-indigo-200 dark:border-indigo-800">
+                                <a
+                                  href={`/tasks/${actionItem.taskId}`}
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    navigate(`/tasks/${actionItem.taskId}`);
+                                  }}
+                                  className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 font-medium underline"
+                                >
+                                  <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                                  </svg>
+                                  View Linked Task
+                                </a>
+                              </div>
+                            )}
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
 

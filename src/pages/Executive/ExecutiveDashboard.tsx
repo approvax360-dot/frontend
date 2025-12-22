@@ -93,7 +93,7 @@ interface DepartmentHealth {
 }
 
 interface DrillDownData {
-  type: 'open' | 'overdue' | 'approvals' | 'docs' | 'department' | 'resubmission';
+  type: 'open' | 'overdue' | 'approvals' | 'docs' | 'department' | 'resubmission' | 'unacknowledged-reminders' | 'tasks-not-touched';
   title: string;
   items: any[];
   departmentId?: string;
@@ -111,6 +111,8 @@ const ExecutiveDashboard = () => {
   const [pendingDocs, setPendingDocs] = useState<PendingDocs | null>(null);
   const [departmentHealth, setDepartmentHealth] = useState<DepartmentHealth | null>(null);
   const [resubmissionTasks, setResubmissionTasks] = useState<any[] | null>(null);
+  const [unacknowledgedReminders, setUnacknowledgedReminders] = useState<{ items: any[]; maxDaysSince: number } | null>(null);
+  const [tasksNotTouched, setTasksNotTouched] = useState<any[] | null>(null);
   const [drillDownData, setDrillDownData] = useState<DrillDownData | null>(null);
   const [showDrillDown, setShowDrillDown] = useState(false);
 
@@ -125,6 +127,8 @@ const ExecutiveDashboard = () => {
         pendingDocsRes,
         departmentHealthRes,
         resubmissionRes,
+        unacknowledgedRes,
+        notTouchedRes,
       ] = await Promise.all([
         api.executive.getSlaSummary(),
         api.executive.getOpenBeyondSla(),
@@ -133,6 +137,8 @@ const ExecutiveDashboard = () => {
         api.executive.getPendingDocs(),
         api.executive.getDepartmentHealth(),
         api.executive.getResubmissionTasks(),
+        api.executive.getUnacknowledgedReminders(),
+        api.executive.getTasksNotTouched(),
       ]);
 
       setSlaSummary(slaSummaryRes.data);
@@ -142,6 +148,11 @@ const ExecutiveDashboard = () => {
       setPendingDocs(pendingDocsRes.data);
       setDepartmentHealth(departmentHealthRes.data);
       setResubmissionTasks(resubmissionRes.data?.items || []);
+      setUnacknowledgedReminders({
+        items: unacknowledgedRes.data?.items || [],
+        maxDaysSince: unacknowledgedRes.data?.maxDaysSince || 0,
+      });
+      setTasksNotTouched(notTouchedRes.data?.items || []);
       setLastRefresh(new Date());
     } catch (error: any) {
       console.error('Failed to fetch executive dashboard:', error);
@@ -196,6 +207,20 @@ const ExecutiveDashboard = () => {
           type: 'resubmission',
           title: 'Tasks in Resubmission',
           items: resubmissionTasks || [],
+        };
+        break;
+      case 'unacknowledged-reminders':
+        drillDown = {
+          type: 'unacknowledged-reminders',
+          title: 'Unacknowledged Reminders',
+          items: unacknowledgedReminders?.items || [],
+        };
+        break;
+      case 'tasks-not-touched':
+        drillDown = {
+          type: 'tasks-not-touched',
+          title: 'Tasks Not Touched for More Than a Week',
+          items: tasksNotTouched || [],
         };
         break;
     }
@@ -332,6 +357,20 @@ const ExecutiveDashboard = () => {
             subText="Under control"
             color="green"
             onClick={() => handleKpiClick('resubmission', { items: resubmissionTasks || [] })}
+          />
+          <SlaKpiCard
+            title="Unacknowledged Reminders"
+            value={unacknowledgedReminders?.items?.length || 0}
+            subText={unacknowledgedReminders?.maxDaysSince ? `${unacknowledgedReminders.maxDaysSince} days since` : 'No reminders'}
+            color="amber"
+            onClick={() => handleKpiClick('unacknowledged-reminders', { items: unacknowledgedReminders?.items || [] })}
+          />
+          <SlaKpiCard
+            title="Tasks Not Touched > 1 Week"
+            value={tasksNotTouched?.length || 0}
+            subText="No activity for 7+ days"
+            color="red"
+            onClick={() => handleKpiClick('tasks-not-touched', { items: tasksNotTouched || [] })}
           />
         </div>
 

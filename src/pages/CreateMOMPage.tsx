@@ -37,6 +37,7 @@ interface AgendaItem {
   decisionDate?: string;
   followUpRequired: boolean;
   followUpDate?: string;
+  taskId?: string; // Linked task ID
 }
 
 interface Participant {
@@ -205,6 +206,9 @@ const CreateMOMPage = () => {
       
       // Load agenda items (including action items)
       if (doc.agendaItems) {
+        // #region agent log
+        fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'CreateMOMPage.tsx:208',message:'Loading agenda items from backend response',data:{agendaItemsCount:doc.agendaItems.length,agendaItemsWithTaskId:doc.agendaItems.filter((ai:any)=>ai.taskId).map((ai:any)=>({id:ai.id,title:ai.title,taskId:ai.taskId,category:ai.category})),allAgendaItems:doc.agendaItems.map((ai:any)=>({id:ai.id,title:ai.title,taskId:ai.taskId,category:ai.category}))},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
+        // #endregion
         setAgendaItems(doc.agendaItems.map((item: any) => ({
           id: item.id,
           itemNumber: item.itemNumber || 0,
@@ -265,7 +269,17 @@ const CreateMOMPage = () => {
             const day = String(date.getDate()).padStart(2, '0');
             return `${year}-${month}-${day}`;
           })() : undefined,
+          taskId: item.taskId || undefined, // Preserve linked task ID
         })));
+        // #region agent log
+        const mappedItems = doc.agendaItems.map((item: any) => ({
+          id: item.id,
+          taskId: item.taskId || undefined,
+          category: item.category,
+          title: item.title,
+        }));
+        fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'CreateMOMPage.tsx:270',message:'After mapping agenda items to state',data:{mappedItemsCount:mappedItems.length,mappedItemsWithTaskId:mappedItems.filter((ai:any)=>ai.taskId),allMappedItems:mappedItems},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
+        // #endregion
       }
     } catch (error) {
       console.error('Failed to load document:', error);
@@ -435,7 +449,7 @@ const CreateMOMPage = () => {
                     required
                   >
                     <option value="">Select a project</option>
-                    {projects.map((project) => (
+                    {projects.filter(p => p.id !== 'all').map((project) => (
                       <option key={project.id} value={project.id}>
                         {project.name}
                       </option>

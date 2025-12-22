@@ -50,7 +50,7 @@ const DocumentsPage = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
-  const { projects, selectedProjectId, selectProject } = useProjectStore();
+  const { projects, selectedProjectId, selectProject, fetchProjects } = useProjectStore();
   const [documentTypes, setDocumentTypes] = useState<DocumentType[]>([]);
   const [selectedType, setSelectedType] = useState<string>('');
   const [documents, setDocuments] = useState<Document[]>([]);
@@ -70,7 +70,8 @@ const DocumentsPage = () => {
   useEffect(() => {
     fetchDocumentTypes();
     fetchDepartments();
-  }, []);
+    fetchProjects(); // Fetch projects from backend to populate dropdown
+  }, [fetchProjects]);
 
   // Auto-select a valid project only on initial load (when selectedProjectId is null, not 'all')
   useEffect(() => {

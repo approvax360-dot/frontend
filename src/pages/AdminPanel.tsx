@@ -31,6 +31,7 @@ const AdminPanel = () => {
   const [allowBackDatedEntries, setAllowBackDatedEntries] = useState(false);
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
+  const [userSearchQuery, setUserSearchQuery] = useState('');
 
   const openModule = (moduleId: string) => {
     setActiveModule(moduleId);
@@ -38,6 +39,7 @@ const AdminPanel = () => {
 
   const closeModule = () => {
     setActiveModule(null);
+    setUserSearchQuery(''); // Reset search when closing module
   };
 
   const resetForm = () => {
@@ -206,12 +208,32 @@ const AdminPanel = () => {
                 </p>
               </div>
               {activeModule === 'users' && (
-                <button
-                  onClick={openCreateModal}
-                  className="bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 text-white px-4 py-2 rounded-lg font-medium transition text-sm shadow-sm"
-                >
-                  + Add New User
-                </button>
+                <div className="flex items-center gap-4">
+                  {/* Search Bar */}
+                  <div className="relative flex-1 max-w-md">
+                    <input
+                      type="text"
+                      placeholder="Search users by name or email..."
+                      value={userSearchQuery}
+                      onChange={(e) => setUserSearchQuery(e.target.value)}
+                      className="w-full px-4 py-2 pl-10 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:focus:ring-indigo-400"
+                    />
+                    <svg
+                      className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-slate-400"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                  </div>
+                  <button
+                    onClick={openCreateModal}
+                    className="bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 text-white px-4 py-2 rounded-lg font-medium transition text-sm shadow-sm"
+                  >
+                    + Add New User
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -234,6 +256,7 @@ const AdminPanel = () => {
                       onEdit={openEditModal}
                       onDelete={handleDeleteUser}
                       currentUserId={currentUser?.id}
+                      searchQuery={userSearchQuery}
                     />
                   </div>
                 )}

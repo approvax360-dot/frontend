@@ -154,6 +154,8 @@ const api = {
     getDepartmentOpenBeyondSla: (departmentId: string) => api.get(`/executive/department/${departmentId}/open-beyond-sla`),
     getDepartmentOverdue: (departmentId: string) => api.get(`/executive/department/${departmentId}/overdue`),
     getResubmissionTasks: () => api.get('/executive/resubmission'),
+    getUnacknowledgedReminders: () => api.get('/executive/unacknowledged-reminders'),
+    getTasksNotTouched: () => api.get('/executive/tasks-not-touched'),
   },
 };
 

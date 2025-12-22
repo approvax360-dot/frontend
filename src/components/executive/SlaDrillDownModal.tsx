@@ -4,7 +4,7 @@ import api from '../../services/api';
 
 interface SlaDrillDownModalProps {
   data: {
-    type: 'open' | 'overdue' | 'approvals' | 'docs' | 'department' | 'resubmission';
+    type: 'open' | 'overdue' | 'approvals' | 'docs' | 'department' | 'resubmission' | 'unacknowledged-reminders' | 'tasks-not-touched';
     title: string;
     items: any[];
     departmentId?: string;
@@ -80,7 +80,7 @@ const SlaDrillDownModal = ({ data, onClose }: SlaDrillDownModalProps) => {
     if (item.taskId) {
       navigate(`/tasks/${item.taskId}`);
       onClose();
-    } else if (item.id && (data.type === 'open' || data.type === 'overdue')) {
+    } else if (item.id && (data.type === 'open' || data.type === 'overdue' || data.type === 'unacknowledged-reminders' || data.type === 'tasks-not-touched')) {
       navigate(`/tasks/${item.id}`);
       onClose();
     }
@@ -199,6 +199,57 @@ const SlaDrillDownModal = ({ data, onClose }: SlaDrillDownModalProps) => {
             </td>
           </tr>
         );
+      case 'unacknowledged-reminders':
+        return (
+          <tr 
+            key={item.id} 
+            onClick={() => handleRowClick(item)}
+            className="border-b border-slate-100 dark:border-slate-700/50 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 cursor-pointer transition-colors"
+          >
+            <td className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-slate-100">{item.title}</td>
+            <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{item.department || 'No Department'}</td>
+            <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{item.assignedTo || 'Unassigned'}</td>
+            <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
+              {item.reminderSentAt ? new Date(item.reminderSentAt).toLocaleDateString() : 'N/A'}
+            </td>
+            <td className="px-6 py-4">
+              <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">
+                {item.daysSinceReminder || 0} days
+              </span>
+            </td>
+            <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
+              <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium bg-slate-100 dark:bg-slate-700/50 text-slate-700 dark:text-slate-300">
+                {item.reminderCount || 0} sent
+              </span>
+            </td>
+          </tr>
+        );
+      case 'tasks-not-touched':
+        return (
+          <tr 
+            key={item.id} 
+            onClick={() => handleRowClick(item)}
+            className="border-b border-slate-100 dark:border-slate-700/50 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 cursor-pointer transition-colors"
+          >
+            <td className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-slate-100">{item.title}</td>
+            <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{item.department || 'No Department'}</td>
+            <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{item.assignedTo || 'Unassigned'}</td>
+            <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
+              {item.lastTouchDate ? new Date(item.lastTouchDate).toLocaleDateString() : 'N/A'}
+            </td>
+            <td className="px-6 py-4">
+              <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${
+                item.daysSinceTouch >= 14
+                  ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300'
+                  : item.daysSinceTouch >= 10
+                  ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300'
+                  : 'bg-slate-100 dark:bg-slate-700/50 text-slate-700 dark:text-slate-300'
+              }`}>
+                {item.daysSinceTouch || 0} days
+              </span>
+            </td>
+          </tr>
+        );
       case 'department':
         // This will be handled by the tabbed view below
         return null;
@@ -222,6 +273,10 @@ const SlaDrillDownModal = ({ data, onClose }: SlaDrillDownModalProps) => {
         return ['Document Name', 'Pending With', 'Pending Since', 'Days Pending'];
       case 'resubmission':
         return ['Task Name', 'Department', 'Assigned To', 'Status', 'Rejection Reason'];
+      case 'unacknowledged-reminders':
+        return ['Task Name', 'Department', 'Assigned To', 'Reminder Sent', 'Days Since', 'Count'];
+      case 'tasks-not-touched':
+        return ['Task Name', 'Department', 'Assigned To', 'Last Touch Date', 'Days Since'];
       default:
         return [];
     }

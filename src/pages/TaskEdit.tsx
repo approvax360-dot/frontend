@@ -384,6 +384,9 @@ const TaskEdit = () => {
         reminderStartDate: reminder.startDate ? format(reminder.startDate, 'yyyy-MM-dd') : null,
         reminderEndDate: reminder.endDate ? format(reminder.endDate, 'yyyy-MM-dd') : null,
       };
+      // #region agent log
+      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'TaskEdit.tsx:386',message:'Frontend sending update payload',data:{taskId:id,payloadProjectId:payload.projectId,payloadFolderId:payload.folderId,formDataProjectId:formData.projectId},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'E'})}).catch(()=>{});
+      // #endregion
 
       await api.patch(`/tasks/${id}`, payload);
 

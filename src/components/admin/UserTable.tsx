@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 
 interface User {
   id: string;
@@ -14,9 +14,18 @@ interface UserTableProps {
   onEdit: (user: User) => void;
   onDelete: (userId: string) => void;
   currentUserId?: string;
+  searchQuery?: string;
 }
 
-const UserTable: React.FC<UserTableProps> = ({ users, onEdit, onDelete, currentUserId }) => {
+const UserTable: React.FC<UserTableProps> = ({ users, onEdit, onDelete, currentUserId, searchQuery = '' }) => {
+  const filteredUsers = useMemo(() => {
+    if (!searchQuery.trim()) return users;
+    const query = searchQuery.toLowerCase();
+    return users.filter(user => 
+      user.name.toLowerCase().includes(query) ||
+      user.email.toLowerCase().includes(query)
+    );
+  }, [users, searchQuery]);
   return (
     <div className="overflow-x-auto">
       <table className="min-w-full divide-y divide-slate-700">
@@ -40,7 +49,14 @@ const UserTable: React.FC<UserTableProps> = ({ users, onEdit, onDelete, currentU
           </tr>
         </thead>
         <tbody className="bg-slate-800/50 divide-y divide-slate-700">
-          {users.map((user) => (
+          {filteredUsers.length === 0 ? (
+            <tr>
+              <td colSpan={5} className="px-6 py-8 text-center text-slate-400">
+                {searchQuery ? `No users found matching "${searchQuery}"` : 'No users found'}
+              </td>
+            </tr>
+          ) : (
+            filteredUsers.map((user) => (
             <tr key={user.id}>
               <td className="px-6 py-4 whitespace-nowrap">
                 <div className="text-sm font-medium text-slate-100">{user.name}</div>
@@ -95,7 +111,8 @@ const UserTable: React.FC<UserTableProps> = ({ users, onEdit, onDelete, currentU
                 </button>
               </td>
             </tr>
-          ))}
+            ))
+          )}
         </tbody>
       </table>
     </div>
