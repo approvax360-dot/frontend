@@ -32,13 +32,18 @@ interface InfoDeskItem {
 const InfoDeskInbox = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<
-    'all' | 'unread' | 'pending_acknowledgment' | 'acknowledged' | 'expired'
+    'all' | 'unread' | 'pending_acknowledgment' | 'acknowledged' | 'expired' | 'drafts'
   >('all');
   const [items, setItems] = useState<InfoDeskItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [publishingId, setPublishingId] = useState<string | null>(null);
 
   useEffect(() => {
-    fetchInbox();
+    if (activeTab === 'drafts') {
+      fetchDrafts();
+    } else {
+      fetchInbox();
+    }
   }, [activeTab]);
 
   const fetchInbox = async () => {
@@ -48,6 +53,18 @@ const InfoDeskInbox = () => {
       setItems(response.data || []);
     } catch (error) {
       console.error('Failed to fetch inbox:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchDrafts = async () => {
+    try {
+      setLoading(true);
+      const response = await api.infodesk.getMyDrafts();
+      setItems(response.data || []);
+    } catch (error) {
+      console.error('Failed to fetch drafts:', error);
     } finally {
       setLoading(false);
     }
@@ -89,6 +106,34 @@ const InfoDeskInbox = () => {
     return 'bg-slate-300 dark:bg-slate-600';
   };
 
+  const handlePublish = async (e: React.MouseEvent, itemId: string) => {
+    e.stopPropagation(); // Prevent navigation to detail page
+    
+    if (!confirm('Are you sure you want to publish this item? It will be sent to all selected recipients.')) {
+      return;
+    }
+
+    try {
+      setPublishingId(itemId);
+      await api.infodesk.publish(itemId);
+      alert('Item published successfully!');
+      // Refresh the drafts list
+      if (activeTab === 'drafts') {
+        fetchDrafts();
+      }
+    } catch (error: any) {
+      console.error('Failed to publish:', error);
+      alert(error.response?.data?.error || 'Failed to publish item');
+    } finally {
+      setPublishingId(null);
+    }
+  };
+
+  const handleEdit = (e: React.MouseEvent, itemId: string) => {
+    e.stopPropagation(); // Prevent navigation to detail page
+    navigate(`/infodesk/create/${itemId}`);
+  };
+
   if (loading) {
     return (
       <div className="flex h-screen items-center justify-center">
@@ -127,6 +172,7 @@ const InfoDeskInbox = () => {
               { id: 'pending_acknowledgment', label: 'Pending Acknowledgement' },
               { id: 'acknowledged', label: 'Acknowledged' },
               { id: 'expired', label: 'Expired' },
+              { id: 'drafts', label: 'My Drafts' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -191,9 +237,18 @@ const InfoDeskInbox = () => {
                           <span className="text-sm text-slate-600 dark:text-slate-400">
                             By {item.creator.name}
                           </span>
-                          {item.publishedAt && (
+                          {item.publishedAt ? (
                             <span className="text-sm text-slate-600 dark:text-slate-400">
                               {format(new Date(item.publishedAt), 'MMM d, yyyy')}
+                            </span>
+                          ) : activeTab === 'drafts' && (
+                            <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-800 dark:bg-slate-700 dark:text-slate-300">
+                              Draft
+                            </span>
+                          )}
+                          {activeTab === 'drafts' && item.status === 'published' && (
+                            <span className="inline-flex items-center rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800 dark:bg-green-900/30 dark:text-green-300">
+                              Published
                             </span>
                           )}
                         </div>
@@ -259,6 +314,25 @@ const InfoDeskInbox = () => {
                       </div>
                     </div>
                   </div>
+                  
+                  {/* Action Buttons for Drafts */}
+                  {activeTab === 'drafts' && item.status === 'draft' && (
+                    <div className="ml-4 flex gap-2" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        onClick={(e) => handleEdit(e, item.id)}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={(e) => handlePublish(e, item.id)}
+                        disabled={publishingId === item.id}
+                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {publishingId === item.id ? 'Publishing...' : 'Publish'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

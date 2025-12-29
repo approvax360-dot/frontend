@@ -164,6 +164,7 @@ const api = {
     update: (id: string, data: any) => api.put(`/infodesk/${id}`, data),
     publish: (id: string) => api.post(`/infodesk/${id}/publish`),
     getInbox: (tab?: string) => api.get(`/infodesk/inbox${tab ? `?tab=${tab}` : ''}`),
+    getMyDrafts: () => api.get('/infodesk/my-drafts'),
     getItem: (id: string) => api.get(`/infodesk/${id}`),
     acknowledge: (id: string, comment?: string) => api.post(`/infodesk/${id}/acknowledge`, { comment }),
     getTracking: (id: string) => api.get(`/infodesk/${id}/tracking`),

@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import ReactQuill from 'react-quill';
+import 'react-quill/dist/quill.snow.css';
 import api from '../../services/api';
 import ModernCalendar from '../../components/shared/ModernCalendar';
 
@@ -496,17 +498,25 @@ const CreateInfoDesk = () => {
                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                   Content <span className="text-red-500">*</span>
                 </label>
-                <textarea
-                  value={formData.content}
-                  onChange={(e) => setFormData({ ...formData, content: e.target.value })}
-                  rows={12}
-                  placeholder="Enter your information content here. You can use basic formatting..."
-                  className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100"
-                  required
-                />
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Rich text editor will be added here (TinyMCE/ReactQuill)
-                </p>
+                <div className="mt-1 [&_.ql-container]:rounded-md [&_.ql-toolbar]:rounded-t-md [&_.ql-container]:rounded-t-none">
+                  <ReactQuill
+                    theme="snow"
+                    value={formData.content}
+                    onChange={(value) => setFormData({ ...formData, content: value })}
+                    placeholder="Enter your information content here..."
+                    modules={{
+                      toolbar: [
+                        [{ 'header': [1, 2, 3, false] }],
+                        ['bold', 'italic', 'underline', 'strike'],
+                        [{ 'list': 'ordered'}, { 'list': 'bullet' }],
+                        ['link'],
+                        [{ 'color': [] }, { 'background': [] }],
+                        ['clean']
+                      ],
+                    }}
+                    style={{ minHeight: '200px' }}
+                  />
+                </div>
               </div>
 
               <div>
