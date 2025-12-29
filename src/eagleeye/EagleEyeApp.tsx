@@ -27,6 +27,10 @@ const ReceptionDashboard = lazy(() => import('../pages/Reception/ReceptionDashbo
 import CreateMOMPage from '../pages/CreateMOMPage';
 import DocumentDetailPage from '../pages/DocumentDetailPage';
 import MeetingInvitationPage from '../pages/MeetingInvitationPage';
+import InfoDeskInbox from '../pages/InfoDesk/InfoDeskInbox';
+import InfoDeskDetail from '../pages/InfoDesk/InfoDeskDetail';
+import CreateInfoDesk from '../pages/InfoDesk/CreateInfoDesk';
+import InfoDeskTracking from '../pages/InfoDesk/InfoDeskTracking';
 import SuperAdminDashboard from '../pages/SuperAdmin/Dashboard';
 import Organizations from '../pages/SuperAdmin/Organizations';
 import OrganizationDetail from '../pages/SuperAdmin/OrganizationDetail';
@@ -248,6 +252,12 @@ const EagleEyeApp = () => {
           <Route path="/documents/:id/edit" element={<CreateMOMPage />} />
           <Route path="/documents/create-mom" element={<CreateMOMPage />} />
           <Route path="/documents/folder/:folderId/create-mom" element={<CreateMOMPage />} />
+          {/* InfoDesk Routes */}
+          <Route path="/infodesk" element={<InfoDeskInbox />} />
+          <Route path="/infodesk/create" element={<CreateInfoDesk />} />
+          <Route path="/infodesk/:id/edit" element={<CreateInfoDesk />} />
+          <Route path="/infodesk/:id/tracking" element={<InfoDeskTracking />} />
+          <Route path="/infodesk/:id" element={<InfoDeskDetail />} />
           {/* Super Admin Routes */}
           <Route
             path="/super-admin"

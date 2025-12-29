@@ -144,6 +144,8 @@ const TasksToolbar = ({
   const [assigneeSearchQuery, setAssigneeSearchQuery] = useState('');
   const [flagOpen, setFlagOpen] = useState(false);
   const [departmentOpen, setDepartmentOpen] = useState(false);
+  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
+  const [departmentSearchQuery, setDepartmentSearchQuery] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [quickFiltersOpen, setQuickFiltersOpen] = useState(false);
   const [flags, setFlags] = useState<Flag[]>([]);
@@ -346,6 +348,12 @@ const TasksToolbar = ({
   const hasFilters = filterChips.length > 0;
   const totalFilterCount = selectedStatuses.length + selectedAssignees.length + selectedFlags.length + selectedDepartments.length + 
     (startDateFrom || startDateTo ? 1 : 0) + (dueDateFrom || dueDateTo ? 1 : 0) + (showOverdueOnly ? 1 : 0) + (showParentRecurringOnly ? 1 : 0) + (showChildTasksOnly ? 1 : 0) + (showPendingRemindersOnly ? 1 : 0);
+  
+  // Calculate active "More Filters" count (Department + Date ranges)
+  const moreFiltersCount = selectedDepartments.length + 
+    (startDateFrom || startDateTo ? 1 : 0) + 
+    (dueDateFrom || dueDateTo ? 1 : 0);
+  const hasMoreFilters = moreFiltersCount > 0;
 
   return (
     <div className="space-y-3 px-4 py-4 sm:px-6">
@@ -784,6 +792,8 @@ const TasksToolbar = ({
                   setAssigneeSearchQuery('');
                   setFlagOpen(false);
                   setDepartmentOpen(false);
+                  setMoreFiltersOpen(false);
+                  setDepartmentSearchQuery('');
                 }}
               />
               {statusOpen && (
@@ -832,6 +842,8 @@ const TasksToolbar = ({
                   setStatusOpen(false);
                   setFlagOpen(false);
                   setDepartmentOpen(false);
+                  setMoreFiltersOpen(false);
+                  setDepartmentSearchQuery('');
                 }}
               />
               {assigneeOpen && (
@@ -910,6 +922,8 @@ const TasksToolbar = ({
                   setAssigneeOpen(false);
                   setAssigneeSearchQuery('');
                   setDepartmentOpen(false);
+                  setMoreFiltersOpen(false);
+                  setDepartmentSearchQuery('');
                 }}
               />
               {flagOpen && (
@@ -967,10 +981,108 @@ const TasksToolbar = ({
               )}
             </div>
 
-            {/* Separate Start Date and End Date filters with visual flow - no boxes */}
+            {/* More Filters Dropdown - Desktop (Department + Date Ranges) */}
+            <div className="relative">
+              <FilterButton
+                label="More Filters"
+                count={moreFiltersCount}
+                active={hasMoreFilters}
+                open={moreFiltersOpen}
+                onClick={() => {
+                  setMoreFiltersOpen((open) => !open);
+                  setStatusOpen(false);
+                  setAssigneeOpen(false);
+                  setAssigneeSearchQuery('');
+                  setFlagOpen(false);
+                  setDepartmentOpen(false);
+                }}
+              />
+              {moreFiltersOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => {
+                      setMoreFiltersOpen(false);
+                      setDepartmentSearchQuery('');
+                    }}
+                  />
+                  <div className="absolute left-0 top-full z-40 mt-2 w-80 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-4 shadow-2xl shadow-cyan-900/40 backdrop-blur">
+                    {/* Department Filter Section */}
+                    <div className="mb-6">
+                      <p className="mb-2 px-1 text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-500 font-semibold">
+                        Department
+                      </p>
+                      {/* Search Input */}
+                      <div className="mb-3">
+                        <input
+                          type="text"
+                          value={departmentSearchQuery}
+                          onChange={(e) => setDepartmentSearchQuery(e.target.value)}
+                          placeholder="Search departments..."
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm transition focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-400"
+                          autoFocus
+                          onClick={(e) => e.stopPropagation()}
+                        />
+                      </div>
+                      <div className="max-h-48 overflow-y-auto space-y-1.5">
+                        {departmentsLoading ? (
+                          <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">Loading departments...</div>
+                        ) : departments.length === 0 ? (
+                          <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">No departments available</div>
+                        ) : (
+                          departments
+                            .filter((dept) =>
+                              dept.name.toLowerCase().includes(departmentSearchQuery.toLowerCase())
+                            )
+                            .map((department) => (
+                              <label
+                                key={department.id}
+                                className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80"
+                              >
+                                <span>{department.name}</span>
+                                <input
+                                  type="checkbox"
+                                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
+                                  checked={selectedDepartments.includes(department.id)}
+                                  onChange={() => toggleDepartment(department.id)}
+                                />
+                              </label>
+                            ))
+                        )}
+                        {departments.filter((dept) =>
+                          dept.name.toLowerCase().includes(departmentSearchQuery.toLowerCase())
+                        ).length === 0 && departments.length > 0 && (
+                          <p className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400 text-center">
+                            No departments found
+                          </p>
+                        )}
+                      </div>
+                      {selectedDepartments.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectedDepartments.forEach((deptId) => toggleDepartment(deptId));
+                          }}
+                          className="mt-2 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 transition hover:bg-slate-50 dark:hover:bg-slate-700"
+                        >
+                          Clear Departments
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Date Ranges Section */}
+                    <div className="mb-4">
+                      <p className="mb-3 px-1 text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-500 font-semibold">
+                        Date Ranges
+                      </p>
+                      
+                      {/* Start Date Range */}
+                      <div className="mb-4">
+                        <label className="mb-2 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                          Start Date
+                        </label>
             <div className="flex items-center gap-2">
-              {/* Start Date - Icon only */}
-              <div className="relative group">
+                          <div className="flex-1">
                 <ModernCalendar
                   value={startDateFrom ? (() => {
                     try {
@@ -983,18 +1095,51 @@ const TasksToolbar = ({
                   onChange={(date) => setStartDateRange(date ? date.toISOString().split('T')[0] : null, startDateTo)}
                   placeholder="From"
                 />
-                <span className="absolute -top-6 left-0 hidden group-hover:block bg-slate-900 dark:bg-slate-800 text-xs text-slate-300 dark:text-slate-200 px-2 py-1 rounded whitespace-nowrap z-50">
-                  Start Date
-                </span>
               </div>
-              
-              {/* Arrow indicator */}
               <svg className="h-4 w-4 text-slate-400 dark:text-slate-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
               </svg>
-              
-              {/* End Date - Icon only */}
-              <div className="relative group">
+                          <div className="flex-1">
+                            <ModernCalendar
+                              value={startDateTo ? (() => {
+                                try {
+                                  const date = new Date(startDateTo);
+                                  return isNaN(date.getTime()) ? null : date;
+                                } catch {
+                                  return null;
+                                }
+                              })() : null}
+                              onChange={(date) => setStartDateRange(startDateFrom, date ? date.toISOString().split('T')[0] : null)}
+                              placeholder="To"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Due Date Range */}
+                      <div className="mb-4">
+                        <label className="mb-2 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                          Due Date
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1">
+                            <ModernCalendar
+                              value={dueDateFrom ? (() => {
+                                try {
+                                  const date = new Date(dueDateFrom);
+                                  return isNaN(date.getTime()) ? null : date;
+                                } catch {
+                                  return null;
+                                }
+                              })() : null}
+                              onChange={(date) => setDueDateRange(date ? date.toISOString().split('T')[0] : null, dueDateTo)}
+                              placeholder="From"
+                            />
+                          </div>
+                          <svg className="h-4 w-4 text-slate-400 dark:text-slate-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
+                          </svg>
+                          <div className="flex-1">
                 <ModernCalendar
                   value={dueDateTo ? (() => {
                     try {
@@ -1007,10 +1152,27 @@ const TasksToolbar = ({
                   onChange={(date) => setDueDateRange(dueDateFrom, date ? date.toISOString().split('T')[0] : null)}
                   placeholder="To"
                 />
-                <span className="absolute -top-6 left-0 hidden group-hover:block bg-slate-900 dark:bg-slate-800 text-xs text-slate-300 dark:text-slate-200 px-2 py-1 rounded whitespace-nowrap z-50">
-                  End Date
-                </span>
+                          </div>
               </div>
+                      </div>
+
+                      {/* Clear Date Filters Button */}
+                      {(startDateFrom || startDateTo || dueDateFrom || dueDateTo) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStartDateRange(null, null);
+                            setDueDateRange(null, null);
+                          }}
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 transition hover:bg-slate-50 dark:hover:bg-slate-700"
+                        >
+                          Clear Date Filters
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Quick Filters Dropdown - Desktop */}
@@ -1023,6 +1185,8 @@ const TasksToolbar = ({
                   setAssigneeOpen(false);
                   setAssigneeSearchQuery('');
                   setFlagOpen(false);
+                  setMoreFiltersOpen(false);
+                  setDepartmentSearchQuery('');
                 }}
                 className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-slate-900 ${
                   showOverdueOnly || showParentRecurringOnly || showChildTasksOnly || showPendingRemindersOnly

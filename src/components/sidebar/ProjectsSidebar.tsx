@@ -108,6 +108,7 @@ const ProjectsSidebar = () => {
     { path: '/resubmission', label: 'Resubmission', icon: '🔄' },
     { path: '/waiting-on', label: 'Waiting On', icon: '⏳' },
     { path: '/documents', label: 'Documents', icon: '📄' },
+    { path: '/infodesk', label: 'InfoDesk', icon: '📢' },
   ];
   const roleLinks: { path: string; label: string; icon: string }[] = [];
 
@@ -231,7 +232,8 @@ const ProjectsSidebar = () => {
                     }
                   }}
                   className={`mb-1 flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm font-medium transition-colors ${
-                    location.pathname === link.path
+                    location.pathname === link.path || 
+                    (link.path === '/infodesk' && location.pathname.startsWith('/infodesk'))
                       ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400'
                       : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
                   }`}

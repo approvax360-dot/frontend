@@ -53,6 +53,17 @@ export const sidebarConfig = {
       ],
     },
     {
+      id: 'infodesk',
+      name: 'InfoDesk',
+      icon: '📢',
+      defaultPath: '/infodesk',
+      defaultExpanded: false,
+      items: [
+        { name: 'Inbox', path: '/infodesk', icon: '📥' },
+        { name: 'Create Info', path: '/infodesk/create', icon: '➕' },
+      ],
+    },
+    {
       id: 'finance',
       name: 'Finance',
       icon: '💰',

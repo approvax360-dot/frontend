@@ -65,8 +65,14 @@ const ModulesSection = () => {
               onToggle={() => toggleSection(module.id)}
             >
               {moduleItems.map((item) => {
-                const isActive = location.pathname === item.path || 
+                // Check if current path matches item path exactly
+                let isActive = location.pathname === item.path || 
                   (item.path.includes('?') && location.pathname === item.path.split('?')[0]);
+                
+                // Special handling for InfoDesk: highlight "Inbox" when on any InfoDesk route
+                if (item.path === '/infodesk' && location.pathname.startsWith('/infodesk')) {
+                  isActive = true;
+                }
                 
                 return (
                   <button

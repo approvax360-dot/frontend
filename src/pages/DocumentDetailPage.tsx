@@ -446,6 +446,13 @@ const DocumentDetailPage = () => {
   const allApproved = approvers.length > 0 && approvers.every(a => a.status === 'approved');
   const hasRejections = approvers.some(a => a.status === 'rejected');
   const hasChangesRequested = approvers.some(a => a.status === 'changes_requested') || document?.status === 'changes_requested';
+  
+  // Allow editing if:
+  // 1. Status is 'draft' or 'changes_requested'
+  // 2. Status is 'submitted' but not all approvers have approved (still in approval process)
+  const canEdit = document?.status === 'draft' || 
+                  hasChangesRequested ||
+                  (document?.status === 'submitted' && !allApproved && approvers.length > 0);
 
   return (
     <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900 print:bg-white">
@@ -638,7 +645,7 @@ const DocumentDetailPage = () => {
                 {submitBusy ? 'Submitting...' : 'Submit for Approval'}
               </button>
             )}
-            {isCreator && hasChangesRequested && (
+            {isCreator && canEdit && (
               <button
                 onClick={() => navigate(`/documents/${id}/edit`)}
                 className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"

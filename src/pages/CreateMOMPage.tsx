@@ -144,9 +144,19 @@ const CreateMOMPage = () => {
       const response = await api.get(`/documents/${id}`);
       const doc = response.data;
       
-      // Check if document can be edited (draft or changes_requested)
-      if (doc.status !== 'draft' && doc.status !== 'changes_requested') {
-        alert('Only draft documents or documents with changes requested can be edited');
+      // Check if document can be edited
+      // Allow editing if:
+      // 1. Status is 'draft' or 'changes_requested'
+      // 2. Status is 'submitted' but not all approvers have approved (still in approval process)
+      const canEdit = doc.status === 'draft' || 
+                      doc.status === 'changes_requested' ||
+                      (doc.status === 'submitted' && 
+                       doc.approvers && 
+                       doc.approvers.length > 0 && 
+                       !doc.approvers.every((a: any) => a.status === 'approved'));
+      
+      if (!canEdit) {
+        alert('This document cannot be edited. It may have been fully approved or is in a locked state.');
         navigate('/documents');
         return;
       }

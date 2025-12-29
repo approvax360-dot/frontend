@@ -544,8 +544,8 @@ const TaskDetailNew = () => {
 
   const isAssignee = task && user?.id === task.assignee?.id;
   const isAdmin = user?.role === 'admin';
-  const canEdit = isAdmin || isAssignee;
   const isCreator = task?.creator.id === user?.id;
+  const canEdit = isAdmin || isCreator;
 
   // Helper function to check if task is overdue
   const isTaskOverdue = (task: Task | null): boolean => {

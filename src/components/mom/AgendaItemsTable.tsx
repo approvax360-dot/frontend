@@ -112,10 +112,10 @@ const AgendaItemsTable = ({
       } else if (item.parentItemNumber) {
         // Group by parentItemNumber (for new items being created)
         const parentKey = String(item.parentItemNumber);
-        if (!actionItemsByParent.has(parentKey)) {
-          actionItemsByParent.set(parentKey, []);
-        }
-        actionItemsByParent.get(parentKey)!.push(item);
+      if (!actionItemsByParent.has(parentKey)) {
+        actionItemsByParent.set(parentKey, []);
+      }
+      actionItemsByParent.get(parentKey)!.push(item);
       }
     });
 
@@ -385,10 +385,10 @@ const AgendaItemsTable = ({
                           }
                           // #endregion
                           return (
-                            <div
-                              key={actionItem.itemNumber}
-                              className="ml-4 pl-4 border-l-2 border-indigo-300 dark:border-indigo-700 rounded-r-lg bg-indigo-50/50 dark:bg-indigo-900/10 p-3 space-y-2"
-                            >
+                          <div
+                            key={actionItem.itemNumber}
+                            className="ml-4 pl-4 border-l-2 border-indigo-300 dark:border-indigo-700 rounded-r-lg bg-indigo-50/50 dark:bg-indigo-900/10 p-3 space-y-2"
+                          >
                             <div className="flex items-start gap-2">
                               <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">
                                 {actionItem.displayNumber || actionItem.itemNumber}

@@ -157,6 +157,18 @@ const api = {
     getUnacknowledgedReminders: () => api.get('/executive/unacknowledged-reminders'),
     getTasksNotTouched: () => api.get('/executive/tasks-not-touched'),
   },
+
+  // InfoDesk APIs
+  infodesk: {
+    create: (data: any) => api.post('/infodesk', data),
+    update: (id: string, data: any) => api.put(`/infodesk/${id}`, data),
+    publish: (id: string) => api.post(`/infodesk/${id}/publish`),
+    getInbox: (tab?: string) => api.get(`/infodesk/inbox${tab ? `?tab=${tab}` : ''}`),
+    getItem: (id: string) => api.get(`/infodesk/${id}`),
+    acknowledge: (id: string, comment?: string) => api.post(`/infodesk/${id}/acknowledge`, { comment }),
+    getTracking: (id: string) => api.get(`/infodesk/${id}/tracking`),
+    remindPending: (id: string) => api.post(`/infodesk/${id}/remind`),
+  },
 };
 
 export default api;

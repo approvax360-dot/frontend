@@ -287,8 +287,8 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
       // Use bulk update endpoint to create single consolidated activity log
       const response = await api.patch(`/tasks/${taskId}/checklist/bulk`, {
         itemIds: selectedArray,
-        description: description,
-        completed: true, // Always mark as completed when bulk updating
+          description: description,
+          completed: true, // Always mark as completed when bulk updating
       });
       
       // #region agent log
@@ -302,7 +302,7 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
       if (Array.isArray(response.data)) {
         response.data.forEach((item: ChecklistItem) => {
           updatedItemsMap.set(item.id, item);
-        });
+      });
       }
       
       // Update local state - ensure all updated items have completed: true
@@ -437,8 +437,8 @@ const ChecklistCard = ({ taskId, canEdit, users, taskCreatorId, hasBeenForwarded
                 
                 {/* Checkbox - ONLY selects for bulk update (doesn't complete immediately) */}
                 {(canEdit || item.assigneeId === user?.id || item.userId === user?.id) && !item.completed && (
-                  <input
-                    type="checkbox"
+                <input
+                  type="checkbox"
                     checked={selectedItems.has(item.id)}
                     onChange={() => {
                       handleSelectItem(item.id);

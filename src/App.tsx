@@ -19,6 +19,10 @@ import HolidayCalendar from './pages/Admin/HolidayCalendar';
 import TestLogin from './pages/TestLogin';
 import { isEagleEyeUIEnabled } from './lib/featureFlags';
 import EagleEyeApp from './eagleeye/EagleEyeApp';
+import InfoDeskInbox from './pages/InfoDesk/InfoDeskInbox';
+import InfoDeskDetail from './pages/InfoDesk/InfoDeskDetail';
+import CreateInfoDesk from './pages/InfoDesk/CreateInfoDesk';
+import InfoDeskTracking from './pages/InfoDesk/InfoDeskTracking';
 
 const PrivateRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
@@ -148,6 +152,46 @@ function App() {
                 <AdminRoute>
                   <HolidayCalendar />
                 </AdminRoute>
+              }
+            />
+            <Route
+              path="/infodesk"
+              element={
+                <PrivateRoute>
+                  <InfoDeskInbox />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/infodesk/create"
+              element={
+                <PrivateRoute>
+                  <CreateInfoDesk />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/infodesk/:id/edit"
+              element={
+                <PrivateRoute>
+                  <CreateInfoDesk />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/infodesk/:id"
+              element={
+                <PrivateRoute>
+                  <InfoDeskDetail />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/infodesk/:id/tracking"
+              element={
+                <PrivateRoute>
+                  <InfoDeskTracking />
+                </PrivateRoute>
               }
             />
             <Route path="/" element={<Navigate to="/dashboard" />} />

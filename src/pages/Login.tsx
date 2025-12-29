@@ -89,15 +89,15 @@ const Login = () => {
                 Password
               </label>
               <div className="relative mt-1">
-                <input
-                  id="password"
-                  name="password"
+              <input
+                id="password"
+                name="password"
                   type={showPassword ? 'text' : 'password'}
-                  required
+                required
                   className="block w-full px-3 py-2 pr-10 border border-gray-300 dark:border-slate-600 rounded-md shadow-sm bg-white dark:bg-slate-700 text-gray-900 dark:text-slate-100 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
