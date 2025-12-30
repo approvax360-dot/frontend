@@ -14,6 +14,7 @@ import TaskEdit from './pages/TaskEdit';
 import AdminTemplates from './pages/AdminTemplates';
 import AdminPanel from './pages/AdminPanel';
 import AdminDashboard from './pages/AdminDashboard';
+import ApprovalManagement from './pages/Admin/ApprovalManagement';
 import AdminSetup from './pages/AdminSetup';
 import HolidayCalendar from './pages/Admin/HolidayCalendar';
 import TestLogin from './pages/TestLogin';
@@ -151,6 +152,14 @@ function App() {
               element={
                 <AdminRoute>
                   <HolidayCalendar />
+                </AdminRoute>
+              }
+            />
+            <Route
+              path="/admin/approval-management"
+              element={
+                <AdminRoute>
+                  <ApprovalManagement />
                 </AdminRoute>
               }
             />

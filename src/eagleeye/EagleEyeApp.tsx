@@ -41,6 +41,7 @@ import ApprovalTemplates from '../pages/SuperAdmin/ApprovalTemplates';
 import AdminTemplates from '../pages/AdminTemplates';
 import HolidayCalendar from '../pages/Admin/HolidayCalendar';
 import ChequeWorkflowTemplates from '../pages/Admin/ChequeWorkflowTemplates';
+import ApprovalManagement from '../pages/Admin/ApprovalManagement';
 import ProfilePage from '../pages/Settings/ProfilePage';
 import WebsiteLayout from '../components/website/WebsiteLayout';
 import WebsiteHome from '../pages/Website/Home';
@@ -230,6 +231,14 @@ const EagleEyeApp = () => {
             element={
               <AdminRoute>
                 <ChequeWorkflowTemplates />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/approval-management"
+            element={
+              <AdminRoute>
+                <ApprovalManagement />
               </AdminRoute>
             }
           />

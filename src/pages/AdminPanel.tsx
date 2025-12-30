@@ -507,6 +507,16 @@ const AdminPanel = () => {
             description="Configure cheque approval workflows"
             to="/admin/cheque-workflows"
           />
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            }
+            title="Approval Management"
+            description="Manage task approvals and replace users for employees who left"
+            to="/admin/approval-management"
+          />
         </AdminSection>
 
         {/* Section D: Advanced / Future Ready */}
