@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { format } from 'date-fns';
 import Timeline from '../components/Timeline';
 import api from '../services/api';
@@ -14,6 +14,8 @@ import StopRecurringModal from '../components/StopRecurringModal';
 import SearchableUserSelect from '../components/SearchableUserSelect';
 import ChecklistCard from '../components/ChecklistCard';
 import ModernCalendar from '../components/shared/ModernCalendar';
+import SubtaskList from '../components/subtasks/SubtaskList';
+import CreateSubtaskModal from '../components/subtasks/CreateSubtaskModal';
 
 interface TaskUser {
   id: string;
@@ -355,11 +357,19 @@ const TaskDetailNew = () => {
   const [acknowledgeBusy, setAcknowledgeBusy] = useState(false);
   const [showDueDateRequestModal, setShowDueDateRequestModal] = useState(false);
   const [dueDateRequestNewDate, setDueDateRequestNewDate] = useState<Date | null>(null);
+  const [showCreateSubtaskModal, setShowCreateSubtaskModal] = useState(false);
+  const [refreshSubtasks, setRefreshSubtasks] = useState(0);
   const [dueDateRequestReason, setDueDateRequestReason] = useState('');
   const [dueDateRequestBusy, setDueDateRequestBusy] = useState(false);
   const [dueDateChangeRequests, setDueDateChangeRequests] = useState<any[]>([]);
   const [showDueDateRequests, setShowDueDateRequests] = useState(false);
   const [syncChecklistBusy, setSyncChecklistBusy] = useState(false);
+  
+  // Add Approvers Modal state
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [showAddApproversModal, setShowAddApproversModal] = useState(false);
+  const [newApprovers, setNewApprovers] = useState<Array<{approverUserId: string, levelOrder: number}>>([]);
+  const [addApproversBusy, setAddApproversBusy] = useState(false);
 
   const handleSuggestChanges = async (reason: string = '') => {
     if (!id || rejectBusy) return;
@@ -388,6 +398,9 @@ const TaskDetailNew = () => {
   }, []);
   const [mobileTab, setMobileTab] = useState<'comments' | 'activity'>('comments');
 
+  // Computed values (need to be declared before useEffects that use them)
+  const isAdmin = user?.role === 'admin';
+
   useEffect(() => {
     const loadInitial = async () => {
       try {
@@ -400,6 +413,34 @@ const TaskDetailNew = () => {
     loadInitial();
   }, [id]);
 
+  // Check for action parameter to open Add Approvers modal
+  useEffect(() => {
+    const action = searchParams.get('action');
+    
+    if (action === 'add-approvers' && task && user && user.role === 'admin') {
+      console.log('[Add Approvers] Opening modal for task:', task.id);
+      setShowAddApproversModal(true);
+      
+      // Clean up URL parameter
+      const newSearchParams = new URLSearchParams(searchParams);
+      newSearchParams.delete('action');
+      setSearchParams(newSearchParams, { replace: true });
+    }
+  }, [task, user, searchParams, setSearchParams]);
+
+  // Listen for custom event to open create subtask modal
+  useEffect(() => {
+    const handleOpenCreateSubtaskModal = (event: any) => {
+      if (event.detail?.parentTaskId === id) {
+        setShowCreateSubtaskModal(true);
+      }
+    };
+
+    window.addEventListener('openCreateSubtaskModal', handleOpenCreateSubtaskModal);
+    return () => {
+      window.removeEventListener('openCreateSubtaskModal', handleOpenCreateSubtaskModal);
+    };
+  }, [id]);
 
   const fetchTask = async () => {
     if (!id) return;
@@ -479,6 +520,54 @@ const TaskDetailNew = () => {
     }
   };
 
+  // Add Approvers handler
+  const handleAddApprover = () => {
+    setNewApprovers([...newApprovers, { approverUserId: '', levelOrder: newApprovers.length + 1 }]);
+  };
+
+  const handleRemoveApprover = (index: number) => {
+    const updated = newApprovers.filter((_, i) => i !== index);
+    // Recalculate level orders
+    const reordered = updated.map((a, i) => ({ ...a, levelOrder: i + 1 }));
+    setNewApprovers(reordered);
+  };
+
+  const handleApproverChange = (index: number, field: 'approverUserId' | 'levelOrder', value: string | number) => {
+    const updated = [...newApprovers];
+    updated[index] = { ...updated[index], [field]: value };
+    setNewApprovers(updated);
+  };
+
+  const handleSubmitApprovers = async () => {
+    if (!id || newApprovers.length === 0) {
+      alert('Please add at least one approver');
+      return;
+    }
+
+    // Validate all approvers have userId
+    const invalidApprovers = newApprovers.filter(a => !a.approverUserId);
+    if (invalidApprovers.length > 0) {
+      alert('Please select a user for all approvers');
+      return;
+    }
+
+    try {
+      setAddApproversBusy(true);
+      await api.post(`/tasks/${id}/approvers`, {
+        approvers: newApprovers,
+        overrideExisting: false,
+      });
+      alert('Approvers added successfully!');
+      setShowAddApproversModal(false);
+      setNewApprovers([]);
+      await Promise.all([fetchTask(), fetchApprovers(), fetchTimeline()]);
+    } catch (error: any) {
+      alert(error.response?.data?.error || 'Failed to add approvers');
+    } finally {
+      setAddApproversBusy(false);
+    }
+  };
+
   const fetchTimeline = async () => {
     if (!id) return;
     try {
@@ -543,9 +632,16 @@ const TaskDetailNew = () => {
   };
 
   const isAssignee = task && user?.id === task.assignee?.id;
-  const isAdmin = user?.role === 'admin';
   const isCreator = task?.creator.id === user?.id;
   const canEdit = isAdmin || isCreator;
+  
+  // Check if user is a pending approver
+  const isPendingApprover = task && approvers.some(
+    (a: any) => (a.approverUserId === user?.id || a.approver?.id === user?.id) && a.status === 'pending'
+  );
+  
+  // Can request due date change if: assignee, admin, or pending approver (but not creator)
+  const canRequestDueDateChange = !isCreator && (isAssignee || isAdmin || isPendingApprover);
 
   // Helper function to check if task is overdue
   const isTaskOverdue = (task: Task | null): boolean => {
@@ -1152,7 +1248,7 @@ const TaskDetailNew = () => {
                   <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
                     {formatDate(task.dueDate)}
                   </p>
-                  {!isCreator && canEdit && (
+                  {canRequestDueDateChange && !isTaskOverdue(task) && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1164,6 +1260,11 @@ const TaskDetailNew = () => {
                     >
                       Request Change
                     </button>
+                  )}
+                  {canRequestDueDateChange && isTaskOverdue(task) && (
+                    <span className="text-xs text-slate-500 dark:text-slate-400" title="Cannot request due date change for overdue tasks">
+                      (Overdue - Contact creator)
+                    </span>
                   )}
                   {isCreator && dueDateChangeRequests.filter((r) => r.status === 'pending').length > 0 && (
                     <button
@@ -1425,6 +1526,15 @@ const TaskDetailNew = () => {
             taskCreatorId={task.creator.id}
             hasBeenForwarded={hasBeenForwarded}
             onItemsChange={fetchChecklistItems}
+          />
+
+          <SubtaskList
+            parentTaskId={task.id}
+            canManage={canEdit || isAssignee}
+            onSubtaskCreated={() => setRefreshSubtasks(prev => prev + 1)}
+            taskCreatorId={task.creatorId}
+            currentUserId={user?.userId}
+            isAdmin={isAdmin}
           />
 
           <SectionCard title="Attachments" subtitle="Share invoices, briefs, or other context.">
@@ -1763,6 +1873,122 @@ const TaskDetailNew = () => {
         </div>
       )}
 
+      {/* Add Approvers Modal (Admin only) */}
+      {(showAddApproversModal || searchParams.get('action') === 'add-approvers') && isAdmin && task && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-2xl max-h-[80vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Add Approvers</h3>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                  Add approvers for task: {task?.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddApproversModal(false);
+                  setNewApprovers([]);
+                }}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {newApprovers.length === 0 ? (
+                <div className="text-center py-8">
+                  <p className="text-sm text-slate-500 dark:text-slate-400">No approvers added yet</p>
+                  <button
+                    type="button"
+                    onClick={handleAddApprover}
+                    className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+                  >
+                    + Add First Approver
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {newApprovers.map((approver, index) => (
+                    <div
+                      key={index}
+                      className="rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900/50"
+                    >
+                      <div className="flex items-center gap-4">
+                        <div className="flex-1">
+                          <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                            Level {approver.levelOrder} - Approver
+                          </label>
+                          <SearchableUserSelect
+                            users={users}
+                            value={approver.approverUserId || null}
+                            onChange={(userId) => handleApproverChange(index, 'approverUserId', userId || '')}
+                            placeholder="Select approver..."
+                          />
+                        </div>
+                        <div className="w-24">
+                          <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                            Level Order
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={approver.levelOrder}
+                            onChange={(e) => handleApproverChange(index, 'levelOrder', parseInt(e.target.value) || 1)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveApprover(index)}
+                          className="mt-6 rounded-lg bg-red-600 px-3 py-2 text-sm font-medium text-white hover:bg-red-700"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={handleAddApprover}
+                    className="w-full rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-900/50 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    + Add Another Approver
+                  </button>
+                </>
+              )}
+            </div>
+
+            {newApprovers.length > 0 && (
+              <div className="mt-6 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleSubmitApprovers}
+                  disabled={addApproversBusy || newApprovers.some(a => !a.approverUserId)}
+                  className="flex-1 rounded-lg bg-indigo-600 px-4 py-3 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50 dark:bg-indigo-500 dark:hover:bg-indigo-600"
+                >
+                  {addApproversBusy ? 'Adding...' : 'Add Approvers'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddApproversModal(false);
+                    setNewApprovers([]);
+                  }}
+                  disabled={addApproversBusy}
+                  className="flex-1 rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Acknowledge Reminder Modal */}
       {showAcknowledgeModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -1837,6 +2063,19 @@ const TaskDetailNew = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Create Subtask Modal */}
+      {showCreateSubtaskModal && task && (
+        <CreateSubtaskModal
+          parentTaskId={task.id}
+          parentTaskDueDate={task.dueDate || undefined}
+          onClose={() => setShowCreateSubtaskModal(false)}
+          onSuccess={() => {
+            setRefreshSubtasks(prev => prev + 1);
+            fetchTask();
+          }}
+        />
       )}
     </div>
   );

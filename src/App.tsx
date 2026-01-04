@@ -10,6 +10,7 @@ import TaskCreate from './pages/TaskCreate';
 import TaskDetail from './pages/TaskDetail';
 import TaskCreateNew from './pages/TaskCreateNew';
 import TaskDetailNew from './pages/TaskDetailNew';
+import SubtaskDetailPage from './pages/SubtaskDetailPage';
 import TaskEdit from './pages/TaskEdit';
 import AdminTemplates from './pages/AdminTemplates';
 import AdminPanel from './pages/AdminPanel';
@@ -120,6 +121,14 @@ function App() {
               element={
                 <PrivateRoute>
                   <TaskEdit />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/subtasks/:id"
+              element={
+                <PrivateRoute>
+                  <SubtaskDetailPage />
                 </PrivateRoute>
               }
             />

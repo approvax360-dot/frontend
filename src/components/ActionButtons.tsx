@@ -13,6 +13,24 @@ interface ActionButtonsProps {
   rejectBusy?: boolean;
 }
 
+// Helper function to format approval type
+const formatApprovalType = (approvalType: string | undefined): string => {
+  if (!approvalType) return 'Not Set';
+  
+  switch (approvalType) {
+    case '360':
+      return '360° Approval';
+    case 'specific':
+      return 'Specific Approvers';
+    case 'predefined':
+      return 'Predefined Template';
+    case 'none':
+      return 'No Approval';
+    default:
+      return approvalType;
+  }
+};
+
 export default function ActionButtons({
   task,
   canApprove,
@@ -48,10 +66,12 @@ export default function ActionButtons({
   };
 
   const primary = renderPrimary();
+  const approvalTypeLabel = formatApprovalType(task?.approvalType);
 
   return (
     <section className="rounded-2xl p-6 bg-white dark:bg-slate-800/60 backdrop-blur-sm border border-slate-200 dark:border-slate-700">
-      <div className="relative flex flex-wrap items-center gap-3">
+      <div className="relative flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
         {primary && (
           <button
             onClick={primary.onClick}
@@ -133,6 +153,17 @@ export default function ActionButtons({
               </div>
             </>
           )}
+          </div>
+        </div>
+        
+        {/* Approval Type Display */}
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">
+            Approval Type:
+          </span>
+          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-sm font-medium bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300">
+            {approvalTypeLabel}
+          </span>
         </div>
       </div>
     </section>

@@ -12,6 +12,7 @@ import WaitingOn from '../pages/WaitingOn';
 import TaskDetailNew from '../pages/TaskDetailNew';
 import TaskCreateNew from '../pages/TaskCreateNew';
 import TaskEdit from '../pages/TaskEdit';
+import SubtaskDetailPage from '../pages/SubtaskDetailPage';
 import AdminPanel from '../pages/AdminPanel';
 import AdminDashboard from '../pages/AdminDashboard';
 import TestLogin from '../pages/TestLogin';
@@ -146,8 +147,8 @@ const EagleEyeApp = () => {
           <Route path="/waiting-on" element={<WaitingOn />} />
           <Route path="/tasks/create" element={<TaskCreateNew />} />
           <Route path="/tasks/:id" element={<TaskDetailNew />} />
-          <Route path="/tasks/:id" element={<TaskDetailNew />} />
           <Route path="/tasks/:id/edit" element={<TaskEdit />} />
+          <Route path="/subtasks/:id" element={<SubtaskDetailPage />} />
           <Route
             path="/reception/cheques"
             element={

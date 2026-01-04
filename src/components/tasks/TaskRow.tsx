@@ -45,11 +45,52 @@ interface Task {
       email: string;
     };
   } | null;
+  _count?: {
+    subtasks?: number;
+  };
+  subtasks?: Array<{
+    id: string;
+    title: string;
+    description?: string;
+    status: string;
+    startDate?: string | null;
+    dueDate?: string | null;
+    completedAt?: string | null;
+    priority?: string | null;
+    estimatedHours?: number | null;
+    orderIndex?: number;
+    updatedAt: string;
+    createdAt: string;
+    assignee?: { 
+      id: string; 
+      name: string; 
+      email: string;
+      departmentId?: string | null;
+      department?: { id: string; name: string } | null;
+    } | null;
+    createdBy?: {
+      id: string;
+      name: string;
+      email: string;
+    };
+    comments?: Array<{
+      id: string;
+      content: string;
+      createdAt: string;
+      user: { id: string; name: string; email: string };
+    }>;
+    _count?: {
+      comments?: number;
+    };
+  }>;
 }
 
 interface TaskRowProps {
   task: Task;
   columns: ColumnConfig[];
+  isExpanded?: boolean;
+  onToggleExpand?: () => void;
+  isSubtask?: boolean;
 }
 
 const STATUS_STYLES: Record<string, string> = {
@@ -113,11 +154,16 @@ const formatRelativeTime = (dateString: string) => {
   }
 };
 
-const TaskRow = ({ task, columns }: TaskRowProps) => {
+const TaskRow = ({ task, columns, isExpanded, onToggleExpand, isSubtask }: TaskRowProps) => {
   const navigate = useNavigate();
+  const hasSubtasks = task._count?.subtasks && task._count.subtasks > 0;
 
   const handleClick = () => {
-    navigate(`/tasks/${task.id}`);
+    if (isSubtask) {
+      navigate(`/subtasks/${task.id}`);
+    } else {
+      navigate(`/tasks/${task.id}`);
+    }
   };
 
   const renderCell = (columnKey: string) => {
@@ -135,8 +181,44 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
         
         return (
           <div className="flex items-center gap-2">
+            {/* Expand/Collapse Button for subtasks */}
+            {!isSubtask && hasSubtasks ? (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleExpand?.();
+                }}
+                className="flex-shrink-0 p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors"
+                title={isExpanded ? 'Collapse subtasks' : 'Expand subtasks'}
+              >
+                <svg
+                  className={cn(
+                    'w-4 h-4 text-slate-600 dark:text-slate-400 transition-transform',
+                    isExpanded && 'rotate-90'
+                  )}
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+            ) : (
+              !isSubtask && <div className="w-6 flex-shrink-0" /> // Spacer for alignment
+            )}
+            
+            {/* Tree line indicator for subtasks */}
+            {isSubtask && (
+              <div className="flex items-center pl-2">
+                <div className="w-5 h-0.5 bg-slate-300 dark:bg-slate-700 rounded-r" />
+                <svg className="w-4 h-4 text-indigo-500 dark:text-indigo-400 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                </svg>
+              </div>
+            )}
+            
             {/* Recurring task icons (existing) */}
-            {isRecurring && !isChildTask && (
+            {!isSubtask && isRecurring && !isChildTask && (
               <span
                 className="inline-flex items-center justify-center rounded-full bg-cyan-100 dark:bg-cyan-900/30 px-1.5 py-0.5 flex-shrink-0"
                 title={`Parent recurring task (${task.recurrenceType})`}
@@ -144,7 +226,7 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
                 <span className="text-xs font-semibold text-cyan-600 dark:text-cyan-400">P</span>
               </span>
             )}
-            {isChildTask && (
+            {!isSubtask && isChildTask && (
               <span
                 className="inline-flex items-center justify-center rounded-full bg-cyan-100 dark:bg-cyan-900/30 p-1 flex-shrink-0"
                 title="Recurring task instance"
@@ -166,7 +248,7 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
             )}
             
             {/* Bell icon for pending reminder */}
-            {hasPendingReminder && (
+            {!isSubtask && hasPendingReminder && (
               <span
                 className="inline-flex items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/30 px-1.5 py-0.5 flex-shrink-0"
                 title="Reminder pending acknowledgment"
@@ -189,12 +271,29 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
             
             <span className="truncate font-medium text-slate-900 dark:text-slate-100">
               {task.title}
-              {isChildTask && task.startDate && (
+              {!isSubtask && isChildTask && task.startDate && (
                 <span className="ml-1.5 text-xs text-slate-500 dark:text-slate-400 font-normal">
                   ({formatDate(task.startDate)})
                 </span>
               )}
             </span>
+            
+            {/* Subtask badge */}
+            {isSubtask && (
+              <span className="flex-shrink-0 px-1.5 py-0.5 text-[10px] font-medium rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400">
+                SUBTASK
+              </span>
+            )}
+            
+            {/* Subtask count badge */}
+            {!isSubtask && hasSubtasks && (
+              <span className="flex-shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400">
+                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                </svg>
+                {task._count?.subtasks}
+              </span>
+            )}
           </div>
         );
       }
@@ -335,6 +434,36 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
           </span>
         );
 
+      case 'creator':
+        return (
+          <span className="text-sm text-slate-600 dark:text-slate-400">
+            {(task as any).creator?.name || (task as any).createdBy?.name || '—'}
+          </span>
+        );
+
+      case 'priority':
+        const priority = (task as any).priority;
+        if (!priority) {
+          return <span className="text-sm text-slate-400">—</span>;
+        }
+        const priorityColors: Record<string, string> = {
+          high: 'bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-400',
+          medium: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400',
+          low: 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-400',
+        };
+        return (
+          <span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${priorityColors[priority] || priorityColors.low}`}>
+            {priority.charAt(0).toUpperCase() + priority.slice(1)}
+          </span>
+        );
+
+      case 'department':
+        return (
+          <span className="text-sm text-slate-600 dark:text-slate-400">
+            {task.assignee?.department?.name || '—'}
+          </span>
+        );
+
       default:
         return null;
     }
@@ -349,7 +478,12 @@ const TaskRow = ({ task, columns }: TaskRowProps) => {
   return (
     <div
       onClick={handleClick}
-      className="flex items-center border-b border-slate-200 dark:border-[#1E2A38] bg-white dark:bg-slate-900/40 px-4 py-3 cursor-pointer transition-all duration-200 hover:bg-slate-50 dark:hover:bg-slate-900/90 hover:border-slate-300 dark:hover:border-cyan-400/70 shadow-none dark:hover:shadow-[0_0_30px_rgba(8,145,178,0.45)]"
+      className={cn(
+        "flex items-center border-b cursor-pointer transition-all duration-200",
+        isSubtask 
+          ? "border-slate-100 dark:border-slate-800/50 bg-slate-50 dark:bg-slate-900/50 px-4 py-2.5 hover:bg-slate-100 dark:hover:bg-slate-800/70"
+          : "border-slate-200 dark:border-[#1E2A38] bg-white dark:bg-slate-900/40 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-900/90 hover:border-slate-300 dark:hover:border-cyan-400/70 shadow-none dark:hover:shadow-[0_0_30px_rgba(8,145,178,0.45)]"
+      )}
       style={{ width: 'max-content' }}
     >
       {columns.map((column, index) => {

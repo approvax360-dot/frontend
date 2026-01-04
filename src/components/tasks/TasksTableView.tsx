@@ -1,3 +1,4 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createColumnHelper,
   flexRender,
@@ -9,7 +10,6 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSnackbar } from 'notistack';
 import { useQueryClient } from 'react-query';
@@ -98,6 +98,44 @@ type TaskRow = {
   } | null;
   project?: { id: string; name: string; color?: string } | null;
   latestComment?: { id: string; content: string; createdAt: string; user: { id: string; name: string; email: string } } | null;
+  _count?: {
+    subtasks?: number;
+  };
+  subtasks?: Array<{
+    id: string;
+    title: string;
+    description?: string;
+    status: string;
+    startDate?: string | null;
+    dueDate?: string | null;
+    completedAt?: string | null;
+    priority?: string | null;
+    estimatedHours?: number | null;
+    orderIndex?: number;
+    updatedAt: string;
+    createdAt: string;
+    assignee?: { 
+      id: string; 
+      name: string; 
+      email: string;
+      departmentId?: string | null;
+      department?: { id: string; name: string } | null;
+    } | null;
+    createdBy?: {
+      id: string;
+      name: string;
+      email: string;
+    };
+    comments?: Array<{
+      id: string;
+      content: string;
+      createdAt: string;
+      user: { id: string; name: string; email: string };
+    }>;
+    _count?: {
+      comments?: number;
+    };
+  }>;
 };
 
 type UserOption = { id: string; name: string; email: string };
@@ -265,12 +303,15 @@ type TitleCellProps = {
   justSaved: boolean;
   onSave: (value: string) => void;
   onStatusChange?: (status: string) => void;
+  isExpanded?: boolean;
+  onToggleExpand?: () => void;
 };
 
-const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onStatusChange }: TitleCellProps) => {
+const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onStatusChange, isExpanded, onToggleExpand }: TitleCellProps) => {
   const [value, setValue] = useState(task.title);
   const [isFocused, setIsFocused] = useState(false);
   const isCompleted = task.status === 'completed';
+  const hasSubtasks = task._count?.subtasks && task._count.subtasks > 0;
 
   useEffect(() => {
     // #region agent log
@@ -327,6 +368,32 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onStatusChange }: T
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-1.5">
+        {/* Expand/Collapse Button for subtasks */}
+        {hasSubtasks ? (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleExpand?.();
+            }}
+            className="flex-shrink-0 p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors"
+            title={isExpanded ? 'Collapse subtasks' : 'Expand subtasks'}
+          >
+            <svg
+              className={cn(
+                'w-4 h-4 text-slate-600 dark:text-slate-400 transition-transform',
+                isExpanded && 'rotate-90'
+              )}
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        ) : (
+          <div className="w-6 flex-shrink-0" /> // Spacer for alignment
+        )}
+        
         {/* Checkbox for completion - controlled by task.status */}
         {canEdit && onStatusChange && (
           <input
@@ -421,6 +488,17 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onStatusChange }: T
         />
         {busy && <SpinnerMini />}
         {!busy && justSaved && <CheckMini />}
+        
+        {/* Subtask badge */}
+        {hasSubtasks && (
+          <span className="flex-shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400">
+            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+            </svg>
+            {task._count?.subtasks}
+          </span>
+        )}
+        
         {isChildTask && task.startDate && (
           <span className="ml-1 text-xs text-slate-500 dark:text-slate-400 font-normal flex-shrink-0">
             ({(() => {
@@ -693,7 +771,20 @@ const TasksTableView = () => {
   const [lastSavedField, setLastSavedField] = useState<Record<string, string | null>>({});
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize] = useState(50); // Load 50 tasks at a time for better initial experience
+  const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const lastScrollY = useRef(0);
+
+  const toggleRowExpansion = useCallback((taskId: string) => {
+    setExpandedRows((prev) => {
+      const newSet = new Set(prev);
+      if (newSet.has(taskId)) {
+        newSet.delete(taskId);
+      } else {
+        newSet.add(taskId);
+      }
+      return newSet;
+    });
+  }, []);
 
   const {
     columns: storedColumns,
@@ -1155,6 +1246,7 @@ const TasksTableView = () => {
           const task = info.row.original;
           const busy = savingMap[task.id] === 'title';
           const justSaved = lastSavedField[task.id] === 'title';
+          const isExpanded = expandedRows.has(task.id);
           return (
             <TitleCell
               task={task}
@@ -1163,6 +1255,8 @@ const TasksTableView = () => {
               justSaved={!!justSaved}
               onSave={(value) => patchTask(task.id, { title: value }, 'title')}
               onStatusChange={(status) => updateStatus(task.id, status)}
+              isExpanded={isExpanded}
+              onToggleExpand={() => toggleRowExpansion(task.id)}
             />
           );
         },
@@ -1729,37 +1823,208 @@ const TasksTableView = () => {
               )}
               {virtualRows.map((virtualRow) => {
                 const row = table.getRowModel().rows[virtualRow.index];
+                const task = row.original;
+                const isExpanded = expandedRows.has(task.id);
+                const hasSubtasks = task._count?.subtasks && task._count.subtasks > 0;
+                
                 return (
-                  <tr
-                    key={row.id}
-                    ref={(node) => rowVirtualizer.measureElement(node)}
-                    data-index={virtualRow.index}
-                    className="group transition-all duration-200 bg-white dark:bg-[#0F1A2A] hover:bg-slate-50 dark:hover:bg-slate-900/90 border-b border-slate-200 dark:border-[#1E2A38] hover:border-slate-300 dark:hover:border-cyan-400/70 shadow-none dark:hover:shadow-[0_0_30px_rgba(8,145,178,0.45)]"
-                  >
-                    {row.getVisibleCells().map((cell, cellIndex) => {
-                      const isProjectColumn = cell.column.id === 'project';
+                  <React.Fragment key={row.id}>
+                    {/* Main Task Row */}
+                    <tr
+                      ref={(node) => rowVirtualizer.measureElement(node)}
+                      data-index={virtualRow.index}
+                      className="group transition-all duration-200 bg-white dark:bg-[#0F1A2A] hover:bg-slate-50 dark:hover:bg-slate-900/90 border-b border-slate-200 dark:border-[#1E2A38] hover:border-slate-300 dark:hover:border-cyan-400/70 shadow-none dark:hover:shadow-[0_0_30px_rgba(8,145,178,0.45)]"
+                    >
+                      {row.getVisibleCells().map((cell) => {
+                        const isProjectColumn = cell.column.id === 'project';
+                        return (
+                          <td 
+                            key={cell.id} 
+                            className={cn(
+                              'px-4 py-3 align-middle border-r border-slate-200 dark:border-[#1E2A38] last:border-r-0',
+                              isProjectColumn && 'sticky left-0 z-10 bg-white dark:bg-[#0F1A2A]'
+                            )}
+                            style={{ 
+                              width: `${cell.column.getSize()}px`, 
+                              minWidth: `${cell.column.getSize()}px`,
+                              ...(isProjectColumn ? { 
+                                position: 'sticky', 
+                                left: 0, 
+                                zIndex: 10
+                              } : {})
+                            }}
+                          >
+                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                    
+                    {/* Subtask Rows (shown when expanded) */}
+                    {isExpanded && hasSubtasks && task.subtasks?.map((subtask, index) => {
+                      const allColumns = table.getAllColumns();
                       return (
-                        <td 
-                          key={cell.id} 
-                          className={cn(
-                            'px-4 py-3 align-middle border-r border-slate-200 dark:border-[#1E2A38] last:border-r-0',
-                            isProjectColumn && 'sticky left-0 z-10 bg-white dark:bg-[#0F1A2A]'
-                          )}
-                          style={{ 
-                            width: `${cell.column.getSize()}px`, 
-                            minWidth: `${cell.column.getSize()}px`,
-                            ...(isProjectColumn ? { 
-                              position: 'sticky', 
-                              left: 0, 
-                              zIndex: 10
-                            } : {})
-                          }}
+                        <tr
+                          key={`${task.id}-subtask-${subtask.id}`}
+                          className="bg-slate-50 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+                          onClick={() => navigate(`/subtasks/${subtask.id}`)}
                         >
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                        </td>
+                          {allColumns.map((column, colIndex) => {
+                            const isProjectColumn = column.id === 'project';
+                            
+                            // Render different content based on column type
+                            let content = <span className="text-sm text-slate-400 dark:text-slate-600">—</span>;
+                            
+                            if (column.id === 'title') {
+                              content = (
+                                <div className="flex items-center gap-2 pl-8">
+                                  {/* Tree line indicator */}
+                                  <div className="flex items-center">
+                                    <div className={cn(
+                                      "w-5 h-0.5 bg-slate-300 dark:bg-slate-700",
+                                      index === (task.subtasks?.length ?? 0) - 1 ? "rounded-r" : ""
+                                    )} />
+                                    <svg className="w-4 h-4 text-indigo-500 dark:text-indigo-400 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                                    </svg>
+                                  </div>
+                                  
+                                  <span
+                                    className="truncate text-sm font-medium text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400"
+                                    title={subtask.title}
+                                  >
+                                    {subtask.title}
+                                  </span>
+                                  
+                                  {/* Subtask badge */}
+                                  <span className="flex-shrink-0 px-1.5 py-0.5 text-[10px] font-medium rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400">
+                                    SUBTASK
+                                  </span>
+                                </div>
+                              );
+                            } else if (column.id === 'status') {
+                              content = (
+                                <span className={cn(
+                                  'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold',
+                                  STATUS_BADGE_CLASSES[subtask.status] || 'bg-slate-100 text-slate-700'
+                                )}>
+                                  <span className={cn(
+                                    'h-1.5 w-1.5 rounded-full',
+                                    subtask.status === 'completed' ? 'bg-emerald-600' :
+                                    subtask.status === 'in_progress' ? 'bg-amber-500' :
+                                    subtask.status === 'blocked' ? 'bg-rose-500' : 'bg-slate-400'
+                                  )} />
+                                  {STATUS_LABELS[subtask.status] || subtask.status}
+                                </span>
+                              );
+                            } else if (column.id === 'assignee') {
+                              content = (
+                                <span className="text-sm text-slate-600 dark:text-slate-400">
+                                  {subtask.assignee?.name || '—'}
+                                </span>
+                              );
+                            } else if (column.id === 'project') {
+                              // Subtasks inherit project from parent task
+                              content = task.project ? (
+                                <div className="flex items-center gap-2">
+                                  <div 
+                                    className="w-2 h-2 rounded-full flex-shrink-0" 
+                                    style={{ backgroundColor: task.project.color || '#6366f1' }}
+                                  />
+                                  <span className="text-sm text-slate-600 dark:text-slate-400 truncate">
+                                    {task.project.name}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-sm text-slate-400 dark:text-slate-600">—</span>
+                              );
+                            } else if (column.id === 'dueDate') {
+                              content = subtask.dueDate ? (
+                                <span className="text-sm text-slate-600 dark:text-slate-400">
+                                  {formatDate(subtask.dueDate)}
+                                </span>
+                              ) : (
+                                <span className="text-sm text-slate-400 dark:text-slate-600">—</span>
+                              );
+                            } else if (column.id === 'startDate') {
+                              content = subtask.startDate ? (
+                                <span className="text-sm text-slate-600 dark:text-slate-400">
+                                  {formatDate(subtask.startDate)}
+                                </span>
+                              ) : (
+                                <span className="text-sm text-slate-400 dark:text-slate-600">—</span>
+                              );
+                            } else if (column.id === 'creator') {
+                              content = (
+                                <span className="text-sm text-slate-600 dark:text-slate-400">
+                                  {subtask.createdBy?.name || '—'}
+                                </span>
+                              );
+                            } else if (column.id === 'latestComment') {
+                              const latestComment = subtask.comments && subtask.comments.length > 0 ? subtask.comments[0] : null;
+                              content = latestComment ? (
+                                <div className="flex flex-col gap-1">
+                                  <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                    {latestComment.user.name}
+                                  </span>
+                                  <span className="text-sm text-slate-600 dark:text-slate-400 truncate">
+                                    {latestComment.content}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-sm text-slate-400 dark:text-slate-600">—</span>
+                              );
+                            } else if (column.id === 'priority') {
+                              content = subtask.priority ? (
+                                <span className={cn(
+                                  'inline-flex rounded-full px-2 py-0.5 text-xs font-medium',
+                                  subtask.priority === 'high' ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400' :
+                                  subtask.priority === 'medium' ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400' :
+                                  'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                                )}>
+                                  {subtask.priority}
+                                </span>
+                              ) : (
+                                <span className="text-sm text-slate-400 dark:text-slate-600">—</span>
+                              );
+                            } else if (column.id === 'department') {
+                              content = (
+                                <span className="text-sm text-slate-600 dark:text-slate-400">
+                                  {subtask.assignee?.department?.name || '—'}
+                                </span>
+                              );
+                            } else if (column.id === 'updatedAt') {
+                              content = (
+                                <span className="text-sm text-slate-600 dark:text-slate-400">
+                                  {formatDate(subtask.updatedAt)}
+                                </span>
+                              );
+                            }
+                            
+                            return (
+                              <td 
+                                key={`${subtask.id}-${column.id}`}
+                                className={cn(
+                                  'px-4 py-2.5 border-r border-slate-200 dark:border-[#1E2A38] last:border-r-0',
+                                  isProjectColumn && 'sticky left-0 z-10 bg-slate-50 dark:bg-slate-900/50'
+                                )}
+                                style={{ 
+                                  width: `${column.getSize()}px`,
+                                  ...(isProjectColumn ? { 
+                                    position: 'sticky', 
+                                    left: 0, 
+                                    zIndex: 10
+                                  } : {})
+                                }}
+                              >
+                                {content}
+                              </td>
+                            );
+                          })}
+                        </tr>
                       );
                     })}
-                  </tr>
+                  </React.Fragment>
                 );
               })}
               {paddingBottom > 0 && (

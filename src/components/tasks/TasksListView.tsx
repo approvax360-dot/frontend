@@ -94,6 +94,44 @@ interface Task {
       email: string;
     };
   } | null;
+  _count?: {
+    subtasks?: number;
+  };
+  subtasks?: Array<{
+    id: string;
+    title: string;
+    description?: string;
+    status: string;
+    startDate?: string | null;
+    dueDate?: string | null;
+    completedAt?: string | null;
+    priority?: string | null;
+    estimatedHours?: number | null;
+    orderIndex?: number;
+    updatedAt: string;
+    createdAt: string;
+    assignee?: { 
+      id: string; 
+      name: string; 
+      email: string;
+      departmentId?: string | null;
+      department?: { id: string; name: string } | null;
+    } | null;
+    createdBy?: {
+      id: string;
+      name: string;
+      email: string;
+    };
+    comments?: Array<{
+      id: string;
+      content: string;
+      createdAt: string;
+      user: { id: string; name: string; email: string };
+    }>;
+    _count?: {
+      comments?: number;
+    };
+  }>;
 }
 
 interface User {
@@ -110,8 +148,21 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize] = useState(50); // Load 50 tasks at a time for better initial experience
   const [toolbarVisible, setToolbarVisible] = useState(true);
+  const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const listContainerRef = useRef<HTMLDivElement>(null);
   const lastScrollY = useRef(0);
+
+  const toggleRowExpansion = useCallback((taskId: string) => {
+    setExpandedRows((prev) => {
+      const newSet = new Set(prev);
+      if (newSet.has(taskId)) {
+        newSet.delete(taskId);
+      } else {
+        newSet.add(taskId);
+      }
+      return newSet;
+    });
+  }, []);
 
   const { columns } = useColumnStore();
   const filters = useFilterStore();
@@ -442,10 +493,44 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
               </div>
             ) : (
               <div>
-                {filteredTasks.map((task) => (
-                  <TaskRow key={task.id} task={task} columns={visibleColumns} />
-                ))}
-                
+                {filteredTasks.map((task) => {
+                  const isExpanded = expandedRows.has(task.id);
+                  const hasSubtasks = task._count?.subtasks && task._count.subtasks > 0;
+                  
+                  return (
+                    <div key={task.id}>
+                      {/* Main Task Row */}
+                      <TaskRow 
+                        task={task} 
+                        columns={visibleColumns}
+                        isExpanded={isExpanded}
+                        onToggleExpand={() => toggleRowExpansion(task.id)}
+                      />
+                      
+                      {/* Subtask Rows (shown when expanded) */}
+                      {isExpanded && hasSubtasks && task.subtasks?.map((subtask) => {
+                        // Transform subtask to include parent task's project and latest comment
+                        const subtaskWithProject = {
+                          ...subtask,
+                          project: task.project, // Inherit from parent
+                          latestComment: subtask.comments && subtask.comments.length > 0 
+                            ? subtask.comments[0] 
+                            : null,
+                          creator: subtask.createdBy,
+                        };
+                        
+                        return (
+                          <TaskRow 
+                            key={`subtask-${subtask.id}`}
+                            task={subtaskWithProject as any}
+                            columns={visibleColumns}
+                            isSubtask={true}
+                          />
+                        );
+                      })}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
