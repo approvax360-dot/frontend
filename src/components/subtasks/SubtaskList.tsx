@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Subtask } from '../../services/subtaskApi';
 import subtaskAPI from '../../services/subtaskApi';
 import SubtaskCard from './SubtaskCard';
@@ -21,6 +22,7 @@ const SubtaskList: React.FC<SubtaskListProps> = ({
   currentUserId,
   isAdmin = false
 }) => {
+  const navigate = useNavigate();
   const [subtasks, setSubtasks] = useState<Subtask[]>([]);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState(true);
@@ -112,17 +114,14 @@ const SubtaskList: React.FC<SubtaskListProps> = ({
           
           {canManage && (
             <button
-              onClick={() => {
-                const event = new CustomEvent('openCreateSubtaskModal', { detail: { parentTaskId } });
-                window.dispatchEvent(event);
-              }}
+              onClick={() => navigate(`/tasks/${parentTaskId}/subtasks/create`)}
               className="px-3 py-1.5 sm:px-4 sm:py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors flex items-center gap-2 text-sm font-medium flex-shrink-0"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
               </svg>
-              <span className="hidden sm:inline">Add Subtask</span>
-              <span className="sm:hidden">Add</span>
+              <span className="hidden sm:inline">Create Subtask</span>
+              <span className="sm:hidden">Create</span>
             </button>
           )}
         </div>

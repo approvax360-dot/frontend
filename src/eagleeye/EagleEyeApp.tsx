@@ -13,6 +13,7 @@ import TaskDetailNew from '../pages/TaskDetailNew';
 import TaskCreateNew from '../pages/TaskCreateNew';
 import TaskEdit from '../pages/TaskEdit';
 import SubtaskDetailPage from '../pages/SubtaskDetailPage';
+import SubtaskCreatePage from '../pages/SubtaskCreatePage';
 import AdminPanel from '../pages/AdminPanel';
 import AdminDashboard from '../pages/AdminDashboard';
 import TestLogin from '../pages/TestLogin';
@@ -149,6 +150,7 @@ const EagleEyeApp = () => {
           <Route path="/tasks/:id" element={<TaskDetailNew />} />
           <Route path="/tasks/:id/edit" element={<TaskEdit />} />
           <Route path="/subtasks/:id" element={<SubtaskDetailPage />} />
+          <Route path="/tasks/:taskId/subtasks/create" element={<SubtaskCreatePage />} />
           <Route
             path="/reception/cheques"
             element={

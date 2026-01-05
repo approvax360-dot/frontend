@@ -724,6 +724,27 @@ const TaskDetailNew = () => {
       }
     }
     
+    // ✅ Check if all subtasks are completed
+    try {
+      const subtasksResponse = await api.get(`/api/subtasks/tasks/${id}/subtasks`);
+      const subtasks = subtasksResponse.data;
+      
+      if (subtasks && subtasks.length > 0) {
+        const incompleteSubtasks = subtasks.filter((s: any) => s.status !== 'completed');
+        
+        if (incompleteSubtasks.length > 0) {
+          alert(
+            `⚠️ Cannot submit for approval: ${incompleteSubtasks.length} subtask(s) must be completed first.\n\n` +
+            `Incomplete subtasks:\n${incompleteSubtasks.map((s: any) => `• ${s.title}`).join('\n')}`
+          );
+          return;
+        }
+      }
+    } catch (error: any) {
+      // If we can't fetch subtasks, log error but continue (backward compatibility)
+      console.error('Failed to check subtasks:', error);
+    }
+    
     try {
       await api.post(`/tasks/${id}/complete`);
       await Promise.all([fetchTask(), fetchTimeline(), fetchChecklistItems()]);
