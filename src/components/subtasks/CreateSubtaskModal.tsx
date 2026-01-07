@@ -201,14 +201,14 @@ const CreateSubtaskModal: React.FC<CreateSubtaskModalProps> = ({
 
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Estimated Hours
+                Estimated Days
               </label>
               <input
                 type="number"
                 min="0"
-                step="0.5"
-                value={formData.estimatedHours || ''}
-                onChange={(e) => setFormData({ ...formData, estimatedHours: e.target.value ? parseFloat(e.target.value) : undefined })}
+                step="0.1"
+                value={formData.estimatedHours ? (formData.estimatedHours / 8).toFixed(1) : ''}
+                onChange={(e) => setFormData({ ...formData, estimatedHours: e.target.value ? parseFloat(e.target.value) * 8 : undefined })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-gray-100"
                 placeholder="0.0"
               />

@@ -1,204 +1,336 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { format } from 'date-fns';
 import subtaskAPI, { Subtask } from '../services/subtaskApi';
-import { useAuth } from '../contexts/AuthContext';
-import { useToast } from '../hooks/useToast';
+import SubtaskBadge from '../components/subtasks/SubtaskBadge';
+import DependencyManager from '../components/subtasks/DependencyManager';
+import SubtaskChecklistCard from '../components/subtasks/SubtaskChecklistCard';
+import SubtaskActionButtons from '../components/subtasks/SubtaskActionButtons';
 import CommentsPanel from '../components/CommentsPanel';
 import TimelinePanel from '../components/TimelinePanel';
-import DependencyManager from '../components/subtasks/DependencyManager';
-import EditSubtaskModal from '../components/subtasks/EditSubtaskModal';
+import { useToast } from '../hooks/useToast';
+import SectionCard from '../components/mom/SectionCard';
+import api from '../services/api';
+import { useAuth } from '../contexts/AuthContext';
 
-// ========== DESIGN SYSTEM CONSTANTS ==========
-const statusBadgeStyles: Record<string, string> = {
-  pending: 'bg-slate-100 text-slate-800 dark:bg-slate-800/60 dark:text-slate-300',
-  in_progress: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300',
-  completed: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
-  blocked: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300',
-};
+interface Attachment {
+  id: string;
+  fileName: string;
+  fileUrl: string;
+  fileSize: number;
+  mimeType: string;
+  uploadedBy: { id: string; name: string; email: string };
+  createdAt: string;
+}
 
-const statusAccentStyles: Record<string, string> = {
-  pending: 'bg-slate-400',
-  in_progress: 'bg-amber-400',
-  completed: 'bg-emerald-400',
-  blocked: 'bg-rose-400',
-};
-
-const STATUS_PILL_COMPACT = 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold';
-
-const priorityBadgeStyles: Record<string, string> = {
-  high: 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300',
-  medium: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
-  low: 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300',
-};
-
-// ========== SECTION CARD COMPONENT ==========
-const SectionCard = ({
-  title,
-  subtitle,
-  right,
-  status,
-  children,
-}: {
-  title: string;
-  subtitle?: string;
-  right?: React.ReactNode;
-  status?: React.ReactNode;
-  children: React.ReactNode;
-}) => (
-  <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-    <header className="flex items-center justify-between border-b border-slate-100 px-3 py-2 sm:px-6 sm:py-4 dark:border-slate-700">
-      <div className="flex-1 min-w-0">
-        <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100 break-words">{title}</h2>
-        {subtitle && (
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>
-        )}
-      </div>
-      <div className="ml-4 flex items-center gap-2 flex-shrink-0">
-        {status && <div className="hidden sm:block">{status}</div>}
-        {right}
-      </div>
-    </header>
-    <div className="px-3 py-2 sm:px-6 sm:py-6">{children}</div>
-  </section>
-);
-
-const EditIcon = ({ className = '' }: { className?: string }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.6"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={`h-5 w-5 ${className}`}
-  >
-    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-  </svg>
-);
-
-// ========== MAIN COMPONENT ==========
-const SubtaskDetailPage = () => {
+const SubtaskDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user } = useAuth();
   const { showToast } = useToast();
+  const { user } = useAuth();
   
   const [subtask, setSubtask] = useState<Subtask | null>(null);
   const [availableSubtasks, setAvailableSubtasks] = useState<Subtask[]>([]);
-  const [timeline, setTimeline] = useState<any[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [updating, setUpdating] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [comment, setComment] = useState('');
   const [commentBusy, setCommentBusy] = useState(false);
-  const [activeTab, setActiveTab] = useState<'description' | 'dependencies'>('description');
-  const [isEditingDetails, setIsEditingDetails] = useState(false);
+  const [users, setUsers] = useState<Array<{ id: string; name: string; email: string }>>([]);
+  const [mobileTab, setMobileTab] = useState<'comments' | 'activity'>('comments');
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [startBusy, setStartBusy] = useState(false);
+  const [completeBusy, setCompleteBusy] = useState(false);
 
-  // Mobile detection
   const isMobile = useMemo(() => {
     if (typeof window === 'undefined') return false;
     return window.matchMedia('(max-width: 768px)').matches;
   }, []);
-  const [mobileTab, setMobileTab] = useState<'comments' | 'activity'>('comments');
 
-  useEffect(() => {
-    loadInitial();
-  }, [id]);
-
-  const loadInitial = async () => {
-    try {
-      setIsLoading(true);
-      await Promise.all([loadSubtask(), loadTimeline()]);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const loadSubtask = async () => {
+  // Fetch subtask details
+  const fetchSubtask = async () => {
     if (!id) return;
+    
     try {
+      setLoading(true);
       const response = await subtaskAPI.getById(id);
       setSubtask(response.data);
+      
+      // Fetch available subtasks for dependency management
       if (response.data.parentTaskId) {
-        loadAvailableSubtasks(response.data.parentTaskId);
+        const subtasksResponse = await subtaskAPI.getByParent(response.data.parentTaskId);
+        setAvailableSubtasks(subtasksResponse.data || []);
       }
     } catch (error: any) {
       console.error('Failed to load subtask:', error);
       showToast(error.response?.data?.error || 'Failed to load subtask', 'error');
       navigate('/tasks');
+    } finally {
+      setLoading(false);
     }
   };
 
-  const loadAvailableSubtasks = async (parentTaskId: string) => {
+  // Fetch users for checklist assignee selection
+  const fetchUsers = async () => {
     try {
-      const response = await subtaskAPI.getByParent(parentTaskId);
-      setAvailableSubtasks(response.data);
-    } catch (error: any) {
-      console.error('Failed to load available subtasks:', error);
+      const response = await api.get('/users');
+      setUsers(response.data || []);
+    } catch (error) {
+      console.error('Failed to fetch users:', error);
     }
   };
 
-  const loadTimeline = async () => {
+  // Fetch attachments
+  const fetchAttachments = async () => {
     if (!id) return;
     try {
-      const subtaskData = await subtaskAPI.getById(id);
-      const combinedTimeline = [
-        ...(subtaskData.data.comments || []).map((c: any) => ({ ...c, type: 'comment' })),
-        ...(subtaskData.data.activities || []).map((a: any) => ({ ...a, type: 'activity' }))
-      ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-      setTimeline(combinedTimeline);
+      const response = await subtaskAPI.getAttachments(id);
+      setAttachments(response.data || []);
     } catch (error) {
-      console.error('Failed to load timeline:', error);
-      setTimeline([]);
+      console.error('Failed to fetch attachments:', error);
     }
   };
 
-  const handleStatusChange = async (newStatus: 'pending' | 'in_progress' | 'completed') => {
-    if (!subtask) return;
-    try {
-      setUpdating(true);
-      await subtaskAPI.update(subtask.id, { status: newStatus });
-      await Promise.all([loadSubtask(), loadTimeline()]);
-      showToast('Status updated successfully', 'success');
-    } catch (error: any) {
-      console.error('Failed to update status:', error);
-      showToast(error.response?.data?.error || 'Failed to update status', 'error');
-    } finally {
-      setUpdating(false);
+  useEffect(() => {
+    fetchSubtask();
+    fetchUsers();
+    fetchAttachments();
+  }, [id]);
+
+  const handleEdit = () => {
+    if (id) {
+      navigate(`/subtasks/${id}/edit`);
     }
   };
 
-  const handleAddComment = async (value?: string) => {
-    const content = (value ?? comment).trim();
-    if (!content || !id) return;
+  const handleAddComment = async (content: string) => {
+    if (!id) return;
+    
+    setCommentBusy(true);
     try {
-      setCommentBusy(true);
       await subtaskAPI.addComment(id, content);
+      await fetchSubtask();
       setComment('');
-      await Promise.all([loadSubtask(), loadTimeline()]);
-    } catch (error) {
-      showToast('Failed to add comment', 'error');
+      showToast('Comment added successfully!', 'success');
+    } catch (error: any) {
+      console.error('Failed to add comment:', error);
+      showToast(error.response?.data?.error || 'Failed to add comment', 'error');
     } finally {
       setCommentBusy(false);
     }
   };
 
-  const handleEdit = () => {
-    setIsEditingDetails(true);
+  // Handle status changes
+  const handleStart = async () => {
+    if (!id || !subtask) return;
+    
+    setStartBusy(true);
+    try {
+      await subtaskAPI.update(id, { status: 'in_progress' });
+      await fetchSubtask();
+      showToast('Subtask started successfully!', 'success');
+    } catch (error: any) {
+      console.error('Failed to start subtask:', error);
+      showToast(error.response?.data?.error || 'Failed to start subtask', 'error');
+    } finally {
+      setStartBusy(false);
+    }
   };
 
-  const isViewOnly = subtask?.accessLevel === 'view-only';
-  const canEdit = !isViewOnly || user?.role === 'admin';
-  const isOverdue = subtask?.dueDate && 
-    new Date(subtask.dueDate) < new Date() && 
-    subtask.status !== 'completed';
+  const handleComplete = async () => {
+    if (!id || !subtask) return;
+    
+    setCompleteBusy(true);
+    try {
+      await subtaskAPI.update(id, { status: 'completed' });
+      await fetchSubtask();
+      showToast('Subtask completed successfully!', 'success');
+    } catch (error: any) {
+      console.error('Failed to complete subtask:', error);
+      showToast(error.response?.data?.error || 'Failed to complete subtask', 'error');
+    } finally {
+      setCompleteBusy(false);
+    }
+  };
 
-  const getStatusLabel = (value: string) =>
-    value.replace(/_/g, ' ').charAt(0).toUpperCase() + value.slice(1).replace(/_/g, ' ');
+  // Handle attachments
+  const resolveAttachmentUrl = (fileUrl: string) => {
+    if (fileUrl.startsWith('http')) return fileUrl;
+    return `${import.meta.env.VITE_API_URL || 'http://localhost:3001'}${fileUrl}`;
+  };
 
-  // LOADING STATE
-  if (isLoading || !subtask) {
+  const handleAttachmentUpload = async (files: FileList | null) => {
+    if (!id || !files || files.length === 0) return;
+
+    setUploadBusy(true);
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        if (file.size > 2 * 1024 * 1024) {
+          showToast(`File ${file.name} exceeds 2MB limit`, 'error');
+          continue;
+        }
+        await subtaskAPI.uploadAttachment(id, file);
+      }
+      await Promise.all([fetchAttachments(), fetchSubtask()]);
+      showToast('Attachment(s) uploaded successfully!', 'success');
+    } catch (error: any) {
+      console.error('Failed to upload attachment:', error);
+      const errorMsg = error.response?.data?.error || 'Failed to upload attachment';
+      showToast(errorMsg, 'error');
+    } finally {
+      setUploadBusy(false);
+    }
+  };
+
+  const handleAttachmentDelete = async (attachmentId: string) => {
+    if (!id) return;
+    if (!confirm('Remove this attachment?')) return;
+
+    try {
+      await subtaskAPI.deleteAttachment(id, attachmentId);
+      await Promise.all([fetchAttachments(), fetchSubtask()]);
+      showToast('Attachment removed successfully!', 'success');
+    } catch (error: any) {
+      console.error('Failed to delete attachment:', error);
+      showToast(error.response?.data?.error || 'Failed to remove attachment', 'error');
+    }
+  };
+
+  // Check if user can manage this subtask
+  const canManage = useMemo(() => {
+    if (!subtask) return false;
+    return subtask.accessLevel === 'full';
+  }, [subtask]);
+
+  // Build timeline from comments and activities (consistent with TaskDetailNew)
+  const timeline = useMemo(() => {
+    if (!subtask) return [];
+    
+    const items: any[] = [];
+    
+    // Add activities
+    if (subtask.activities) {
+      subtask.activities.forEach((activity: any) => {
+        items.push({
+          id: `activity-${activity.id}`,
+          type: 'activity',
+          action: activity.action,
+          description: activity.details?.description || activity.action,
+          user: activity.user,
+          timestamp: activity.createdAt,
+          createdAt: activity.createdAt,
+        });
+      });
+    }
+    
+    // Add comments
+    if (subtask.comments) {
+      subtask.comments.forEach((comment: any) => {
+        items.push({
+          id: `comment-${comment.id}`,
+          type: 'comment',
+          action: 'commented',
+          description: `${comment.user?.name || 'Someone'} commented`,
+          content: comment.content,
+          user: comment.user,
+          timestamp: comment.createdAt,
+          createdAt: comment.createdAt,
+        });
+      });
+    }
+    
+    // Add attachments
+    attachments.forEach((attachment) => {
+      items.push({
+        id: `attachment-${attachment.id}`,
+        type: 'activity',
+        action: 'attachment_added',
+        description: `${attachment.uploadedBy.name} added attachment: ${attachment.fileName}`,
+        user: attachment.uploadedBy,
+        timestamp: attachment.createdAt,
+        createdAt: attachment.createdAt,
+        filename: attachment.fileName,
+      });
+    });
+    
+    // Sort by timestamp (newest first)
+    return items.sort((a, b) => {
+      const timeA = new Date(a.timestamp || a.createdAt || 0).getTime();
+      const timeB = new Date(b.timestamp || b.createdAt || 0).getTime();
+      return timeB - timeA;
+    });
+  }, [subtask, attachments]);
+
+  // Extract comments for CommentsPanel (consistent with TaskDetailNew)
+  const timelineComments = useMemo(() => {
+    return timeline
+      .filter((item) => item.type === 'comment')
+      .map((item) => ({
+        id: item.id,
+        content: item.content,
+        createdAt: item.timestamp || item.createdAt,
+        user: item.user,
+      }));
+  }, [timeline]);
+
+  const isOverdue = useMemo(() => {
+    if (!subtask?.dueDate || subtask.status === 'completed') return false;
+    return new Date(subtask.dueDate) < new Date();
+  }, [subtask]);
+
+  const statusBadgeStyles: Record<string, string> = {
+    pending: 'bg-slate-100 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200',
+    in_progress: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300',
+    completed: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
+    blocked: 'bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300',
+  };
+
+  const statusAccentStyles: Record<string, string> = {
+    pending: 'bg-slate-400',
+    in_progress: 'bg-amber-400',
+    completed: 'bg-emerald-400',
+    blocked: 'bg-rose-400',
+  };
+
+  const STATUS_PILL_COMPACT = 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold';
+
+  const getStatusLabel = (status: string) => {
+    return status.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase());
+  };
+
+  const priorityColors = {
+    low: 'bg-slate-100 text-slate-700',
+    medium: 'bg-amber-100 text-amber-700',
+    high: 'bg-rose-100 text-rose-700',
+  };
+
+  const EditIcon = ({ className = '' }: { className?: string }) => (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`h-5 w-5 ${className}`}
+    >
+      <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+      <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+    </svg>
+  );
+
+  const formatDate = (value?: string | null, withTime = false) => {
+    if (!value) return '—';
+    try {
+      const date = new Date(value);
+      if (isNaN(date.getTime())) return '—';
+      return format(date, withTime ? 'MMM dd, yyyy • HH:mm' : 'MMM dd, yyyy');
+    } catch (error) {
+      return '—';
+    }
+  };
+
+  if (loading || !subtask) {
     return (
       <div className="flex h-full items-center justify-center bg-slate-50 dark:bg-slate-900">
         <div className="flex flex-col items-center gap-3">
@@ -211,7 +343,6 @@ const SubtaskDetailPage = () => {
 
   return (
     <div className="flex min-h-full flex-col bg-slate-50 dark:bg-slate-900">
-      {/* FIXED HEADER */}
       <header className="fixed top-[68px] left-0 lg:left-[256px] right-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 py-2 sm:px-6 sm:py-3">
           <div className="flex-1 min-w-0">
@@ -223,30 +354,45 @@ const SubtaskDetailPage = () => {
               >
                 Tasks
               </button>
+              {subtask.parentTask?.project && (
+                <>
+                  <span className="text-slate-400 dark:text-slate-500">/</span>
+                  <button
+                    onClick={() => navigate(`/workspace?project=${subtask.parentTask?.project?.id}`)}
+                    className="hover:text-slate-900 dark:hover:text-slate-200 transition truncate max-w-[150px] font-medium"
+                    title={subtask.parentTask.project.name}
+                  >
+                    {subtask.parentTask.project.name}
+                  </button>
+                </>
+              )}
               <span className="text-slate-400 dark:text-slate-500">/</span>
               <button
                 onClick={() => navigate(`/tasks/${subtask.parentTaskId}`)}
-                className="hover:text-slate-900 dark:hover:text-slate-200 transition truncate max-w-[200px] font-medium"
+                className="hover:text-slate-900 dark:hover:text-slate-200 transition truncate max-w-[150px] font-medium"
                 title={subtask.parentTask?.title}
               >
-                {subtask.parentTask?.title}
+                {subtask.parentTask?.title || 'Parent Task'}
               </button>
               <span className="text-slate-400 dark:text-slate-500">/</span>
               <div className="flex items-center gap-2">
-                <span 
-                  className="inline-flex items-center justify-center w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 flex-shrink-0" 
-                  title="Subtask" 
-                />
                 <span className="text-lg text-slate-900 dark:text-slate-100 font-semibold break-words" title={subtask.title}>
                   {subtask.title}
                 </span>
               </div>
             </nav>
+            <div className="mt-1 flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 dark:bg-indigo-500" />
+                Subtask
+              </span>
+            </div>
           </div>
+          <div className="flex items-center gap-2" />
         </div>
       </header>
 
-      {/* MOBILE BOTTOM TAB BAR */}
+      {/* Mobile bottom tab bar */}
       {isMobile && (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 p-2 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
           <div className="grid grid-cols-2 gap-2">
@@ -274,60 +420,75 @@ const SubtaskDetailPage = () => {
         </div>
       )}
 
-      {/* MAIN GRID LAYOUT */}
       <main className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-12 gap-3 sm:gap-6 px-3 pt-[124px] sm:pt-[104px] py-4 sm:px-6 sm:py-6 ${isMobile ? 'pb-20' : ''}`}>
-        
-        {/* LEFT CONTENT COLUMN */}
         {(!isMobile || mobileTab === 'comments') && (
           <div className="col-span-12 md:col-span-8 flex min-w-0 flex-col gap-3 sm:gap-6 pb-20 lg:pb-0">
-            
-            {/* SUBTASK DETAILS CARD */}
             <SectionCard
-              title={subtask.title}
-              subtitle="Subtask Details"
+              title={subtask.title || 'Loading subtask...'}
               status={
                 <>
-                  <span className={`${STATUS_PILL_COMPACT} ${statusBadgeStyles[subtask.status] ?? statusBadgeStyles.pending}`}>
-                    <span 
+                  <span
+                    className={`${STATUS_PILL_COMPACT} ${
+                      statusBadgeStyles[subtask.status] ?? 'bg-slate-200 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200'
+                    }`}
+                  >
+                    <span
                       aria-hidden="true"
-                      className={`h-2 w-2 flex-shrink-0 rounded-full ${statusAccentStyles[subtask.status] ?? statusAccentStyles.pending}`} 
+                      className={`h-2 w-2 flex-shrink-0 rounded-full ${
+                        statusAccentStyles[subtask.status] ?? 'bg-slate-400'
+                      }`}
                     />
                     <span>{getStatusLabel(subtask.status)}</span>
                   </span>
+                  <span className={`${STATUS_PILL_COMPACT} ${priorityColors[subtask.priority || 'medium'] || priorityColors.medium}`}>
+                    {(subtask.priority || 'medium').toUpperCase()}
+                  </span>
                   {isOverdue && (
-                    <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300">
-                      ⏰ Overdue
-                    </span>
-                  )}
-                  {isViewOnly && (
-                    <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-                      👁️ View Only
+                    <span className={`${STATUS_PILL_COMPACT} bg-rose-100 text-rose-700`}>
+                      OVERDUE
                     </span>
                   )}
                 </>
               }
               right={
-                canEdit ? (
+                canManage ? (
                   <button
                     onClick={handleEdit}
-                    className="inline-flex items-center justify-center rounded-lg p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition focus:outline-none focus:ring-2 focus:ring-indigo-400 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                    className="inline-flex items-center justify-center rounded-lg p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition focus:outline-none focus:ring-2 focus:ring-cyan-400 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
                     aria-label="Edit subtask"
-                    title="Edit subtask"
                   >
-                    <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                    </svg>
+                    <EditIcon />
                   </button>
                 ) : null
               }
             >
-              <div className="grid grid-cols-2 gap-3 sm:gap-4">
-                <div>
-                  <p className="text-xs uppercase tracking-wide text-slate-400">Created By</p>
-                  <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-                    {subtask.createdBy?.name || 'Unknown'}
-                  </p>
+              {/* Status tag below title on mobile only */}
+              {isMobile && (
+                <div className="mb-3 flex items-center gap-2 flex-wrap">
+                  <span
+                    className={`${STATUS_PILL_COMPACT} ${
+                      statusBadgeStyles[subtask.status] ?? 'bg-slate-200 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`h-2 w-2 flex-shrink-0 rounded-full ${
+                        statusAccentStyles[subtask.status] ?? 'bg-slate-400'
+                      }`}
+                    />
+                    <span>{getStatusLabel(subtask.status)}</span>
+                  </span>
+                  <span className={`${STATUS_PILL_COMPACT} ${priorityColors[subtask.priority || 'medium'] || priorityColors.medium}`}>
+                    {(subtask.priority || 'medium').toUpperCase()}
+                  </span>
+                  {isOverdue && (
+                    <span className={`${STATUS_PILL_COMPACT} bg-rose-100 text-rose-700`}>
+                      OVERDUE
+                    </span>
+                  )}
                 </div>
+              )}
+              <div className="grid grid-cols-2 gap-3 sm:gap-4">
                 <div>
                   <p className="text-xs uppercase tracking-wide text-slate-400">Assignee</p>
                   <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
@@ -335,117 +496,207 @@ const SubtaskDetailPage = () => {
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs uppercase tracking-wide text-slate-400">Start Date</p>
+                  <p className="text-xs uppercase tracking-wide text-slate-400">Created By</p>
                   <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-                    {subtask.startDate ? format(new Date(subtask.startDate), 'MMM dd, yyyy') : '—'}
+                    {subtask.createdBy?.name || 'Unknown'}
                   </p>
                 </div>
-                <div>
-                  <p className="text-xs uppercase tracking-wide text-slate-400">Due Date</p>
-                  <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-                    {subtask.dueDate ? format(new Date(subtask.dueDate), 'MMM dd, yyyy') : '—'}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs uppercase tracking-wide text-slate-400">Estimated Time</p>
-                  <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-                    {subtask.estimatedHours ? `${subtask.estimatedHours} hours` : '—'}
-                  </p>
-                </div>
-                {subtask.priority && (
+                {subtask.startDate && (
                   <div>
-                    <p className="text-xs uppercase tracking-wide text-slate-400">Priority</p>
-                    <span className={`inline-block mt-1 px-2 py-1 rounded-full text-xs font-semibold ${priorityBadgeStyles[subtask.priority] || priorityBadgeStyles.low}`}>
-                      {subtask.priority.charAt(0).toUpperCase() + subtask.priority.slice(1)}
+                    <p className="text-xs uppercase tracking-wide text-slate-400">Start Date</p>
+                    <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+                      {formatDate(subtask.startDate)}
+                    </p>
+                  </div>
+                )}
+                {subtask.dueDate && (
+                  <div>
+                    <p className="text-xs uppercase tracking-wide text-slate-400">Due Date</p>
+                    <p className={`mt-1 text-sm font-medium ${isOverdue ? 'text-rose-600' : 'text-slate-700 dark:text-slate-200'}`}>
+                      {formatDate(subtask.dueDate)}
+                    </p>
+                  </div>
+                )}
+                {subtask.estimatedHours !== undefined && subtask.estimatedHours !== null && (
+                  <div>
+                    <p className="text-xs uppercase tracking-wide text-slate-400">Estimated Days</p>
+                    <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+                      {Math.round((subtask.estimatedHours / 8) * 10) / 10}d
+                    </p>
+                  </div>
+                )}
+                {subtask.actualHours !== undefined && subtask.actualHours !== null && (
+                  <div>
+                    <p className="text-xs uppercase tracking-wide text-slate-400">Actual Hours</p>
+                    <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+                      {subtask.actualHours}h
+                    </p>
+                  </div>
+                )}
+                {subtask.parentTask?.department && (
+                  <div>
+                    <p className="text-xs uppercase tracking-wide text-slate-400">Department</p>
+                    <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+                      {subtask.parentTask.department.name || '—'}
+                    </p>
+                  </div>
+                )}
+                {subtask.parentTask?.project && (
+                  <div>
+                    <p className="text-xs uppercase tracking-wide text-slate-400">Project</p>
+                    <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+                      {subtask.parentTask.project.name || '—'}
+                    </p>
+                  </div>
+                )}
+                {subtask.parentTask?.folder && (
+                  <div>
+                    <p className="text-xs uppercase tracking-wide text-slate-400">Folder</p>
+                    <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+                      {subtask.parentTask.folder.name || '—'}
+                    </p>
+                  </div>
+                )}
+                {subtask.parentTask?.amount !== undefined && subtask.parentTask?.amount !== null && (
+                  <div>
+                    <p className="text-xs uppercase tracking-wide text-slate-400">Budget</p>
+                    <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+                      {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(subtask.parentTask.amount)}
+                    </p>
+                  </div>
+                )}
+              </div>
+              {subtask.description && (
+                <div className="mt-4 sm:mt-6">
+                  <p className="text-xs uppercase tracking-wide text-slate-400">Description</p>
+                  <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                    {subtask.description}
+                  </p>
+                </div>
+              )}
+            </SectionCard>
+
+            {/* Action Buttons */}
+            {canManage && (
+              <SubtaskActionButtons
+                subtask={subtask}
+                onStart={handleStart}
+                onComplete={handleComplete}
+                startBusy={startBusy}
+                completeBusy={completeBusy}
+              />
+            )}
+
+            {/* Attachments Section */}
+            <SectionCard title="Attachments" subtitle="Share invoices, briefs, or other context.">
+              <div className="space-y-3 sm:space-y-4">
+                {canManage && (
+                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-white px-3 py-6 sm:px-4 sm:py-10 text-center text-sm text-slate-500 transition hover:border-indigo-400 hover:text-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-indigo-400/70">
+                    <span className="font-medium text-indigo-600 dark:text-indigo-300">
+                      {uploadBusy ? 'Uploading…' : 'Drag & drop or click to upload'}
                     </span>
-                  </div>
+                    <span className="mt-1 text-xs">PDF, DOCX, XLSX, PNG up to 2MB</span>
+                    <input
+                      type="file"
+                      multiple
+                      onChange={(event) => handleAttachmentUpload(event.target.files)}
+                      className="hidden"
+                      disabled={uploadBusy}
+                    />
+                  </label>
                 )}
-              </div>
 
-              {/* Status Actions */}
-              {canEdit && subtask.status !== 'completed' && (
-                <div className="flex gap-2 mt-4 pt-4 border-t border-slate-200 dark:border-slate-700">
-                  {subtask.status === 'pending' && (
-                    <button
-                      onClick={() => handleStatusChange('in_progress')}
-                      disabled={updating}
-                      className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 transition font-medium"
-                    >
-                      {updating ? 'Updating...' : 'Start Work'}
-                    </button>
-                  )}
-                  {subtask.status === 'in_progress' && (
-                    <button
-                      onClick={() => handleStatusChange('completed')}
-                      disabled={updating}
-                      className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 disabled:opacity-50 transition font-medium"
-                    >
-                      {updating ? 'Updating...' : 'Mark Completed'}
-                    </button>
-                  )}
-                </div>
-              )}
-            </SectionCard>
-
-            {/* PARENT TASK REFERENCE */}
-            <div className="rounded-2xl border-2 border-blue-200 bg-gradient-to-br from-blue-50 to-indigo-50/60 p-4 sm:p-6 shadow-sm dark:border-blue-800/50 dark:from-blue-900/20 dark:to-indigo-900/20">
-              <h3 className="font-semibold text-slate-900 dark:text-slate-100 mb-2">📌 Part of Parent Task</h3>
-              <button
-                onClick={() => navigate(`/tasks/${subtask.parentTaskId}`)}
-                className="text-blue-600 dark:text-blue-400 hover:underline text-lg font-medium"
-              >
-                🔗 {subtask.parentTask?.title}
-              </button>
-              <div className="text-sm text-slate-600 dark:text-slate-400 mt-2">
-                Owner: {subtask.parentTask?.creator?.name} • Status: {subtask.parentTask?.status}
-                {subtask.parentTask?.dueDate && (
-                  <> • Due: {format(new Date(subtask.parentTask.dueDate), 'MMM d, yyyy')}</>
+                {attachments.length === 0 && (
+                  <p className="rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                    No attachments yet
+                  </p>
                 )}
-              </div>
-            </div>
 
-            {/* DESCRIPTION & DEPENDENCIES TABS */}
-            <SectionCard title="Details">
-              <div className="border-b border-slate-200 dark:border-slate-700 -mx-3 sm:-mx-6 px-3 sm:px-6 mb-4">
-                <nav className="flex gap-4">
-                  {(['description', 'dependencies'] as const).map((tab) => (
-                    <button
-                      key={tab}
-                      onClick={() => setActiveTab(tab)}
-                      className={`px-2 py-3 text-sm font-medium border-b-2 transition ${
-                        activeTab === tab
-                          ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400'
-                          : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300'
-                      }`}
+                <ul className="space-y-3">
+                  {attachments.map((attachment) => (
+                    <li
+                      key={attachment.id}
+                      className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm shadow-sm dark:border-slate-700 dark:bg-slate-900"
                     >
-                      {tab.charAt(0).toUpperCase() + tab.slice(1)}
-                    </button>
+                      <div>
+                        <p className="font-medium text-slate-700 dark:text-slate-200">
+                          {attachment.fileName}
+                        </p>
+                        <p className="text-xs text-slate-400">
+                          Uploaded by {attachment.uploadedBy.name} on {formatDate(attachment.createdAt)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <a
+                          href={resolveAttachmentUrl(attachment.fileUrl)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-full border border-slate-200 px-3 py-1 text-xs font-medium text-slate-600 transition hover:border-indigo-400 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+                        >
+                          Download
+                        </a>
+                        {canManage && (user?.id === attachment.uploadedBy.id || user?.role === 'admin') && (
+                          <button
+                            type="button"
+                            onClick={() => handleAttachmentDelete(attachment.id)}
+                            className="rounded-full border border-slate-200 px-3 py-1 text-xs font-medium text-slate-500 transition hover:border-rose-300 hover:text-rose-600 dark:border-slate-700 dark:text-slate-300 dark:hover:border-rose-400 dark:hover:text-rose-300"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </li>
                   ))}
-                </nav>
+                </ul>
               </div>
+            </SectionCard>
 
-              {activeTab === 'description' && (
-                <div>
-                  <p className="text-xs uppercase tracking-wide text-slate-400 mb-2">Description</p>
-                  <div className="text-sm leading-relaxed text-slate-600 dark:text-slate-300 whitespace-pre-wrap">
-                    {subtask.description || 'No description provided'}
+            {/* Parent Task Reference */}
+            <SectionCard title="Parent Task">
+              <Link
+                to={`/tasks/${subtask.parentTaskId}`}
+                className="flex items-center justify-between p-4 bg-slate-50 rounded-lg hover:bg-slate-100 transition-colors group dark:bg-slate-900/50 dark:hover:bg-slate-800"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 bg-indigo-100 rounded-lg flex items-center justify-center group-hover:bg-indigo-200 transition-colors dark:bg-indigo-900/30 dark:group-hover:bg-indigo-900/50">
+                    <svg className="w-5 h-5 text-indigo-600 dark:text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="font-medium text-slate-900 dark:text-slate-100">{subtask.parentTask?.title}</p>
+                    {subtask.parentTask?.project && (
+                      <p className="text-sm text-slate-500 dark:text-slate-400">{subtask.parentTask.project.name}</p>
+                    )}
                   </div>
                 </div>
-              )}
-
-              {activeTab === 'dependencies' && (
-                <DependencyManager
-                  subtask={subtask}
-                  availableSubtasks={availableSubtasks}
-                  onUpdate={loadSubtask}
-                  readOnly={isViewOnly}
-                />
-              )}
+                <svg className="w-5 h-5 text-slate-400 group-hover:text-indigo-600 transition-colors dark:text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+              </Link>
             </SectionCard>
+
+            {/* Dependencies Section */}
+            <SectionCard title="Dependencies">
+              <DependencyManager
+                subtask={subtask}
+                availableSubtasks={availableSubtasks}
+                onUpdate={fetchSubtask}
+                readOnly={!canManage}
+              />
+            </SectionCard>
+
+            {/* Checklist Section */}
+            <SubtaskChecklistCard
+              subtaskId={subtask.id}
+              canEdit={canManage}
+              users={users}
+              subtaskCreatorId={subtask.createdById}
+              onItemsChange={fetchSubtask}
+            />
           </div>
         )}
 
-        {/* RIGHT SIDEBAR */}
         <aside className="col-span-12 md:col-span-4">
           <div className="relative">
             <div className={`${isMobile ? '' : 'sticky top-[128px]'} z-20 space-y-3 sm:space-y-4`}>
@@ -453,10 +704,7 @@ const SubtaskDetailPage = () => {
                 <section>
                   <CommentsPanel
                     taskId={subtask.id}
-                    comments={(timeline.filter(t => t.type === 'comment').map((c: any) => ({
-                      ...c,
-                      createdAt: c.timestamp || c.createdAt,
-                    })) as any) || []}
+                    comments={timelineComments}
                     commentValue={comment}
                     onChangeComment={setComment}
                     onSubmit={handleAddComment}
@@ -474,21 +722,8 @@ const SubtaskDetailPage = () => {
         </aside>
       </main>
 
-      {/* Edit Subtask Modal */}
-      {isEditingDetails && subtask && (
-        <EditSubtaskModal
-          subtask={subtask}
-          parentTaskDueDate={subtask.parentTask?.dueDate}
-          onClose={() => setIsEditingDetails(false)}
-          onSuccess={() => {
-            loadSubtask();
-            setIsEditingDetails(false);
-          }}
-        />
-      )}
     </div>
   );
 };
 
 export default SubtaskDetailPage;
-

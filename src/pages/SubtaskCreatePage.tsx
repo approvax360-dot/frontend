@@ -69,7 +69,7 @@ const SubtaskCreatePage = () => {
         
         // Fetch existing subtasks for dependencies
         const subtasksResponse = await subtaskAPI.getByParent(taskId!);
-        setAvailableSubtasks(subtasksResponse);
+        setAvailableSubtasks(subtasksResponse.data || []);
         
         // TODO: Fetch organization working days settings
         // For now, use defaults
@@ -197,18 +197,19 @@ const SubtaskCreatePage = () => {
         priority,
         startDate,
         dueDate: calculatedDueDate.toISOString().split('T')[0],
-        estimatedHours: duration * 8 // Assume 8 hours per day
+        estimatedHours: duration * 8 // Convert days to hours (8 hours per day)
       };
       
-      const createdSubtask = await subtaskAPI.create(taskId!, subtaskData);
+      const createdSubtaskResponse = await subtaskAPI.create(taskId!, subtaskData);
+      const createdSubtask = createdSubtaskResponse.data;
       
       // Create checklist items
       if (checklistItems.length > 0) {
         for (const item of checklistItems) {
           try {
-            await api.post(`/api/subtasks/${createdSubtask.id}/checklist`, {
+            await subtaskAPI.addChecklistItem(createdSubtask.id, {
               title: item.title,
-              assigneeId: item.assigneeId || null
+              assigneeId: item.assigneeId || undefined
             });
           } catch (error) {
             console.error('Failed to create checklist item:', error);
@@ -457,73 +458,107 @@ const SubtaskCreatePage = () => {
 
           {/* Checklist */}
           <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-            <header className="border-b border-slate-100 px-6 py-4 dark:border-slate-700">
-              <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Checklist (Optional)</h2>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                Break down the subtask into smaller action items
-              </p>
+            <header className="flex items-center justify-between border-b border-slate-100 px-3 py-2 sm:px-6 sm:py-4 dark:border-slate-700">
+              <div>
+                <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
+                  Checklist
+                </h2>
+                {checklistItems.length > 0 && (
+                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                    0 of {checklistItems.length} completed
+                  </p>
+                )}
+              </div>
             </header>
-            <div className="p-6 space-y-4">
-              {/* Checklist Items List */}
+            <div className="px-3 py-2 sm:px-6 sm:py-4">
+              {/* Progress Bar */}
               {checklistItems.length > 0 && (
-                <div className="space-y-2">
-                  {checklistItems.map((item, index) => (
-                    <div key={index} className="flex items-center gap-3 rounded-lg border border-slate-200 dark:border-slate-700 p-3">
-                      <div className="flex-1">
-                        <p className="text-sm font-medium text-slate-900 dark:text-slate-100">{item.title}</p>
-                        {item.assigneeId && (
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            Assigned to: {users.find(u => u.id === item.assigneeId)?.name || 'Unknown'}
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveChecklistItem(index)}
-                        className="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
-                      >
-                        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                      </button>
-                    </div>
-                  ))}
+                <div className="mb-4">
+                  <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700">
+                    <div
+                      className="h-2 rounded-full bg-indigo-600 transition-all duration-300"
+                      style={{ width: '0%' }}
+                    />
+                  </div>
                 </div>
               )}
-              
-              {/* Add Checklist Item Form */}
-              <div className="space-y-3 rounded-lg border-2 border-dashed border-slate-300 dark:border-slate-600 p-4">
+
+              {/* Checklist Items - Matching ChecklistCard UI */}
+              <div className="space-y-1.5 mb-4">
+                {checklistItems.length === 0 ? (
+                  <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-4">
+                    No checklist items yet. Add one below to get started.
+                  </p>
+                ) : (
+                  checklistItems.map((item, index) => (
+                    <div key={index}>
+                      <div className="group flex items-center gap-2 rounded px-2 py-1.5 transition hover:bg-slate-50 dark:hover:bg-slate-900/50">
+                        {/* Number Badge */}
+                        <span className="flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-full bg-slate-200 dark:bg-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300">
+                          {index + 1}
+                        </span>
+                        
+                        {/* Title - Single Line */}
+                        <span className="flex-1 text-sm text-slate-900 dark:text-slate-100">
+                          {item.title}
+                        </span>
+
+                        {/* Assignee Badge - Compact */}
+                        {item.assigneeId && (
+                          <span className="text-xs px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+                            {users.find(u => u.id === item.assigneeId)?.name || 'Unknown'}
+                          </span>
+                        )}
+
+                        {/* Actions - Only show on hover */}
+                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveChecklistItem(index)}
+                            className="p-1.5 rounded text-xs text-rose-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition"
+                            title="Delete"
+                          >
+                            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Add New Item - Single Line Form - Matching ChecklistCard */}
+              <div className="flex items-center gap-2 rounded-lg border border-slate-300 p-2 dark:border-slate-600">
                 <input
                   type="text"
                   value={newChecklistTitle}
                   onChange={(e) => setNewChecklistTitle(e.target.value)}
-                  placeholder="Checklist item title..."
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                  onKeyPress={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && newChecklistTitle.trim()) {
                       handleAddChecklistItem();
                     }
                   }}
+                  placeholder="Add checklist item..."
+                  className="flex-1 rounded border border-slate-300 px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
                 />
-                <div className="flex items-center gap-3">
-                  <div className="flex-1">
-                    <SearchableUserSelect
-                      users={users}
-                      value={newChecklistAssignee || null}
-                      onChange={(userId) => setNewChecklistAssignee(userId || '')}
-                      placeholder="Assign to (optional)..."
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleAddChecklistItem}
-                    disabled={!newChecklistTitle.trim()}
-                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:opacity-50"
-                  >
-                    Add Item
-                  </button>
+                <div className="w-40">
+                  <SearchableUserSelect
+                    users={users}
+                    value={newChecklistAssignee || null}
+                    onChange={(userId) => setNewChecklistAssignee(userId || '')}
+                    placeholder="Assign (optional)"
+                  />
                 </div>
+                <button
+                  type="button"
+                  onClick={handleAddChecklistItem}
+                  disabled={!newChecklistTitle.trim()}
+                  className="rounded bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Add
+                </button>
               </div>
             </div>
           </section>
