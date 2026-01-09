@@ -1,6 +1,9 @@
-import React, { useState } from 'react';
-import subtaskAPI, { Subtask } from '../../services/subtaskApi';
+import React, { useState, useEffect } from 'react';
+import subtaskAPI, { Subtask, SubtaskDependency } from '../../services/subtaskApi';
 import { useToast } from '../../hooks/useToast';
+import DependencyGraphView from './DependencyGraphView';
+import DependencyGanttView from './DependencyGanttView';
+import { useNavigate } from 'react-router-dom';
 
 interface DependencyManagerProps {
   subtask: Subtask;
@@ -19,7 +22,55 @@ const DependencyManager: React.FC<DependencyManagerProps> = ({
   const [selectedSubtaskId, setSelectedSubtaskId] = useState('');
   const [dependencyType, setDependencyType] = useState<'finish_to_start' | 'start_to_start'>('finish_to_start');
   const [loading, setLoading] = useState(false);
+  const [viewMode, setViewMode] = useState<'list' | 'graph' | 'gantt'>('list');
+  const [allSubtasksForGraph, setAllSubtasksForGraph] = useState<Subtask[]>([]);
+  const [allDependenciesForGraph, setAllDependenciesForGraph] = useState<SubtaskDependency[]>([]);
+  const [loadingGraphData, setLoadingGraphData] = useState(false);
   const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  // Fetch all subtasks and dependencies for graph view
+  useEffect(() => {
+    const fetchGraphData = async () => {
+      if (viewMode === 'graph' && subtask.parentTaskId) {
+        try {
+          setLoadingGraphData(true);
+          // Fetch all subtasks for the parent task
+          const subtasksResponse = await subtaskAPI.getByParent(subtask.parentTaskId);
+          const allSubtasks = subtasksResponse.data || [];
+          
+          // Collect all dependencies from all subtasks
+          const allDeps: SubtaskDependency[] = [];
+          for (const st of allSubtasks) {
+            if (st.blockedBy) {
+              allDeps.push(...st.blockedBy);
+            }
+            if (st.blocking) {
+              allDeps.push(...st.blocking);
+            }
+          }
+          
+          // Remove duplicates based on dependency ID
+          const uniqueDeps = Array.from(
+            new Map(allDeps.map(dep => [dep.id, dep])).values()
+          );
+          
+          setAllSubtasksForGraph(allSubtasks);
+          setAllDependenciesForGraph(uniqueDeps);
+        } catch (error: any) {
+          console.error('Failed to fetch graph data:', error);
+          // Fallback to available subtasks
+          setAllSubtasksForGraph([subtask, ...availableSubtasks.filter(s => s.id !== subtask.id)]);
+          const allDeps = [...(subtask.blockedBy || []), ...(subtask.blocking || [])];
+          setAllDependenciesForGraph(allDeps);
+        } finally {
+          setLoadingGraphData(false);
+        }
+      }
+    };
+
+    fetchGraphData();
+  }, [viewMode, subtask.parentTaskId, subtask.id, availableSubtasks.length]);
 
   const handleAddDependency = async () => {
     if (!selectedSubtaskId) {
@@ -71,11 +122,110 @@ const DependencyManager: React.FC<DependencyManagerProps> = ({
          !subtask.blockedBy?.some(d => d.dependsOnId === s.id)
   );
 
+  // Use fetched graph data or fallback to current subtask data
+  const graphSubtasks = allSubtasksForGraph.length > 0 
+    ? allSubtasksForGraph 
+    : [subtask, ...availableSubtasks.filter(s => s.id !== subtask.id)];
+  
+  const graphDependencies = allDependenciesForGraph.length > 0
+    ? allDependenciesForGraph
+    : [...(subtask.blockedBy || []), ...(subtask.blocking || [])];
+
+  const handleNodeClick = (subtaskId: string) => {
+    if (subtaskId !== subtask.id) {
+      navigate(`/subtasks/${subtaskId}`);
+    }
+  };
+
   return (
     <div className="space-y-4">
-      <h3 className="font-semibold text-gray-900 dark:text-gray-100 mb-3">🔗 Dependencies</h3>
-      
-      {/* Current Dependencies */}
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="font-semibold text-gray-900 dark:text-gray-100">🔗 Dependencies</h3>
+        {availableSubtasks.length > 0 && (
+          <div className="flex gap-2">
+            <button
+              onClick={() => setViewMode('list')}
+              className={`px-3 py-1.5 text-xs rounded-lg transition ${
+                viewMode === 'list'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+              }`}
+            >
+              List
+            </button>
+            <button
+              onClick={() => setViewMode('graph')}
+              className={`px-3 py-1.5 text-xs rounded-lg transition ${
+                viewMode === 'graph'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+              }`}
+            >
+              Graph
+            </button>
+            <button
+              onClick={() => setViewMode('gantt')}
+              className={`px-3 py-1.5 text-xs rounded-lg transition ${
+                viewMode === 'gantt'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+              }`}
+            >
+              Gantt
+            </button>
+          </div>
+        )}
+      </div>
+
+      {viewMode === 'graph' && subtask.parentTaskId && (
+        <div className="mb-4">
+          {loadingGraphData ? (
+            <div className="flex items-center justify-center h-[500px] bg-slate-50 dark:bg-slate-800 rounded-lg">
+              <div className="text-center">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto mb-2"></div>
+                <p className="text-sm text-slate-600 dark:text-slate-400">Loading dependency graph...</p>
+              </div>
+            </div>
+          ) : (
+            <DependencyGraphView
+              subtasks={graphSubtasks}
+              dependencies={graphDependencies}
+              parentTaskId={subtask.parentTaskId}
+              selectedSubtaskId={subtask.id}
+              onNodeClick={handleNodeClick}
+              width={800}
+              height={500}
+            />
+          )}
+        </div>
+      )}
+
+      {viewMode === 'gantt' && subtask.parentTaskId && (
+        <div className="mb-4">
+          {loadingGraphData ? (
+            <div className="flex items-center justify-center h-[600px] bg-slate-50 dark:bg-slate-800 rounded-lg">
+              <div className="text-center">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto mb-2"></div>
+                <p className="text-sm text-slate-600 dark:text-slate-400">Loading Gantt chart...</p>
+              </div>
+            </div>
+          ) : (
+            <DependencyGanttView
+              subtasks={graphSubtasks}
+              dependencies={graphDependencies}
+              parentTaskId={subtask.parentTaskId}
+              selectedSubtaskId={subtask.id}
+              onNodeClick={handleNodeClick}
+              width={1000}
+              height={600}
+            />
+          )}
+        </div>
+      )}
+
+      {viewMode === 'list' && (
+        <>
+          {/* Current Dependencies */}
       {subtask.blockedBy && subtask.blockedBy.length > 0 ? (
         <div className="space-y-3">
           {/* Finish-to-Start Dependencies */}
@@ -317,10 +467,12 @@ const DependencyManager: React.FC<DependencyManagerProps> = ({
         </div>
       )}
 
-      {!readOnly && availableForDependency.length === 0 && (
-        <p className="text-sm text-gray-500 dark:text-gray-400 italic">
-          No other subtasks available to add as dependencies
-        </p>
+          {!readOnly && availableForDependency.length === 0 && (
+            <p className="text-sm text-gray-500 dark:text-gray-400 italic">
+              No other subtasks available to add as dependencies
+            </p>
+          )}
+        </>
       )}
     </div>
   );
