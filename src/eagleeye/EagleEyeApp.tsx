@@ -23,6 +23,8 @@ import DocumentsPage from '../pages/DocumentsPage';
 
 // Lazy load executive dashboard
 const ExecutiveDashboard = lazy(() => import('../pages/Executive/ExecutiveDashboard'));
+// Lazy load user dashboard
+const UserDashboard = lazy(() => import('../pages/UserDashboard/UserDashboard'));
 
 // Lazy load cheque module - only loads when user navigates to cheque routes
 const ChequeCreate = lazy(() => import('../pages/Cheques/ChequeCreate'));
@@ -258,6 +260,23 @@ const EagleEyeApp = () => {
           <Route
             path="/my-tasks"
             element={<MyTasksPage />}
+          />
+          <Route
+            path="/my-performance"
+            element={
+              <Suspense
+                fallback={
+                  <div className="flex min-h-screen items-center justify-center">
+                    <div className="text-center">
+                      <div className="mb-4 text-4xl animate-spin">⚙️</div>
+                      <p className="text-slate-600">Loading performance dashboard...</p>
+                    </div>
+                  </div>
+                }
+              >
+                <UserDashboard />
+              </Suspense>
+            }
           />
           <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/documents/folder/:folderId" element={<DocumentsPage />} />

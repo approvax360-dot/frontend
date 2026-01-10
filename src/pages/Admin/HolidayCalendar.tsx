@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import api from '../../services/api';
 import { format, parseISO } from 'date-fns';
-import * as XLSX from 'xlsx';
+import * as ExcelJS from 'exceljs';
 
 interface BankHoliday {
   id: string;
@@ -96,34 +96,80 @@ const HolidayCalendar = () => {
     setUploading(true);
     try {
       const data = await file.arrayBuffer();
-      const workbook = XLSX.read(data);
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      const jsonData = XLSX.utils.sheet_to_json(sheet) as any[];
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(data);
+      
+      const worksheet = workbook.worksheets[0];
+      if (!worksheet) {
+        alert('No worksheets found in the file.');
+        return;
+      }
 
-      const holidays = jsonData.map((row: any) => {
-        // Try different column name variations
-        const name = row['Holiday Name'] || row['Name'] || row['name'] || row['Holiday'] || '';
-        const dateStr = row['Date'] || row['date'] || '';
-        const isRecurring = row['Recurring'] === true || row['Is Recurring'] === true || row['isRecurring'] === true || row['Recurring'] === 'Yes';
-        
-        // Parse date - handle Excel date numbers or date strings
+      // Get header row to find column indices
+      const headerRow = worksheet.getRow(1);
+      const headers: { [key: string]: number } = {};
+      headerRow.eachCell({ includeEmpty: false }, (cell, colNumber) => {
+        const headerValue = String(cell.value || '').toLowerCase();
+        if (headerValue.includes('holiday') && headerValue.includes('name')) {
+          headers.name = colNumber;
+        } else if (headerValue.includes('name') && !headers.name) {
+          headers.name = colNumber;
+        } else if (headerValue.includes('date')) {
+          headers.date = colNumber;
+        } else if (headerValue.includes('recurring')) {
+          headers.recurring = colNumber;
+        }
+      });
+
+      // If no headers found, try default positions
+      if (!headers.name) headers.name = 1;
+      if (!headers.date) headers.date = 2;
+      if (!headers.recurring) headers.recurring = 3;
+
+      const holidays: Array<{ name: string; date: string; isRecurring: boolean }> = [];
+
+      // Process rows starting from row 2 (skip header)
+      worksheet.eachRow((row, rowNumber) => {
+        if (rowNumber === 1) return; // Skip header row
+
+        const name = String(row.getCell(headers.name).value || '').trim();
+        const dateCell = row.getCell(headers.date);
+        const recurringCell = row.getCell(headers.recurring);
+
+        if (!name) return; // Skip empty rows
+
+        // Parse date - ExcelJS handles dates as Date objects or Excel date numbers
         let date = '';
-        if (dateStr) {
-          if (typeof dateStr === 'number') {
-            // Excel date serial number
-            const excelDate = XLSX.SSF.parse_date_code(dateStr);
-            date = `${excelDate.y}-${String(excelDate.m).padStart(2, '0')}-${String(excelDate.d).padStart(2, '0')}`;
-          } else {
-            // Date string
-            const d = new Date(dateStr);
-            if (!isNaN(d.getTime())) {
-              date = format(d, 'yyyy-MM-dd');
-            }
+        const dateValue = dateCell.value;
+        
+        if (dateValue instanceof Date) {
+          date = format(dateValue, 'yyyy-MM-dd');
+        } else if (typeof dateValue === 'number') {
+          // Excel date serial number (days since 1900-01-01)
+          const excelEpoch = new Date(1899, 11, 30); // Excel epoch (Dec 30, 1899)
+          const excelDate = new Date(excelEpoch.getTime() + dateValue * 24 * 60 * 60 * 1000);
+          date = format(excelDate, 'yyyy-MM-dd');
+        } else if (typeof dateValue === 'string') {
+          const d = new Date(dateValue);
+          if (!isNaN(d.getTime())) {
+            date = format(d, 'yyyy-MM-dd');
           }
         }
-        
-        return { name, date, isRecurring };
-      }).filter(h => h.name && h.date);
+
+        if (!date) return; // Skip rows without valid dates
+
+        // Parse recurring flag
+        const recurringValue = recurringCell?.value;
+        const isRecurring = 
+          recurringValue === true ||
+          recurringValue === 'Yes' ||
+          recurringValue === 'yes' ||
+          recurringValue === 'TRUE' ||
+          recurringValue === 'true' ||
+          String(recurringValue || '').toLowerCase() === 'yes';
+
+        holidays.push({ name, date, isRecurring });
+      });
 
       if (holidays.length === 0) {
         alert('No valid holidays found in the file. Please check the format.');

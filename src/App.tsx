@@ -26,6 +26,8 @@ import InfoDeskInbox from './pages/InfoDesk/InfoDeskInbox';
 import InfoDeskDetail from './pages/InfoDesk/InfoDeskDetail';
 import CreateInfoDesk from './pages/InfoDesk/CreateInfoDesk';
 import InfoDeskTracking from './pages/InfoDesk/InfoDeskTracking';
+import ExecutiveDashboard from './pages/Executive/ExecutiveDashboard';
+import UserDashboard from './pages/UserDashboard/UserDashboard';
 
 const PrivateRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
@@ -218,6 +220,22 @@ function App() {
               element={
                 <PrivateRoute>
                   <InfoDeskTracking />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/executive/dashboard"
+              element={
+                <PrivateRoute>
+                  <ExecutiveDashboard />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/my-performance"
+              element={
+                <PrivateRoute>
+                  <UserDashboard />
                 </PrivateRoute>
               }
             />

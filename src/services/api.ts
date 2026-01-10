@@ -158,6 +158,18 @@ const api = {
     getTasksNotTouched: () => api.get('/executive/tasks-not-touched'),
   },
 
+  // User Dashboard APIs (user-specific performance tracking)
+  userDashboard: {
+    getSlaSummary: () => api.get('/user-dashboard/sla-summary'),
+    getOpenBeyondSla: () => api.get('/user-dashboard/open-beyond-sla'),
+    getOverdue: () => api.get('/user-dashboard/overdue'),
+    getPendingApprovals: () => api.get('/user-dashboard/pending-approvals'),
+    getPendingDocs: () => api.get('/user-dashboard/pending-docs'),
+    getResubmissionTasks: () => api.get('/user-dashboard/resubmission'),
+    getUnacknowledgedReminders: () => api.get('/user-dashboard/unacknowledged-reminders'),
+    getTasksNotTouched: () => api.get('/user-dashboard/tasks-not-touched'),
+  },
+
   // InfoDesk APIs
   infodesk: {
     create: (data: any) => api.post('/infodesk', data),
