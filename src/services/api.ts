@@ -182,6 +182,25 @@ const api = {
     getTracking: (id: string) => api.get(`/infodesk/${id}/tracking`),
     remindPending: (id: string) => api.post(`/infodesk/${id}/remind`),
   },
+
+  // ERNE APIs
+  erne: {
+    // Original single-shot endpoints
+    parse: (input: string, selectedProjectId?: string | null, selectedFolderId?: string | null) =>
+      api.post('/erne/parse', { input, selectedProjectId, selectedFolderId }),
+    create: (slots: any) => api.post('/erne/create', { slots }),
+    
+    // Conversational endpoints (session-based)
+    processConversational: (
+      userInput: string,
+      sessionId: string | null,
+      projectId?: string | null,
+      folderId?: string | null
+    ) => api.post('/erne/process-conversational', { userInput, sessionId, projectId, folderId }),
+    
+    confirmConversational: (sessionId: string, checklistItems: Array<{ title: string; assigneeId?: string }>) =>
+      api.post('/erne/confirm-conversational', { sessionId, checklistItems }),
+  },
 };
 
 export default api;

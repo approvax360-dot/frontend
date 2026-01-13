@@ -7,6 +7,7 @@ import { useProjectStore } from '../stores/projectStore';
 import { useFilterStore } from '../stores/filterStore';
 import api from '../services/api';
 import { useSnackbar } from 'notistack';
+import ERNEChatCreator from '../components/erne/ERNEChatCreator';
 
 interface TaskFolder {
   id: string;
@@ -29,6 +30,7 @@ const EagleEyeHome = () => {
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
+  const [isERNEOpen, setIsERNEOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const { selectedProjectId, selectedFolderId, getProjectById, selectProject } = useProjectStore();
@@ -68,6 +70,23 @@ const EagleEyeHome = () => {
   const handleCreateTask = () => {
     navigate('/tasks/create');
   };
+
+  const handleOpenERNE = () => {
+    setIsERNEOpen(true);
+  };
+
+  // Keyboard shortcut: Cmd/Ctrl+K to open ERNE
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        e.preventDefault();
+        setIsERNEOpen(true);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   // Get selection color
   const selectionColor = selectedProjectId === 'all' 
@@ -384,6 +403,16 @@ const EagleEyeHome = () => {
               Columns
             </button>
             <button
+              onClick={handleOpenERNE}
+              className="flex items-center gap-2 rounded-md border border-indigo-300 bg-indigo-50 px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100 transition-colors dark:border-indigo-600 dark:bg-indigo-900/20 dark:text-indigo-300 dark:hover:bg-indigo-900/30"
+              title="Open ERNE (Cmd/Ctrl+K)"
+            >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+              </svg>
+              ERNE
+            </button>
+            <button
               onClick={handleCreateTask}
               className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 transition-colors"
             >
@@ -419,6 +448,17 @@ const EagleEyeHome = () => {
             </svg>
           </div>
           
+          {/* ERNE Button */}
+          <button
+            onClick={handleOpenERNE}
+            className="flex-shrink-0 flex items-center gap-1.5 rounded-md border border-indigo-300 bg-indigo-50 px-3 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 transition-colors dark:border-indigo-600 dark:bg-indigo-900/20 dark:text-indigo-300 dark:hover:bg-indigo-900/30"
+            title="Open ERNE"
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+            </svg>
+            ERNE
+          </button>
           {/* Create Task Button */}
           <button
             onClick={handleCreateTask}
@@ -443,6 +483,13 @@ const EagleEyeHome = () => {
           <TasksListView showColumnsButton={false} />
         )}
       </div>
+
+      {/* ERNE (TaskFlow-style UI) */}
+      <ERNEChatCreator
+        isOpen={isERNEOpen}
+        onClose={() => setIsERNEOpen(false)}
+        onTaskCreated={(taskId) => navigate(`/tasks/${taskId}`)}
+      />
     </div>
   );
 };

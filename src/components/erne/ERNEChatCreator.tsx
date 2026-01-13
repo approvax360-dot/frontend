@@ -1,0 +1,598 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import api from '../../services/api';
+import { useProjectStore } from '../../stores/projectStore';
+
+interface ERNEChatCreatorProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onTaskCreated: (taskId: string) => void;
+}
+
+/**
+ * TaskFlow-style ERNE UI
+ *
+ * UX CONTRACT:
+ * - One persistent input at bottom (always available)
+ * - Voice input appends text, never auto-submits, never triggers AI
+ * - AI runs ONLY on explicit "Process Input" click or Enter
+ * - When canProceed=true, user can still type modifications in the same input box
+ * - Checklist selection is optional and visible when ready
+ */
+const ERNEChatCreator: React.FC<ERNEChatCreatorProps> = ({ isOpen, onClose, onTaskCreated }) => {
+  const { selectedProjectId, selectedFolderId } = useProjectStore();
+
+  const [input, setInput] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+
+  const [summary, setSummary] = useState<string>('');
+  const [question, setQuestion] = useState<string | null>(null);
+  const [canProceed, setCanProceed] = useState(false);
+  const [slots, setSlots] = useState<any>(null);
+
+  const [checklistSuggestions, setChecklistSuggestions] = useState<Array<{ title: string; confidence: number }>>(
+    []
+  );
+  const [selectedChecklistItems, setSelectedChecklistItems] = useState<string[]>([]);
+
+  const [isListening, setIsListening] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  
+  const [changeInput, setChangeInput] = useState('');
+  const [isApplyingChanges, setIsApplyingChanges] = useState(false);
+  const [showChangeConfirm, setShowChangeConfirm] = useState(false);
+
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const recognitionRef = useRef<any>(null);
+
+  // Initialize Speech Recognition (TaskFlow style)
+  useEffect(() => {
+    if (!isOpen) return;
+
+    if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+      const SpeechRecognition =
+        (window as any).webkitSpeechRecognition || (window as any).SpeechRecognition;
+      const recognition = new SpeechRecognition();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.lang = 'en-US';
+
+      recognition.onresult = (event: any) => {
+        const transcript = event.results[0][0].transcript;
+        // CONTRACT: append only, never submit
+        setInput((prev) => prev + (prev ? ' ' : '') + transcript);
+        setIsListening(false);
+      };
+
+      recognition.onerror = (event: any) => {
+        setIsListening(false);
+        if (event.error === 'not-allowed') {
+          setError('Microphone permission denied. Please enable microphone access.');
+        } else if (event.error === 'no-speech') {
+          setError('No speech detected. Please try again.');
+        } else {
+          setError('Speech recognition failed. Please try again.');
+        }
+      };
+
+      recognition.onend = () => setIsListening(false);
+      recognitionRef.current = recognition;
+    }
+
+    return () => {
+      if (recognitionRef.current) recognitionRef.current.stop();
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setTimeout(() => inputRef.current?.focus(), 50);
+    }
+  }, [isOpen]);
+
+  const startListening = () => {
+    if (!recognitionRef.current) {
+      setError('Speech recognition is not supported in your browser. Please use Chrome or Edge.');
+      return;
+    }
+    if (isListening) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+      return;
+    }
+    setError(null);
+    setIsListening(true);
+    try {
+      recognitionRef.current.start();
+    } catch {
+      setIsListening(false);
+      setError('Failed to start voice input.');
+    }
+  };
+
+  const resetState = () => {
+    setInput('');
+    setIsLoading(false);
+    setSessionId(null);
+    setSummary('');
+    setQuestion(null);
+    setCanProceed(false);
+    setSlots(null);
+    setChecklistSuggestions([]);
+    setSelectedChecklistItems([]);
+    setIsListening(false);
+    setError(null);
+    setChangeInput('');
+    setIsApplyingChanges(false);
+    setShowChangeConfirm(false);
+  };
+
+  const handleClose = () => {
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    resetState();
+    onClose();
+  };
+
+  // AI can fire ONLY here (explicit)
+  const processInput = async (currentInput: string) => {
+    if (!currentInput.trim() && !sessionId) {
+      setError('Please enter or speak a task description.');
+      return;
+    }
+
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      const response = await api.erne.processConversational(
+        currentInput.trim(),
+        sessionId,
+        selectedProjectId,
+        selectedFolderId
+      );
+
+      const data = response.data;
+      // Always update sessionId if provided (even if we already have one, in case it changed)
+      if (data.sessionId) {
+        console.log('[ERNE] Setting sessionId:', data.sessionId);
+        setSessionId(data.sessionId);
+      } else {
+        console.warn('[ERNE] No sessionId in response:', data);
+      }
+
+      setSlots(data.slots || null);
+      setSummary(data.summary || '');
+      setQuestion(data.question || null);
+      setCanProceed(Boolean(data.canProceed));
+
+      // Backend returns ChecklistItem[] with { title, assigneeId? }, but frontend expects { title, confidence }
+      const rawSuggestions = data.checklistSuggestions || [];
+      const suggestions: Array<{ title: string; confidence: number }> = rawSuggestions.map((item: any) => ({
+        title: typeof item === 'string' ? item : item.title || '',
+        confidence: item.confidence || 0.7, // Default confidence if not provided
+      }));
+      setChecklistSuggestions(suggestions);
+
+      // Preselect high-confidence suggestions (or all if confidence not provided)
+      const preselected = suggestions
+        .filter((s) => (s.confidence || 0.7) >= 0.8)
+        .map((s) => s.title);
+      setSelectedChecklistItems((prev) => (prev.length === 0 ? preselected : prev));
+
+      setInput(''); // TaskFlow: clear input after processing
+    } catch (err: any) {
+      console.error('[ERNE] Process input error:', err);
+      console.error('[ERNE] Error response:', err.response?.data);
+      const errorMessage = err.response?.data?.error || err.response?.data?.message || err.message || 'Failed to process task. Please try again.';
+      setError(errorMessage);
+      
+      // Log additional details in development
+      if (import.meta.env.DEV) {
+        console.error('[ERNE] Full error details:', {
+          status: err.response?.status,
+          statusText: err.response?.statusText,
+          data: err.response?.data,
+          message: err.message,
+        });
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleSend = () => {
+    if (!input.trim() || isLoading) return;
+    processInput(input);
+  };
+
+  const handleApplyChanges = async () => {
+    if (!changeInput.trim() || !sessionId || isLoading) return;
+
+    setIsApplyingChanges(true);
+    setError(null);
+    setShowChangeConfirm(false);
+
+    try {
+      // Frontend automatically injects "CHANGE REQUEST:" prefix for backend detection
+      const response = await api.erne.processConversational(
+        `CHANGE REQUEST: ${changeInput.trim()}`,
+        sessionId,
+        selectedProjectId,
+        selectedFolderId
+      );
+
+      const data = response.data;
+      setSlots(data.slots || null);
+      setSummary(data.summary || '');
+      setQuestion(data.question || null);
+      setCanProceed(Boolean(data.canProceed));
+
+      // Backend returns ChecklistItem[] with { title, assigneeId? }, but frontend expects { title, confidence }
+      const rawSuggestions = data.checklistSuggestions || [];
+      const suggestions: Array<{ title: string; confidence: number }> = rawSuggestions.map((item: any) => ({
+        title: typeof item === 'string' ? item : item.title || '',
+        confidence: item.confidence || 0.7, // Default confidence if not provided
+      }));
+      setChecklistSuggestions(suggestions);
+
+      // Update checklist selections
+      const preselected = suggestions
+        .filter((s) => (s.confidence || 0.7) >= 0.8)
+        .map((s) => s.title);
+      if (preselected.length > 0) {
+        setSelectedChecklistItems(preselected);
+      }
+
+      setChangeInput(''); // Clear after applying
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to apply changes. Please try again.');
+    } finally {
+      setIsApplyingChanges(false);
+    }
+  };
+
+  const handleChangeClick = () => {
+    if (!changeInput.trim()) return;
+    setShowChangeConfirm(true);
+  };
+
+  const toggleChecklistItem = (item: string) => {
+    setSelectedChecklistItems((prev) =>
+      prev.includes(item) ? prev.filter((i) => i !== item) : [...prev, item]
+    );
+  };
+
+  const handleConfirm = async () => {
+    if (!canProceed || isLoading || !sessionId) {
+      console.error('[ERNE] Cannot confirm - canProceed:', canProceed, 'isLoading:', isLoading, 'sessionId:', sessionId);
+      setError('Cannot create task: missing session or not ready');
+      return;
+    }
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      console.log('[ERNE] Confirming with sessionId:', sessionId);
+      const checklistItems = selectedChecklistItems.map((title) => ({ title, assigneeId: undefined }));
+      console.log('[ERNE] Checklist items:', checklistItems);
+      const response = await api.erne.confirmConversational(sessionId, checklistItems);
+      onTaskCreated(response.data.id);
+      handleClose();
+    } catch (err: any) {
+      console.error('[ERNE] Task creation error:', err);
+      console.error('[ERNE] Error response:', err.response?.data);
+      const errorMessage = err.response?.data?.error || err.response?.data?.message || err.message || 'Failed to create task. Please try again.';
+      setError(errorMessage);
+      
+      // Log additional details in development
+      if (import.meta.env.DEV) {
+        console.error('[ERNE] Full error details:', {
+          status: err.response?.status,
+          statusText: err.response?.statusText,
+          data: err.response?.data,
+          message: err.message,
+        });
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  };
+
+  if (!isOpen) return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+      onClick={handleClose}
+    >
+      <div
+        className="w-full max-w-3xl rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="mb-6 flex items-center justify-between flex-shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-purple-500/20 to-indigo-500/20">
+              <svg className="h-6 w-6 text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"
+                />
+              </svg>
+            </div>
+            <div>
+              <h2 className="text-xl font-semibold text-slate-100">ERNE Task Creator</h2>
+              <p className="mt-0.5 text-sm text-slate-400">Your executive assistant for task creation</p>
+            </div>
+          </div>
+          <button
+            onClick={handleClose}
+            className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200"
+          >
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Main content */}
+        <div className="flex-1 overflow-y-auto pr-2 -mr-2">
+          {error && (
+            <div className="mb-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-400">
+              {error}
+            </div>
+          )}
+
+          <div className="space-y-4">
+            {summary && (
+              <div className="rounded-lg border border-slate-700 bg-slate-800/40 p-4 animate-in fade-in slide-in-from-bottom-4 duration-300">
+                <h3 className="font-semibold text-slate-100 mb-2">Here's what I've set up:</h3>
+                <div
+                  className="text-sm text-slate-200 whitespace-pre-wrap"
+                  dangerouslySetInnerHTML={{ __html: summary.replace(/\n/g, '<br />') }}
+                />
+              </div>
+            )}
+
+            {question && (
+              <div className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 p-4 animate-in fade-in slide-in-from-bottom-4 duration-300">
+                <h3 className="font-semibold text-indigo-300 mb-2">Clarification Needed:</h3>
+                <p className="text-sm text-indigo-200">{question}</p>
+              </div>
+            )}
+
+            {canProceed && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 animate-in fade-in slide-in-from-bottom-4 duration-300">
+                <h3 className="font-semibold text-amber-300 mb-2 text-sm">Want to change something?</h3>
+                <p className="text-xs text-amber-200/70 mb-3">
+                  Describe what you'd like to adjust, and I'll update the proposal.
+                </p>
+                <div className="space-y-2">
+                  <textarea
+                    value={changeInput}
+                    onChange={(e) => setChangeInput(e.target.value)}
+                    placeholder="E.g., Make the SOP more detailed and add a review step"
+                    rows={2}
+                    className="w-full rounded-lg border border-amber-700/50 bg-amber-900/20 px-3 py-2 text-sm text-amber-100 placeholder-amber-400/50 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 resize-none"
+                    disabled={isApplyingChanges || isLoading}
+                  />
+                  <button
+                    onClick={handleChangeClick}
+                    disabled={isApplyingChanges || isLoading || !changeInput.trim()}
+                    className="w-full rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
+                  >
+                    {isApplyingChanges ? (
+                      <>
+                        <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                          <path
+                            className="opacity-75"
+                            fill="currentColor"
+                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                          />
+                        </svg>
+                        Applying Changes...
+                      </>
+                    ) : (
+                      <>
+                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                        Apply Changes
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {checklistSuggestions.length > 0 && canProceed && (
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 animate-in fade-in slide-in-from-bottom-4 duration-300">
+                <h3 className="font-semibold text-emerald-300 mb-3">Checklist Suggestions (Optional):</h3>
+                <div className="space-y-2">
+                  {checklistSuggestions.map((item, index) => (
+                    <label
+                      key={index}
+                      className="flex items-center gap-2 cursor-pointer hover:bg-emerald-500/10 p-2 rounded"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedChecklistItems.includes(item.title)}
+                        onChange={() => toggleChecklistItem(item.title)}
+                        className="rounded border-slate-600 bg-slate-700 text-emerald-500 focus:ring-emerald-500"
+                      />
+                      <span className="text-sm text-emerald-100">{item.title}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {!summary && !question && (
+              <div className="rounded-lg border border-slate-700 bg-slate-800/40 p-4 text-center text-slate-300">
+                <p className="text-lg font-medium mb-2">How can I assist you today?</p>
+                <p className="text-sm text-slate-400">Describe your task, and I'll handle the details.</p>
+                <p className="text-xs mt-2 text-slate-500">
+                  Example: \"Ask Pratibha to prepare Nagrik Store cash counter SOP by tomorrow\"
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Input and action buttons (ALWAYS present) */}
+        <div className="mt-6 flex-shrink-0">
+          <div className="relative">
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={question ? 'Your response...' : 'Describe your task or suggest changes...'}
+              className="w-full rounded-lg border border-slate-700 bg-slate-800/40 px-4 py-3 pr-12 text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all min-h-[60px] resize-none"
+              disabled={isLoading}
+            />
+            <button
+              type="button"
+              onClick={startListening}
+              disabled={isLoading}
+              className={`absolute right-3 top-3 p-2 rounded-lg transition-all ${
+                isListening ? 'bg-rose-500/20 text-rose-400 animate-pulse' : 'bg-purple-500/20 text-purple-400 hover:bg-purple-500/30'
+              }`}
+              title={isListening ? 'Stop Listening' : 'Start Voice Input'}
+            >
+              {isListening ? (
+                <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M6 6h12v12H6z" />
+                </svg>
+              ) : (
+                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"
+                  />
+                </svg>
+              )}
+            </button>
+          </div>
+
+          <div className="flex justify-end gap-3 mt-4">
+            <button
+              onClick={handleClose}
+              className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-300 transition-colors hover:bg-slate-800"
+              disabled={isLoading}
+            >
+              Cancel
+            </button>
+
+            {canProceed ? (
+              <button
+                onClick={handleConfirm}
+                disabled={isLoading || !sessionId}
+                className="rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-emerald-500/25 transition-all hover:shadow-xl hover:shadow-emerald-500/40 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              >
+                {isLoading ? (
+                  <>
+                    <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path
+                        className="opacity-75"
+                        fill="currentColor"
+                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                      />
+                    </svg>
+                    Creating...
+                  </>
+                ) : (
+                  <>
+                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                    </svg>
+                    Confirm & Create
+                  </>
+                )}
+              </button>
+            ) : (
+              <button
+                onClick={handleSend}
+                disabled={isLoading || !input.trim()}
+                className="rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-purple-500/25 transition-all hover:shadow-xl hover:shadow-purple-500/40 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              >
+                {isLoading ? (
+                  <>
+                    <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path
+                        className="opacity-75"
+                        fill="currentColor"
+                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                      />
+                    </svg>
+                    Processing...
+                  </>
+                ) : (
+                  <>
+                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                    </svg>
+                    Process Input
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Confirmation Dialog */}
+      {showChangeConfirm && (
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/70 animate-in fade-in duration-200">
+          <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl animate-in zoom-in-95 duration-200">
+            <h3 className="text-lg font-semibold text-slate-100 mb-2">Apply Changes?</h3>
+            <p className="text-sm text-slate-300 mb-4">
+              This will update the proposal using AI. The current proposal will be revised based on your request.
+            </p>
+            <div className="flex justify-end gap-3">
+              <button
+                onClick={() => setShowChangeConfirm(false)}
+                className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleApplyChanges}
+                className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700"
+              >
+                Confirm & Apply
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>,
+    document.body
+  );
+};
+
+export default ERNEChatCreator;
+
+
+
