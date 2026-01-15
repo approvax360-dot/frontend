@@ -12,7 +12,7 @@ import {
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useNavigate } from 'react-router-dom';
 import { useSnackbar } from 'notistack';
-import { useQueryClient } from 'react-query';
+import { useQuery, useQueryClient } from 'react-query';
 import { useColumnStore } from '../../stores/columnStore';
 import { useFilterStore } from '../../stores/filterStore';
 import { useProjectStore } from '../../stores/projectStore';
@@ -21,6 +21,7 @@ import TasksToolbar from './TasksToolbar';
 import StickyHorizontalScrollbar from './StickyHorizontalScrollbar';
 import { useTasksQuery, useUsersQuery } from '../../hooks/useTasksQuery';
 import api from '../../services/api';
+import subtaskAPI from '../../services/subtaskApi';
 import type { TaskFlag } from '../../types/task';
 import ModernCalendar from '../shared/ModernCalendar';
 
@@ -72,6 +73,7 @@ type TaskRow = {
   id: string;
   title: string;
   description?: string;
+  isSubtask?: boolean;
   status: string;
   approvalStatus?: string;
   approvalType?: string;
@@ -836,6 +838,20 @@ const TasksTableView = () => {
     cacheTime: 10 * 60 * 1000, // 10 minutes
   });
 
+  const { data: mySubtasks = [] } = useQuery(
+    ['my-subtasks', user?.id],
+    async () => {
+      if (!user?.id) return [];
+      const response = await subtaskAPI.getMy();
+      return response.data || [];
+    },
+    {
+      enabled: !!user?.id,
+      staleTime: 30 * 1000,
+      cacheTime: 5 * 60 * 1000,
+    }
+  );
+
   // Transform users to UserOption format
   const users = useMemo(() => {
     return usersData.map((u: any) => ({
@@ -879,6 +895,69 @@ const TasksTableView = () => {
       };
     });
   }, [rawTasks, user]);
+
+  const subtaskRows = useMemo(() => {
+    return (mySubtasks || []).map((subtask: any) => ({
+      id: subtask.id,
+      title: subtask.title,
+      description: subtask.description,
+      status: subtask.status,
+      approvalStatus: undefined,
+      approvalType: undefined,
+      flag: null,
+      startDate: subtask.startDate ?? null,
+      dueDate: subtask.dueDate ?? null,
+      recurrenceType: null,
+      recurrenceRule: null,
+      parentTaskId: subtask.parentTaskId ?? null,
+      reminderType: null,
+      reminderFrequency: undefined,
+      nextReminderDate: null,
+      reminderAcknowledgedAt: null,
+      lastReminderSentAt: null,
+      updatedAt: subtask.updatedAt,
+      assignee: subtask.assignee ?? null,
+      project: subtask.parentTask?.project ?? null,
+      latestComment: subtask.comments?.[0] ?? null,
+      _count: subtask._count,
+      isSubtask: true,
+      canEdit: false,
+    }));
+  }, [mySubtasks]);
+
+  const combinedTasks = useMemo(() => {
+    if (subtaskRows.length === 0) return tasks;
+
+    const taskIds = new Set(tasks.map((task) => task.id));
+    const subtasksByParent = new Map<string, TaskRow[]>();
+    const orphanSubtasks: TaskRow[] = [];
+
+    subtaskRows.forEach((subtask) => {
+      const parentId = subtask.parentTaskId;
+      if (parentId && taskIds.has(parentId)) {
+        const list = subtasksByParent.get(parentId) || [];
+        list.push(subtask);
+        subtasksByParent.set(parentId, list);
+      } else {
+        orphanSubtasks.push(subtask);
+      }
+    });
+
+    const merged: TaskRow[] = [];
+    tasks.forEach((task) => {
+      merged.push(task);
+      const childSubtasks = subtasksByParent.get(task.id);
+      if (childSubtasks && childSubtasks.length > 0) {
+        merged.push(...childSubtasks);
+      }
+    });
+
+    if (orphanSubtasks.length > 0) {
+      merged.push(...orphanSubtasks);
+    }
+
+    return merged;
+  }, [tasks, subtaskRows]);
 
 
   // Toolbar auto-hide/show on scroll
@@ -1004,7 +1083,7 @@ const TasksTableView = () => {
       showParentRecurringOnly,
     } = filterStore;
 
-    return tasks.filter((task) => {
+    return combinedTasks.filter((task) => {
       // Hide completed tasks by default (unless explicitly selected in filter)
       if (task.status === 'completed' && !selectedStatuses.includes('completed')) {
         return false;
@@ -1066,7 +1145,7 @@ const TasksTableView = () => {
       
       return true;
     });
-  }, [tasks, filterStore]);
+  }, [combinedTasks, filterStore]);
 
   const patchTask = async (taskId: string, patch: Partial<TaskRow>, fieldKey: string) => {
     setSavingMap((prev) => ({ ...prev, [taskId]: fieldKey }));
@@ -1451,30 +1530,33 @@ const TasksTableView = () => {
         size: columnSizing.actions ?? 140,
         cell: (info) => {
           const task = info.row.original;
+          const detailUrl = task.isSubtask ? `/subtasks/${task.id}` : `/tasks/${task.id}`;
           const busy = savingMap[task.id];
           return (
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => navigate(`/tasks/${task.id}`)}
+                onClick={() => navigate(detailUrl)}
                 className="rounded-full border border-slate-600/70 bg-slate-800/40 p-2 text-slate-300 transition hover:border-cyan-400 hover:text-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-400/70"
                 title="View details"
               >
                 <ViewIcon />
               </button>
-              <button
-                type="button"
-                onClick={() => navigate(`/tasks/${task.id}/edit`)}
-                disabled={!task.canEdit}
-                className={cn(
-                  'rounded-full border border-slate-600/70 bg-slate-800/40 p-2 text-slate-300 transition hover:border-cyan-400 hover:text-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-400/70',
-                  !task.canEdit && 'cursor-not-allowed opacity-50'
-                )}
-                title={task.canEdit ? 'Edit task' : "You don't have permission to edit this task"}
-              >
-                <EditIcon />
-              </button>
-              {canDelete && (
+              {!task.isSubtask && (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/tasks/${task.id}/edit`)}
+                  disabled={!task.canEdit}
+                  className={cn(
+                    'rounded-full border border-slate-600/70 bg-slate-800/40 p-2 text-slate-300 transition hover:border-cyan-400 hover:text-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-400/70',
+                    !task.canEdit && 'cursor-not-allowed opacity-50'
+                  )}
+                  title={task.canEdit ? 'Edit task' : "You don't have permission to edit this task"}
+                >
+                  <EditIcon />
+                </button>
+              )}
+              {!task.isSubtask && canDelete && (
                 <button
                   type="button"
                   onClick={() => deleteTask(task.id)}
@@ -1640,23 +1722,25 @@ const TasksTableView = () => {
               <div className="mt-4 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => navigate(`/tasks/${task.id}`)}
+                  onClick={() => navigate(task.isSubtask ? `/subtasks/${task.id}` : `/tasks/${task.id}`)}
                   className="rounded-xl border border-slate-600/70 bg-slate-800/40 px-3 py-1.5 text-sm text-slate-200 transition hover:border-cyan-400 hover:text-cyan-300"
                 >
                   View
                 </button>
-                <button
-                  type="button"
-                  onClick={() => navigate(`/tasks/${task.id}/edit`)}
-                  disabled={!task.canEdit}
-                  className={cn(
-                    'rounded-xl border border-slate-600/70 bg-slate-800/40 px-3 py-1.5 text-sm text-slate-200 transition hover:border-cyan-400 hover:text-cyan-300',
-                    !task.canEdit && 'cursor-not-allowed opacity-60'
-                  )}
-                >
-                  Edit
-                </button>
-                {canDelete && (
+                {!task.isSubtask && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/tasks/${task.id}/edit`)}
+                    disabled={!task.canEdit}
+                    className={cn(
+                      'rounded-xl border border-slate-600/70 bg-slate-800/40 px-3 py-1.5 text-sm text-slate-200 transition hover:border-cyan-400 hover:text-cyan-300',
+                      !task.canEdit && 'cursor-not-allowed opacity-60'
+                    )}
+                  >
+                    Edit
+                  </button>
+                )}
+                {!task.isSubtask && canDelete && (
                   <button
                     type="button"
                     onClick={() => deleteTask(task.id)}

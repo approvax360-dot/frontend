@@ -278,13 +278,6 @@ const TaskRow = ({ task, columns, isExpanded, onToggleExpand, isSubtask }: TaskR
               )}
             </span>
             
-            {/* Subtask badge */}
-            {isSubtask && (
-              <span className="flex-shrink-0 px-1.5 py-0.5 text-[10px] font-medium rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400">
-                SUBTASK
-              </span>
-            )}
-            
             {/* Subtask count badge */}
             {!isSubtask && hasSubtasks && (
               <span className="flex-shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400">

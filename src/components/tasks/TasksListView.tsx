@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQueryClient } from 'react-query';
+import { useQuery, useQueryClient } from 'react-query';
 import { useColumnStore } from '../../stores/columnStore';
 import { useFilterStore } from '../../stores/filterStore';
 import { useProjectStore } from '../../stores/projectStore';
@@ -9,6 +9,7 @@ import TasksToolbar from './TasksToolbar';
 import TaskRow from './TaskRow';
 import StickyHorizontalScrollbar from './StickyHorizontalScrollbar';
 import { useTasksQuery, useUsersQuery } from '../../hooks/useTasksQuery';
+import subtaskAPI from '../../services/subtaskApi';
 
 const cn = (...classes: Array<string | false | null | undefined>) =>
   classes.filter(Boolean).join(' ');
@@ -58,6 +59,7 @@ interface Task {
   id: string;
   title: string;
   description?: string;
+  isSubtask?: boolean;
   status: string;
   approvalStatus?: string;
   approvalType?: string;
@@ -216,12 +218,84 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     cacheTime: 10 * 60 * 1000, // 10 minutes
   });
 
+  const { data: mySubtasks = [] } = useQuery(
+    ['my-subtasks', user?.id],
+    async () => {
+      if (!user?.id) return [];
+      const response = await subtaskAPI.getMy();
+      return response.data || [];
+    },
+    {
+      enabled: !!user?.id,
+      staleTime: 30 * 1000,
+      cacheTime: 5 * 60 * 1000,
+    }
+  );
+
   // Extract tasks and pagination from query result
   const tasks = useMemo(() => tasksData?.tasks || [], [tasksData?.tasks]);
   const pagination = tasksData?.pagination;
   const totalTasks = pagination?.total || 0;
   const totalPages = pagination?.totalPages || Math.ceil(totalTasks / pageSize);
   const hasMore = currentPage < totalPages;
+
+  const subtaskRows = useMemo(() => {
+    return (mySubtasks || []).map((subtask: any) => ({
+      id: subtask.id,
+      title: subtask.title,
+      description: subtask.description,
+      status: subtask.status,
+      approvalStatus: undefined,
+      approvalType: undefined,
+      flag: null,
+      startDate: subtask.startDate ?? null,
+      dueDate: subtask.dueDate ?? null,
+      recurrenceType: null,
+      recurrenceRule: null,
+      parentTaskId: subtask.parentTaskId ?? null,
+      updatedAt: subtask.updatedAt,
+      assignee: subtask.assignee ?? null,
+      creator: subtask.createdBy ?? null,
+      project: subtask.parentTask?.project ?? null,
+      latestComment: subtask.comments?.[0] ?? null,
+      _count: subtask._count,
+      isSubtask: true,
+    }));
+  }, [mySubtasks]);
+
+  const combinedTasks = useMemo(() => {
+    if (subtaskRows.length === 0) return tasks;
+
+    const taskIds = new Set(tasks.map((task) => task.id));
+    const subtasksByParent = new Map<string, Task[]>();
+    const orphanSubtasks: Task[] = [];
+
+    subtaskRows.forEach((subtask) => {
+      const parentId = subtask.parentTaskId;
+      if (parentId && taskIds.has(parentId)) {
+        const list = subtasksByParent.get(parentId) || [];
+        list.push(subtask as Task);
+        subtasksByParent.set(parentId, list);
+      } else {
+        orphanSubtasks.push(subtask as Task);
+      }
+    });
+
+    const merged: Task[] = [];
+    tasks.forEach((task) => {
+      merged.push(task);
+      const childSubtasks = subtasksByParent.get(task.id);
+      if (childSubtasks && childSubtasks.length > 0) {
+        merged.push(...childSubtasks);
+      }
+    });
+
+    if (orphanSubtasks.length > 0) {
+      merged.push(...orphanSubtasks);
+    }
+
+    return merged;
+  }, [tasks, subtaskRows]);
 
   // Refetch when filters or project/folder selection changes
   useEffect(() => {
@@ -287,7 +361,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
 
   // Apply filters
   const filteredTasks = useMemo(() => {
-    let result = [...tasks];
+    let result = [...combinedTasks];
 
     // Me Mode filter - show only tasks assigned to or created by current user
     if (meMode && user) {
@@ -375,7 +449,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     // No need for client-side filtering here
 
     return result;
-  }, [tasks, filters, meMode, user]);
+  }, [combinedTasks, filters, meMode, user]);
 
 
   // Defensive check: ensure columns is an array before filtering
@@ -505,6 +579,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
                         columns={visibleColumns}
                         isExpanded={isExpanded}
                         onToggleExpand={() => toggleRowExpansion(task.id)}
+                        isSubtask={!!task.isSubtask}
                       />
                       
                       {/* Subtask Rows (shown when expanded) */}
@@ -555,7 +630,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
               {filteredTasks.map((task) => (
                 <button
                   key={task.id}
-                  onClick={() => navigate(`/tasks/${task.id}`)}
+                  onClick={() => navigate(task.isSubtask ? `/subtasks/${task.id}` : `/tasks/${task.id}`)}
                   className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700/60"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -624,7 +699,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       {/* Footer with count */}
       <div className="border-t border-slate-200 bg-white px-4 py-2 dark:border-slate-700 dark:bg-slate-800">
         <p className="text-sm text-slate-600 dark:text-slate-400">
-          Showing {filteredTasks.length} of {totalTasks || tasks.length} tasks
+          Showing {filteredTasks.length} of {totalTasks || combinedTasks.length} items
         </p>
       </div>
 
