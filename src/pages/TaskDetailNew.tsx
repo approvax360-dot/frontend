@@ -873,9 +873,29 @@ const TaskDetailNew = () => {
     }
     
       // Upload compressed files
-      for (const file of compressedFiles) {
+      for (let i = 0; i < compressedFiles.length; i++) {
+        const compressedFile = compressedFiles[i];
+        const originalFile = fileArray[i];
+        
+        // Ensure filename is preserved (backup check)
+        const fileToUpload = (!compressedFile.name || 
+                             compressedFile.name === 'blob' || 
+                             compressedFile.name.startsWith('blob.') ||
+                             compressedFile.name !== originalFile.name)
+          ? new File([compressedFile], originalFile.name, { 
+              type: compressedFile.type || originalFile.type,
+              lastModified: originalFile.lastModified
+            })
+          : compressedFile;
+        
+        // Debug: Log what we're sending
+        console.log('[Upload] Original name:', originalFile.name);
+        console.log('[Upload] Compressed name:', compressedFile.name);
+        console.log('[Upload] Final file name:', fileToUpload.name);
+        
         const data = new FormData();
-        data.append('file', file);
+        // Explicitly set filename as 3rd parameter to ensure multer receives correct originalname
+        data.append('file', fileToUpload, originalFile.name);
         await api.post(`/tasks/${id}/attachments`, data, {
           headers: { 'Content-Type': 'multipart/form-data' },
         });

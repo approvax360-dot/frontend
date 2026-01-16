@@ -27,10 +27,26 @@ export const compressImage = async (
 
   try {
     const compressedFile = await imageCompression(file, defaultOptions);
+    
+    // Always preserve the original filename - browser-image-compression
+    // often returns files with "blob" or other generic names
+    // Check if the filename was preserved, if not, create a new File with original name
+    const needsRename = !compressedFile.name || 
+                        compressedFile.name === 'blob' || 
+                        compressedFile.name.startsWith('blob.') ||
+                        compressedFile.name !== file.name;
+    
+    const finalFile = needsRename
+      ? new File([compressedFile], file.name, { 
+          type: compressedFile.type || file.type,
+          lastModified: file.lastModified 
+        })
+      : compressedFile;
+    
     console.log(
-      `Compressed ${file.name}: ${(file.size / 1024 / 1024).toFixed(2)}MB -> ${(compressedFile.size / 1024 / 1024).toFixed(2)}MB`
+      `Compressed ${file.name}: ${(file.size / 1024 / 1024).toFixed(2)}MB -> ${(finalFile.size / 1024 / 1024).toFixed(2)}MB`
     );
-    return compressedFile;
+    return finalFile;
   } catch (error) {
     console.error('Image compression failed:', error);
     // Return original file if compression fails
