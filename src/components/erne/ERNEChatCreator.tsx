@@ -89,6 +89,7 @@ const ERNEChatCreator: React.FC<ERNEChatCreatorProps> = ({ isOpen, onClose, onTa
     if (isOpen) {
       setTimeout(() => inputRef.current?.focus(), 50);
     }
+    // Note: resetState is handled in handleClose, not here, to avoid conflicts with confirmation dialog
   }, [isOpen]);
 
   const startListening = () => {
@@ -129,6 +130,12 @@ const ERNEChatCreator: React.FC<ERNEChatCreatorProps> = ({ isOpen, onClose, onTa
   };
 
   const handleClose = () => {
+    // Don't close if confirmation dialog is open
+    if (showChangeConfirm) {
+      setShowChangeConfirm(false);
+      return;
+    }
+    
     if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
@@ -229,10 +236,19 @@ const ERNEChatCreator: React.FC<ERNEChatCreatorProps> = ({ isOpen, onClose, onTa
       );
 
       const data = response.data;
+      
+      // Preserve sessionId - it's critical for the Create button to work
+      if (data.sessionId) {
+        setSessionId(data.sessionId);
+      }
+      
       setSlots(data.slots || null);
       setSummary(data.summary || '');
       setQuestion(data.question || null);
-      setCanProceed(Boolean(data.canProceed));
+      
+      // Ensure canProceed remains true after applying changes (if it was true before)
+      // The backend should return canProceed=true after processing a change request
+      setCanProceed(Boolean(data.canProceed !== false)); // Default to true if not explicitly false
 
       // Backend returns ChecklistItem[] with { title, assigneeId? }, but frontend expects { title, confidence }
       const rawSuggestions = data.checklistSuggestions || [];
@@ -564,8 +580,21 @@ const ERNEChatCreator: React.FC<ERNEChatCreatorProps> = ({ isOpen, onClose, onTa
 
       {/* Confirmation Dialog */}
       {showChangeConfirm && (
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/70 animate-in fade-in duration-200">
-          <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl animate-in zoom-in-95 duration-200">
+        <div 
+          className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/70 animate-in fade-in duration-200"
+          onClick={(e) => {
+            // Prevent closing main modal when clicking confirmation dialog backdrop
+            e.stopPropagation();
+            // Only close confirmation dialog, not the main modal
+            if (e.target === e.currentTarget) {
+              setShowChangeConfirm(false);
+            }
+          }}
+        >
+          <div 
+            className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl animate-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 className="text-lg font-semibold text-slate-100 mb-2">Apply Changes?</h3>
             <p className="text-sm text-slate-300 mb-4">
               This will update the proposal using AI. The current proposal will be revised based on your request.
@@ -579,9 +608,10 @@ const ERNEChatCreator: React.FC<ERNEChatCreatorProps> = ({ isOpen, onClose, onTa
               </button>
               <button
                 onClick={handleApplyChanges}
-                className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700"
+                disabled={isApplyingChanges}
+                className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Confirm & Apply
+                {isApplyingChanges ? 'Applying...' : 'Confirm & Apply'}
               </button>
             </div>
           </div>
