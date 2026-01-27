@@ -36,6 +36,7 @@ const ModernCalendar = ({
   const [isFetched, setIsFetched] = useState(false);
   const [isFetching, setIsFetching] = useState(false);
   const fetchPromiseRef = useRef<Promise<void> | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   // Lazy fetch: only fetch when user interacts with the input (onFocus)
   const fetchWorkingDaysConfig = async () => {
@@ -227,18 +228,31 @@ const ModernCalendar = ({
     return `${year}-${month}-${day}`;
   })() : undefined;
 
+  const handleIconClick = () => {
+    inputRef.current?.showPicker?.();
+    inputRef.current?.focus();
+  };
+
   return (
     <div className="relative">
       <div className="flex items-center">
-        <svg 
-          className="absolute left-2 h-4 w-4 text-slate-400 pointer-events-none z-10" 
-          fill="none" 
-          viewBox="0 0 24 24" 
-          stroke="currentColor"
+        <button
+          type="button"
+          onClick={handleIconClick}
+          className="absolute left-2 z-10 p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+          aria-label="Open date picker"
         >
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-        </svg>
+          <svg 
+            className="h-4 w-4 text-slate-500 dark:text-slate-300" 
+            fill="none" 
+            viewBox="0 0 24 24" 
+            stroke="currentColor"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+        </button>
         <input
+          ref={inputRef}
           type="date"
           id={finalId}
           name={finalName}
@@ -250,7 +264,7 @@ const ModernCalendar = ({
           max={maxDateString}
           placeholder={placeholder}
           required={required}
-          className="w-auto min-w-[140px] rounded-lg border border-slate-300 bg-white px-2.5 py-2 pl-8 pr-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400"
+          className="w-auto min-w-[140px] rounded-lg border border-slate-300 bg-white px-2.5 py-2 pl-8 pr-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400 [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:cursor-pointer"
         />
       </div>
     </div>
