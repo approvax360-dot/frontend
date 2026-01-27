@@ -38,6 +38,8 @@ const ERNEChatCreator: React.FC<ERNEChatCreatorProps> = ({ isOpen, onClose, onTa
 
   const [isListening, setIsListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Array<{ code: string; message: string; field?: string; recoverable: boolean }>>([]);
+  const [warnings, setWarnings] = useState<Array<{ code: string; message: string; field?: string }>>([]);
   
   const [changeInput, setChangeInput] = useState('');
   const [isApplyingChanges, setIsApplyingChanges] = useState(false);
@@ -175,6 +177,15 @@ const ERNEChatCreator: React.FC<ERNEChatCreatorProps> = ({ isOpen, onClose, onTa
       setSummary(data.summary || '');
       setQuestion(data.question || null);
       setCanProceed(Boolean(data.canProceed));
+      
+      // Update errors and warnings from backend
+      setErrors(data.errors || []);
+      setWarnings(data.warnings || []);
+      
+      // Clear general error if we have structured errors
+      if (data.errors && data.errors.length > 0) {
+        setError(null);
+      }
 
       // Backend returns ChecklistItem[] with { title, assigneeId? }, but frontend expects { title, confidence }
       const rawSuggestions = data.checklistSuggestions || [];
@@ -242,6 +253,10 @@ const ERNEChatCreator: React.FC<ERNEChatCreatorProps> = ({ isOpen, onClose, onTa
       setSlots(data.slots || null);
       setSummary(data.summary || '');
       setQuestion(data.question || null);
+      
+      // Update errors and warnings from backend
+      setErrors(data.errors || []);
+      setWarnings(data.warnings || []);
       
       // Ensure canProceed remains true after applying changes (if it was true before)
       // The backend should return canProceed=true after processing a change request
@@ -364,7 +379,64 @@ const ERNEChatCreator: React.FC<ERNEChatCreatorProps> = ({ isOpen, onClose, onTa
 
         {/* Main content */}
         <div className="flex-1 overflow-y-auto pr-2 -mr-2">
-          {error && (
+          {/* Structured Errors */}
+          {errors.length > 0 && (
+            <div className="mb-4 space-y-2">
+              {errors.map((err, idx) => (
+                <div
+                  key={idx}
+                  className={`rounded-lg border p-3 text-sm ${
+                    err.recoverable
+                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-400'
+                      : 'border-rose-500/30 bg-rose-500/10 text-rose-400'
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    <svg className="h-5 w-5 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      {err.recoverable ? (
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                      ) : (
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      )}
+                    </svg>
+                    <div className="flex-1">
+                      <p className="font-medium">{err.message}</p>
+                      {err.field && (
+                        <p className="mt-1 text-xs opacity-75">Field: {err.field}</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Warnings */}
+          {warnings.length > 0 && (
+            <div className="mb-4 space-y-2">
+              {warnings.map((warning, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-lg border border-blue-500/30 bg-blue-500/10 p-3 text-sm text-blue-400"
+                >
+                  <div className="flex items-start gap-2">
+                    <svg className="h-5 w-5 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <div className="flex-1">
+                      <p>{warning.message}</p>
+                      {warning.field && (
+                        <p className="mt-1 text-xs opacity-75">Field: {warning.field}</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* General Error (fallback) */}
+          {error && errors.length === 0 && (
             <div className="mb-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-400">
               {error}
             </div>
