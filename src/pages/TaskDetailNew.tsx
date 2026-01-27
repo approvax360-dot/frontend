@@ -16,6 +16,7 @@ import ChecklistCard from '../components/ChecklistCard';
 import ModernCalendar from '../components/shared/ModernCalendar';
 import SubtaskList from '../components/subtasks/SubtaskList';
 import CreateSubtaskModal from '../components/subtasks/CreateSubtaskModal';
+import DuplicateTaskModal from '../components/tasks/DuplicateTaskModal';
 
 interface TaskUser {
   id: string;
@@ -364,6 +365,7 @@ const TaskDetailNew = () => {
   const [dueDateChangeRequests, setDueDateChangeRequests] = useState<any[]>([]);
   const [showDueDateRequests, setShowDueDateRequests] = useState(false);
   const [syncChecklistBusy, setSyncChecklistBusy] = useState(false);
+  const [showDuplicateModal, setShowDuplicateModal] = useState(false);
   
   // Add Approvers Modal state
   const [searchParams, setSearchParams] = useSearchParams();
@@ -418,7 +420,6 @@ const TaskDetailNew = () => {
     const action = searchParams.get('action');
     
     if (action === 'add-approvers' && task && user && user.role === 'admin') {
-      console.log('[Add Approvers] Opening modal for task:', task.id);
       setShowAddApproversModal(true);
       
       // Clean up URL parameter
@@ -749,7 +750,9 @@ const TaskDetailNew = () => {
       await api.post(`/tasks/${id}/complete`);
       await Promise.all([fetchTask(), fetchTimeline(), fetchChecklistItems()]);
     } catch (error: any) {
-      alert(error.response?.data?.error || 'Failed to submit for approval');
+      // Show detailed error message from backend (includes blocked subtasks details)
+      const errorMessage = error.response?.data?.message || error.response?.data?.error || 'Failed to submit for approval';
+      alert(errorMessage);
     }
   };
 
@@ -887,11 +890,6 @@ const TaskDetailNew = () => {
               lastModified: originalFile.lastModified
             })
           : compressedFile;
-        
-        // Debug: Log what we're sending
-        console.log('[Upload] Original name:', originalFile.name);
-        console.log('[Upload] Compressed name:', compressedFile.name);
-        console.log('[Upload] Final file name:', fileToUpload.name);
         
         const data = new FormData();
         // Explicitly set filename as 3rd parameter to ensure multer receives correct originalname
@@ -1372,6 +1370,7 @@ const TaskDetailNew = () => {
             onComplete={submitForApproval}
             onStart={() => updateStatus('in_progress')}
             onBackToOpen={() => updateStatus('open')}
+            onDuplicate={() => setShowDuplicateModal(true)}
             approveBusy={approveBusy}
             rejectBusy={rejectBusy}
           />
@@ -1778,6 +1777,21 @@ const TaskDetailNew = () => {
         onConfirm={handleStopRecurring}
         isLoading={stopRecurringBusy}
         incompleteChildrenCount={incompleteChildrenCount}
+      />
+
+      <DuplicateTaskModal
+        isOpen={showDuplicateModal}
+        onClose={() => setShowDuplicateModal(false)}
+        taskId={id || ''}
+        currentProjectId={task?.project?.id}
+        currentFolderId={task?.folder?.id}
+        onSuccess={(duplicatedTask) => {
+          // Show success message with project name
+          const projectName = duplicatedTask.project?.name || 'selected project';
+          alert(`Task duplicated successfully to ${projectName}!`);
+          // Optionally navigate to the new task:
+          // navigate(`/tasks/${duplicatedTask.id}`);
+        }}
       />
 
       {/* Request Due Date Change Modal */}

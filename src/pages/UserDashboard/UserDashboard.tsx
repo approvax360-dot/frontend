@@ -5,6 +5,7 @@ import ConfidenceHeader from '../../components/executive/ConfidenceHeader';
 import SlaKpiCard from '../../components/executive/SlaKpiCard';
 import RiskAlertsPanel from '../../components/executive/RiskAlertsPanel';
 import SlaDrillDownModal from '../../components/executive/SlaDrillDownModal';
+import MomentumPanel from '../../components/momentum/MomentumPanel';
 
 interface SlaSummary {
   systemHealth: string;
@@ -78,6 +79,17 @@ interface DrillDownData {
   items: any[];
 }
 
+interface MomentumSummary {
+  windowDays: number;
+  totalSignals: number;
+  signalsByType: Record<string, number>;
+  badges: Array<{
+    badgeKey: string;
+    badgeName: string;
+    earnedAt: string;
+  }>;
+}
+
 const UserDashboard = () => {
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
@@ -90,12 +102,28 @@ const UserDashboard = () => {
   const [resubmissionTasks, setResubmissionTasks] = useState<any[] | null>(null);
   const [unacknowledgedReminders, setUnacknowledgedReminders] = useState<{ items: any[]; maxDaysSince: number } | null>(null);
   const [tasksNotTouched, setTasksNotTouched] = useState<any[] | null>(null);
+  const [momentumSummary, setMomentumSummary] = useState<MomentumSummary | null>(null);
   const [drillDownData, setDrillDownData] = useState<DrillDownData | null>(null);
   const [showDrillDown, setShowDrillDown] = useState(false);
 
   const fetchAllData = async () => {
     try {
       setLoading(true);
+      
+      // Use Promise.allSettled to handle individual failures gracefully
+      const results = await Promise.allSettled([
+        api.userDashboard.getSlaSummary(),
+        api.userDashboard.getOpenBeyondSla(),
+        api.userDashboard.getOverdue(),
+        api.userDashboard.getPendingApprovals(),
+        api.userDashboard.getPendingDocs(),
+        api.userDashboard.getResubmissionTasks(),
+        api.userDashboard.getUnacknowledgedReminders(),
+        api.userDashboard.getTasksNotTouched(),
+        api.momentum.getSummary(),
+      ]);
+
+      // Handle each result individually
       const [
         slaSummaryRes,
         openBeyondSlaRes,
@@ -105,28 +133,67 @@ const UserDashboard = () => {
         resubmissionRes,
         unacknowledgedRes,
         notTouchedRes,
-      ] = await Promise.all([
-        api.userDashboard.getSlaSummary(),
-        api.userDashboard.getOpenBeyondSla(),
-        api.userDashboard.getOverdue(),
-        api.userDashboard.getPendingApprovals(),
-        api.userDashboard.getPendingDocs(),
-        api.userDashboard.getResubmissionTasks(),
-        api.userDashboard.getUnacknowledgedReminders(),
-        api.userDashboard.getTasksNotTouched(),
-      ]);
+        momentumRes,
+      ] = results;
 
-      setSlaSummary(slaSummaryRes.data);
-      setOpenBeyondSla(openBeyondSlaRes.data);
-      setOverdue(overdueRes.data);
-      setPendingApprovals(pendingApprovalsRes.data);
-      setPendingDocs(pendingDocsRes.data);
-      setResubmissionTasks(resubmissionRes.data?.items || []);
-      setUnacknowledgedReminders({
-        items: unacknowledgedRes.data?.items || [],
-        maxDaysSince: unacknowledgedRes.data?.maxDaysSince || 0,
-      });
-      setTasksNotTouched(notTouchedRes.data?.items || []);
+      if (slaSummaryRes.status === 'fulfilled') {
+        setSlaSummary(slaSummaryRes.value.data);
+      } else {
+        console.error('[UserDashboard] Failed to fetch SLA summary:', slaSummaryRes.reason);
+      }
+
+      if (openBeyondSlaRes.status === 'fulfilled') {
+        setOpenBeyondSla(openBeyondSlaRes.value.data);
+      } else {
+        console.error('[UserDashboard] Failed to fetch open beyond SLA:', openBeyondSlaRes.reason);
+      }
+
+      if (overdueRes.status === 'fulfilled') {
+        setOverdue(overdueRes.value.data);
+      } else {
+        console.error('[UserDashboard] Failed to fetch overdue:', overdueRes.reason);
+      }
+
+      if (pendingApprovalsRes.status === 'fulfilled') {
+        setPendingApprovals(pendingApprovalsRes.value.data);
+      } else {
+        console.error('[UserDashboard] Failed to fetch pending approvals:', pendingApprovalsRes.reason);
+      }
+
+      if (pendingDocsRes.status === 'fulfilled') {
+        setPendingDocs(pendingDocsRes.value.data);
+      } else {
+        console.error('[UserDashboard] Failed to fetch pending docs:', pendingDocsRes.reason);
+      }
+
+      if (resubmissionRes.status === 'fulfilled') {
+        setResubmissionTasks(resubmissionRes.value.data?.items || []);
+      } else {
+        console.error('[UserDashboard] Failed to fetch resubmission tasks:', resubmissionRes.reason);
+      }
+
+      if (unacknowledgedRes.status === 'fulfilled') {
+        setUnacknowledgedReminders({
+          items: unacknowledgedRes.value.data?.items || [],
+          maxDaysSince: unacknowledgedRes.value.data?.maxDaysSince || 0,
+        });
+      } else {
+        console.error('[UserDashboard] Failed to fetch unacknowledged reminders:', unacknowledgedRes.reason);
+      }
+
+      if (notTouchedRes.status === 'fulfilled') {
+        setTasksNotTouched(notTouchedRes.value.data?.items || []);
+      } else {
+        console.error('[UserDashboard] Failed to fetch tasks not touched:', notTouchedRes.reason);
+      }
+
+      if (momentumRes.status === 'fulfilled') {
+        setMomentumSummary(momentumRes.value.data || null);
+      } else {
+        console.error('[UserDashboard] Failed to fetch momentum summary:', momentumRes.reason);
+        setMomentumSummary(null);
+      }
+
       setLastRefresh(new Date());
     } catch (error: any) {
       console.error('Failed to fetch user dashboard:', error);
@@ -316,6 +383,11 @@ const UserDashboard = () => {
             color="red"
             onClick={() => handleKpiClick('tasks-not-touched', { items: tasksNotTouched || [] })}
           />
+        </div>
+
+        {/* Momentum Panel */}
+        <div className="mb-8">
+          <MomentumPanel summary={momentumSummary} loading={loading} />
         </div>
 
         {/* Risk Alerts Panel */}

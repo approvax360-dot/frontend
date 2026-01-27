@@ -130,7 +130,24 @@ const SubtaskDetailPage: React.FC = () => {
       showToast('Subtask started successfully!', 'success');
     } catch (error: any) {
       console.error('Failed to start subtask:', error);
-      showToast(error.response?.data?.error || 'Failed to start subtask', 'error');
+      // Show detailed error message from backend (includes blocking details)
+      const errorData = error.response?.data || {};
+      let errorMessage = errorData.message || errorData.error || 'Failed to start subtask';
+      
+      // If there's a reason and blockedBy info, include it
+      if (errorData.reason) {
+        errorMessage = `${errorMessage}: ${errorData.reason}`;
+        if (errorData.blockedBy && errorData.blockedBy.length > 0) {
+          errorMessage += `\nBlocked by: ${errorData.blockedBy.join(', ')}`;
+        }
+      }
+      
+      // Use alert for detailed messages (toast might truncate)
+      if (errorData.blockedBy || errorData.reason) {
+        alert(errorMessage);
+      } else {
+        showToast(errorMessage, 'error');
+      }
     } finally {
       setStartBusy(false);
     }
@@ -146,7 +163,24 @@ const SubtaskDetailPage: React.FC = () => {
       showToast('Subtask completed successfully!', 'success');
     } catch (error: any) {
       console.error('Failed to complete subtask:', error);
-      showToast(error.response?.data?.error || 'Failed to complete subtask', 'error');
+      // Show detailed error message from backend (includes blocking details)
+      const errorData = error.response?.data || {};
+      let errorMessage = errorData.message || errorData.error || 'Failed to complete subtask';
+      
+      // If there's a reason and blockedBy info, include it
+      if (errorData.reason) {
+        errorMessage = `${errorMessage}: ${errorData.reason}`;
+        if (errorData.blockedBy && errorData.blockedBy.length > 0) {
+          errorMessage += `\nBlocked by: ${errorData.blockedBy.join(', ')}`;
+        }
+      }
+      
+      // Use alert for detailed messages (toast might truncate)
+      if (errorData.blockedBy || errorData.reason) {
+        alert(errorMessage);
+      } else {
+        showToast(errorMessage, 'error');
+      }
     } finally {
       setCompleteBusy(false);
     }

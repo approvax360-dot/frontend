@@ -6,6 +6,7 @@ import SlaKpiCard from '../../components/executive/SlaKpiCard';
 import DepartmentHealthMatrix from '../../components/executive/DepartmentHealthMatrix';
 import RiskAlertsPanel from '../../components/executive/RiskAlertsPanel';
 import SlaDrillDownModal from '../../components/executive/SlaDrillDownModal';
+import MomentumPanel from '../../components/momentum/MomentumPanel';
 
 interface SlaSummary {
   systemHealth: string;
@@ -397,6 +398,11 @@ const ExecutiveDashboard = () => {
               onAlertClick={handleKpiClick}
             />
           </div>
+        </div>
+
+        {/* Momentum Panel - Below Control Tower */}
+        <div className="mt-8">
+          <MomentumPanel />
         </div>
       </main>
 

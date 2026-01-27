@@ -168,10 +168,7 @@ const ERNEChatCreator: React.FC<ERNEChatCreatorProps> = ({ isOpen, onClose, onTa
       const data = response.data;
       // Always update sessionId if provided (even if we already have one, in case it changed)
       if (data.sessionId) {
-        console.log('[ERNE] Setting sessionId:', data.sessionId);
         setSessionId(data.sessionId);
-      } else {
-        console.warn('[ERNE] No sessionId in response:', data);
       }
 
       setSlots(data.slots || null);
@@ -295,9 +292,7 @@ const ERNEChatCreator: React.FC<ERNEChatCreatorProps> = ({ isOpen, onClose, onTa
     setError(null);
 
     try {
-      console.log('[ERNE] Confirming with sessionId:', sessionId);
       const checklistItems = selectedChecklistItems.map((title) => ({ title, assigneeId: undefined }));
-      console.log('[ERNE] Checklist items:', checklistItems);
       const response = await api.erne.confirmConversational(sessionId, checklistItems);
       onTaskCreated(response.data.id);
       handleClose();

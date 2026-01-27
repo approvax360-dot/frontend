@@ -112,7 +112,9 @@ const TaskDetail = () => {
       alert('Task completed and sent for approval');
       await Promise.all([fetchTask(), fetchTimeline()]);
     } catch (error: any) {
-      alert(error.response?.data?.error || 'Failed to complete task');
+      // Show detailed error message from backend (includes blocked subtasks details)
+      const errorMessage = error.response?.data?.message || error.response?.data?.error || 'Failed to complete task';
+      alert(errorMessage);
     }
   };
 

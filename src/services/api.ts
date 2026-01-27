@@ -170,6 +170,10 @@ const api = {
     getTasksNotTouched: () => api.get('/user-dashboard/tasks-not-touched'),
   },
 
+  momentum: {
+    getSummary: () => api.get('/momentum/me'),
+  },
+
   // InfoDesk APIs
   infodesk: {
     create: (data: any) => api.post('/infodesk', data),
@@ -200,6 +204,20 @@ const api = {
     
     confirmConversational: (sessionId: string, checklistItems: Array<{ title: string; assigneeId?: string }>) =>
       api.post('/erne/confirm-conversational', { sessionId, checklistItems }),
+  },
+
+  // Tasks APIs
+  tasks: {
+    duplicate: (
+      taskId: string,
+      options?: {
+        projectId?: string;
+        folderId?: string;
+        includeSubtasks?: boolean;
+        resetDates?: boolean;
+        resetStatus?: boolean;
+      }
+    ) => api.post(`/tasks/${taskId}/duplicate`, options || {}),
   },
 };
 

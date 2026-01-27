@@ -9,6 +9,7 @@ interface ActionButtonsProps {
   onComplete: () => void;
   onStart: () => void;
   onBackToOpen: () => void;
+  onDuplicate?: () => void;
   approveBusy?: boolean;
   rejectBusy?: boolean;
 }
@@ -40,6 +41,7 @@ export default function ActionButtons({
   onComplete,
   onStart,
   onBackToOpen,
+  onDuplicate,
   approveBusy = false,
   rejectBusy = false,
 }: ActionButtonsProps) {
@@ -148,6 +150,27 @@ export default function ActionButtons({
                       <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
                       Forward…
                     </button>
+                  </>
+                )}
+                {/* Duplicate option - available for all statuses */}
+                {onDuplicate && (
+                  <>
+                    {(task.status === 'open' || task.status === 'in_progress' || task.status === 'overdue' || task.status === 'pending_approval' || task.status === 'completed' || task.status === 'rejected') && (
+                      <>
+                        {task.status !== 'open' && (
+                          <div className="px-3 py-2 text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                            Task actions
+                          </div>
+                        )}
+                        <button
+                          onClick={() => { setMenuOpen(false); onDuplicate(); }}
+                          className="inline-flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-700"
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+                          Duplicate to…
+                        </button>
+                      </>
+                    )}
                   </>
                 )}
               </div>

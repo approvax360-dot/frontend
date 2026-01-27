@@ -316,11 +316,6 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onStatusChange, isE
   const hasSubtasks = task._count?.subtasks && task._count.subtasks > 0;
 
   useEffect(() => {
-    // #region agent log
-    const logData = {location:'TasksTableView.tsx:TitleCell:useEffect',message:'Task data updated',data:{taskId:task.id,status:task.status,isCompleted,title:task.title},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'F'};
-    console.log('[DEBUG] TitleCell useEffect:', logData);
-    fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData)}).catch(()=>{});
-    // #endregion
     // Only sync when not focused to prevent interrupting user typing
     if (!isFocused) {
     setValue(task.title);
@@ -349,21 +344,10 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onStatusChange, isE
     !task.reminderAcknowledgedAt; // Check if not yet acknowledged
 
   const handleCheckboxChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    // #region agent log
-    const logData = {location:'TasksTableView.tsx:handleCheckboxChange',message:'Checkbox clicked',data:{taskId:task.id,currentStatus:task.status,checked:e.target.checked,isCompleted},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'};
-    console.log('[DEBUG] Checkbox clicked:', logData);
-    fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData)}).catch(()=>{});
-    // #endregion
     if (!canEdit || !onStatusChange) {
-      console.log('[DEBUG] Checkbox change blocked:', { canEdit, hasOnStatusChange: !!onStatusChange });
       return;
     }
     const newStatus = e.target.checked ? 'completed' : 'open';
-    // #region agent log
-    const logData2 = {location:'TasksTableView.tsx:handleCheckboxChange',message:'Calling onStatusChange',data:{taskId:task.id,newStatus,currentStatus:task.status},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'};
-    console.log('[DEBUG] Calling onStatusChange:', logData2);
-    fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData2)}).catch(()=>{});
-    // #endregion
     onStatusChange(newStatus);
   };
 
@@ -409,9 +393,6 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onStatusChange, isE
               isCompleted && 'bg-purple-600 border-purple-600',
               busy && 'opacity-50 cursor-not-allowed'
             )}
-            // #region agent log
-            onFocus={() => fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'TasksTableView.tsx:checkbox',message:'Checkbox focused',data:{taskId:task.id,isCompleted,currentStatus:task.status},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{})}
-            // #endregion
           />
         )}
         {/* Recurring task icons (existing) */}
@@ -1157,7 +1138,6 @@ const TasksTableView = () => {
       setLastSavedField((prev) => ({ ...prev, [taskId]: fieldKey }));
       enqueueSnackbar('Task updated', { variant: 'success' });
     } catch (error: any) {
-      console.error('Failed to update task', error);
       enqueueSnackbar(error.response?.data?.error || 'Failed to update task', { variant: 'error' });
     } finally {
       setSavingMap((prev) => ({ ...prev, [taskId]: null }));
@@ -1165,36 +1145,15 @@ const TasksTableView = () => {
   };
 
   const updateStatus = async (taskId: string, status: string) => {
-    // #region agent log
-    const logData = {location:'TasksTableView.tsx:updateStatus',message:'updateStatus called',data:{taskId,status},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'};
-    console.log('[DEBUG] updateStatus called:', logData);
-    fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData)}).catch(()=>{});
-    // #endregion
     setSavingMap((prev) => ({ ...prev, [taskId]: 'status' }));
     setLastSavedField((prev) => ({ ...prev, [taskId]: null }));
     try {
       const response = await api.patch(`/tasks/${taskId}/status`, { status });
-      // #region agent log
-      const logData2 = {location:'TasksTableView.tsx:updateStatus',message:'API call successful',data:{taskId,status,responseStatus:response.status,responseData:response.data},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'};
-      console.log('[DEBUG] API call successful:', logData2);
-      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData2)}).catch(()=>{});
-      // #endregion
       // Invalidate tasks cache to refetch fresh data
       queryClient.invalidateQueries(['tasks']);
-      // #region agent log
-      const logData3 = {location:'TasksTableView.tsx:updateStatus',message:'Cache invalidated',data:{taskId,status},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'D'};
-      console.log('[DEBUG] Cache invalidated:', logData3);
-      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData3)}).catch(()=>{});
-      // #endregion
       setLastSavedField((prev) => ({ ...prev, [taskId]: 'status' }));
       enqueueSnackbar('Status updated', { variant: 'success' });
     } catch (error: any) {
-      // #region agent log
-      const logData4 = {location:'TasksTableView.tsx:updateStatus',message:'API call failed',data:{taskId,status,error:error.message,errorResponse:error.response?.data},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'E'};
-      console.log('[DEBUG] API call failed:', logData4);
-      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(logData4)}).catch(()=>{});
-      // #endregion
-      console.error('Failed to update status', error);
       enqueueSnackbar(error.response?.data?.error || 'Failed to update status', { variant: 'error' });
     } finally {
       setSavingMap((prev) => ({ ...prev, [taskId]: null }));
@@ -1211,7 +1170,6 @@ const TasksTableView = () => {
       setLastSavedField((prev) => ({ ...prev, [taskId]: 'assignee' }));
       enqueueSnackbar('Assignee updated', { variant: 'success' });
     } catch (error: any) {
-      console.error('Failed to update assignee', error);
       enqueueSnackbar(error.response?.data?.error || 'Failed to update assignee', { variant: 'error' });
     } finally {
       setSavingMap((prev) => ({ ...prev, [taskId]: null }));
@@ -1243,7 +1201,6 @@ const TasksTableView = () => {
       setLastSavedField((prev) => ({ ...prev, [taskId]: 'startDate' }));
       enqueueSnackbar('Start date updated', { variant: 'success' });
     } catch (error: any) {
-      console.error('Failed to update start date', error);
       enqueueSnackbar(error.response?.data?.error || 'Failed to update start date', { variant: 'error' });
     } finally {
       setSavingMap((prev) => ({ ...prev, [taskId]: null }));
@@ -1275,7 +1232,6 @@ const TasksTableView = () => {
       setLastSavedField((prev) => ({ ...prev, [taskId]: 'dueDate' }));
       enqueueSnackbar('Due date updated', { variant: 'success' });
     } catch (error: any) {
-      console.error('Failed to update due date', error);
       enqueueSnackbar(error.response?.data?.error || 'Failed to update due date', { variant: 'error' });
     } finally {
       setSavingMap((prev) => ({ ...prev, [taskId]: null }));
@@ -1293,7 +1249,6 @@ const TasksTableView = () => {
       setLastSavedField((prev) => ({ ...prev, [taskId]: 'flag' }));
       enqueueSnackbar('Flag updated', { variant: 'success' });
     } catch (error: any) {
-      console.error('Failed to update flag', error);
       enqueueSnackbar(error.response?.data?.error || 'Failed to update flag', { variant: 'error' });
     } finally {
       setSavingMap((prev) => ({ ...prev, [taskId]: null }));
@@ -1308,7 +1263,6 @@ const TasksTableView = () => {
       queryClient.invalidateQueries(['tasks']);
       enqueueSnackbar('Task deleted', { variant: 'success' });
     } catch (error: any) {
-      console.error('Failed to delete task', error);
       enqueueSnackbar(error.response?.data?.error || 'Failed to delete task', { variant: 'error' });
     }
   };

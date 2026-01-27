@@ -92,8 +92,6 @@ export default function ERNEHybrid({ isOpen, onClose }: ERNEHybridProps) {
     suggestions?: Array<{ title: string; confidence: number }>
   ) => {
     validateTransition(mode, 'LOCKED_PROPOSAL');
-    console.log('[ERNE] Transition: CONVERSATIONAL → LOCKED_PROPOSAL');
-    
     setMode('LOCKED_PROPOSAL');
     setSessionId(newSessionId);
     setSlots(newSlots);
@@ -103,8 +101,6 @@ export default function ERNEHybrid({ isOpen, onClose }: ERNEHybridProps) {
 
   const enterDeterministic = () => {
     validateTransition(mode, 'DETERMINISTIC');
-    console.log('[ERNE] Transition: LOCKED_PROPOSAL → DETERMINISTIC');
-    
     setMode('DETERMINISTIC');
   };
 
@@ -117,7 +113,6 @@ export default function ERNEHybrid({ isOpen, onClose }: ERNEHybridProps) {
     if (!confirmed) return;
     
     validateTransition(mode, 'CONVERSATIONAL');
-    console.log('[ERNE] Transition:', mode, '→ CONVERSATIONAL (regenerate)');
     
     // Reset to fresh state
     setMode('CONVERSATIONAL');
@@ -128,7 +123,6 @@ export default function ERNEHybrid({ isOpen, onClose }: ERNEHybridProps) {
   };
 
   const handleTaskCreated = (taskId: string) => {
-    console.log('[ERNE] Task created:', taskId);
     onClose();
     navigate(`/tasks/${taskId}`);
   };
