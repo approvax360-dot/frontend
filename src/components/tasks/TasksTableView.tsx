@@ -91,6 +91,13 @@ type TaskRow = {
   updatedAt: string;
   canEdit?: boolean;
   creatorId?: string;
+  creator?: { 
+    id: string; 
+    name: string; 
+    email: string;
+  } | null;
+  actualStartDate?: string | null;
+  actualSubmissionDate?: string | null;
   assignee?: { 
     id: string; 
     name: string; 
@@ -755,6 +762,10 @@ const TasksTableView = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize] = useState(50); // Load 50 tasks at a time for better initial experience
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
+  const [meMode, setMeMode] = useState(() => {
+    const saved = localStorage.getItem('taskflow-me-mode');
+    return saved === 'true';
+  });
   const lastScrollY = useRef(0);
 
   const toggleRowExpansion = useCallback((taskId: string) => {
@@ -803,6 +814,7 @@ const TasksTableView = () => {
       showChildTasksOnly: filterStore.showChildTasksOnly,
       showPendingRemindersOnly: filterStore.showPendingRemindersOnly,
       search: filterStore.searchQuery && filterStore.searchQuery.trim().length > 0 ? filterStore.searchQuery.trim() : undefined,
+      meMode: meMode,
     },
     {
       staleTime: 30 * 1000, // 30 seconds
@@ -972,11 +984,24 @@ const TasksTableView = () => {
 
   // Infinite scroll removed - using pagination UI only
 
+  // Manual refresh function (for refresh button)
+  const refreshTasks = useCallback(() => {
+    queryClient.invalidateQueries(['tasks']);
+    queryClient.invalidateQueries(['users']);
+  }, [queryClient]);
+
+  // Toggle Me Mode
+  const toggleMeMode = useCallback(() => {
+    const newMode = !meMode;
+    setMeMode(newMode);
+    localStorage.setItem('taskflow-me-mode', String(newMode));
+  }, [meMode]);
+
   // Reset to page 1 when filters or project/folder selection changes
   useEffect(() => {
     setCurrentPage(1);
     // React Query will automatically refetch when query key changes
-  }, [selectedProjectId, selectedFolderId, filterStore.selectedStatuses, filterStore.selectedAssignees, filterStore.searchQuery, filterStore.selectedFlags, filterStore.startDateFrom, filterStore.startDateTo, filterStore.dueDateFrom, filterStore.dueDateTo]);
+  }, [selectedProjectId, selectedFolderId, filterStore.selectedStatuses, filterStore.selectedAssignees, filterStore.searchQuery, filterStore.selectedFlags, filterStore.startDateFrom, filterStore.startDateTo, filterStore.dueDateFrom, filterStore.dueDateTo, meMode]);
 
   const visibleColumnOrder = useMemo(() => {
     return storedColumns
@@ -1409,6 +1434,84 @@ const TasksTableView = () => {
           );
         },
       }),
+      columnHelper.accessor((row) => row.creator?.name || '', {
+        id: 'creator',
+        header: () => 'Creator',
+        size: columnSizing.creator ?? 150,
+        cell: (info) => {
+          const task = info.row.original;
+          if (!task.creator) {
+            return <span className="text-sm text-slate-600 dark:text-slate-400">—</span>;
+          }
+          return (
+            <div className="flex items-center gap-2">
+              <div className="flex h-6 w-6 items-center justify-center rounded-full bg-purple-100 text-xs font-semibold text-purple-700 dark:bg-purple-900/30 dark:text-purple-400">
+                {task.creator.name.charAt(0).toUpperCase()}
+              </div>
+              <span className="text-sm text-slate-900 dark:text-slate-200 truncate">{task.creator.name}</span>
+            </div>
+          );
+        },
+      }),
+      columnHelper.accessor('actualStartDate', {
+        id: 'actualStartDate',
+        header: () => 'Actual Start',
+        size: columnSizing.actualStartDate ?? 150,
+        cell: (info) => {
+          const task = info.row.original;
+          const dateValue = task.actualStartDate || task.startDate;
+          if (!dateValue) {
+            return <span className="text-sm text-slate-600 dark:text-slate-400">—</span>;
+          }
+          return (
+            <span className="text-sm text-slate-600 dark:text-slate-400">
+              {(() => {
+                try {
+                  const date = new Date(dateValue);
+                  if (isNaN(date.getTime())) return '—';
+                  return new Intl.DateTimeFormat('en-US', {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  }).format(date);
+                } catch {
+                  return '—';
+                }
+              })()}
+            </span>
+          );
+        },
+      }),
+      columnHelper.accessor('actualSubmissionDate', {
+        id: 'actualSubmissionDate',
+        header: () => 'Actual Submission',
+        size: columnSizing.actualSubmissionDate ?? 180,
+        cell: (info) => {
+          const task = info.row.original;
+          const dateValue = task.actualSubmissionDate || 
+            (task.status === 'completed' ? task.updatedAt : null);
+          if (!dateValue) {
+            return <span className="text-sm text-slate-600 dark:text-slate-400">—</span>;
+          }
+          return (
+            <span className="text-sm text-slate-600 dark:text-slate-400">
+              {(() => {
+                try {
+                  const date = new Date(dateValue);
+                  if (isNaN(date.getTime())) return '—';
+                  return new Intl.DateTimeFormat('en-US', {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  }).format(date);
+                } catch {
+                  return '—';
+                }
+              })()}
+            </span>
+          );
+        },
+      }),
       columnHelper.accessor('latestComment', {
         id: 'latestComment',
         header: () => 'Latest Comment',
@@ -1724,6 +1827,9 @@ const TasksTableView = () => {
       }`}>
         <TasksToolbar 
           users={users} 
+          meMode={meMode}
+          onToggleMeMode={toggleMeMode}
+          onRefresh={refreshTasks}
           visibleCount={filteredTasks.length}
           totalCount={totalTasks}
           loadedCount={tasks.length}

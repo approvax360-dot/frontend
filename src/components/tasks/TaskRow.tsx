@@ -30,6 +30,13 @@ interface Task {
     departmentId?: string | null;
     department?: { id: string; name: string } | null;
   };
+  creator?: {
+    id: string;
+    name: string;
+    email: string;
+  };
+  actualStartDate?: string | null;
+  actualSubmissionDate?: string | null;
   project?: {
     id: string;
     name: string;
@@ -429,8 +436,36 @@ const TaskRow = ({ task, columns, isExpanded, onToggleExpand, isSubtask }: TaskR
 
       case 'creator':
         return (
+          <div className="flex items-center gap-2">
+            {task.creator ? (
+              <>
+                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-purple-100 text-xs font-semibold text-purple-700 dark:bg-purple-900/30 dark:text-purple-400">
+                  {task.creator.name.charAt(0).toUpperCase()}
+                </div>
+                <span className="truncate text-sm text-slate-700 dark:text-slate-300">
+                  {task.creator.name}
+                </span>
+              </>
+            ) : (
+              <span className="text-slate-400 text-sm">—</span>
+            )}
+          </div>
+        );
+
+      case 'actualStartDate':
+        const actualStartValue = task.actualStartDate || task.startDate;
+        return (
           <span className="text-sm text-slate-600 dark:text-slate-400">
-            {(task as any).creator?.name || (task as any).createdBy?.name || '—'}
+            {formatDate(actualStartValue)}
+          </span>
+        );
+
+      case 'actualSubmissionDate':
+        const actualSubmissionValue = task.actualSubmissionDate || 
+          (task.status === 'completed' ? task.updatedAt : null);
+        return (
+          <span className="text-sm text-slate-600 dark:text-slate-400">
+            {formatDate(actualSubmissionValue)}
           </span>
         );
 

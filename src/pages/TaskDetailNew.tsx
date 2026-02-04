@@ -46,6 +46,9 @@ interface Task {
   amount?: number | null;
   requiresResubmission?: boolean;
   rejectionReason?: string | null;
+  subtasksReviewed?: boolean;
+  subtasksReviewedAt?: string | null;
+  subtasksReviewedBy?: TaskUser | null;
   createdAt: string;
   updatedAt: string;
   creator: TaskUser;
@@ -360,6 +363,9 @@ const TaskDetailNew = () => {
   const [dueDateRequestNewDate, setDueDateRequestNewDate] = useState<Date | null>(null);
   const [showCreateSubtaskModal, setShowCreateSubtaskModal] = useState(false);
   const [refreshSubtasks, setRefreshSubtasks] = useState(0);
+  const [reviewSubtasksBusy, setReviewSubtasksBusy] = useState(false);
+  const [subtasks, setSubtasks] = useState<any[]>([]);
+  const [subtasksLoading, setSubtasksLoading] = useState(false);
   const [dueDateRequestReason, setDueDateRequestReason] = useState('');
   const [dueDateRequestBusy, setDueDateRequestBusy] = useState(false);
   const [dueDateChangeRequests, setDueDateChangeRequests] = useState<any[]>([]);
@@ -407,13 +413,20 @@ const TaskDetailNew = () => {
     const loadInitial = async () => {
       try {
         setIsLoading(true);
-        await Promise.all([fetchTask(), fetchTimeline(), fetchAttachments(), fetchUsers(), fetchApprovers(), fetchApprovalBucket(), fetchChecklistItems(), fetchDueDateChangeRequests()]);
+        await Promise.all([fetchTask(), fetchTimeline(), fetchAttachments(), fetchUsers(), fetchApprovers(), fetchApprovalBucket(), fetchChecklistItems(), fetchDueDateChangeRequests(), fetchSubtasks()]);
       } finally {
         setIsLoading(false);
       }
     };
     loadInitial();
   }, [id]);
+
+  // Refetch subtasks when refreshSubtasks changes
+  useEffect(() => {
+    if (id) {
+      fetchSubtasks();
+    }
+  }, [refreshSubtasks, id]);
 
   // Check for action parameter to open Add Approvers modal
   useEffect(() => {
@@ -442,6 +455,20 @@ const TaskDetailNew = () => {
       window.removeEventListener('openCreateSubtaskModal', handleOpenCreateSubtaskModal);
     };
   }, [id]);
+
+  const fetchSubtasks = async () => {
+    if (!id) return;
+    try {
+      setSubtasksLoading(true);
+      const response = await api.get(`/api/subtasks/tasks/${id}/subtasks`);
+      setSubtasks(response.data || []);
+    } catch (error) {
+      console.error('Failed to fetch subtasks:', error);
+      setSubtasks([]);
+    } finally {
+      setSubtasksLoading(false);
+    }
+  };
 
   const fetchTask = async () => {
     if (!id) return;
@@ -712,6 +739,22 @@ const TaskDetailNew = () => {
     return [];
   };
 
+  const handleReviewSubtasks = async () => {
+    if (!id || reviewSubtasksBusy) return;
+    
+    try {
+      setReviewSubtasksBusy(true);
+      await api.post(`/tasks/${id}/review-subtasks`);
+      await Promise.all([fetchTask(), fetchTimeline(), fetchSubtasks()]);
+      alert('✅ Subtasks reviewed successfully. You can now submit for approval.');
+    } catch (error: any) {
+      const errorMessage = error.response?.data?.message || error.response?.data?.error || 'Failed to review subtasks';
+      alert(`⚠️ ${errorMessage}`);
+    } finally {
+      setReviewSubtasksBusy(false);
+    }
+  };
+
   const submitForApproval = async () => {
     if (!id) return;
     
@@ -737,6 +780,15 @@ const TaskDetailNew = () => {
           alert(
             `⚠️ Cannot submit for approval: ${incompleteSubtasks.length} subtask(s) must be completed first.\n\n` +
             `Incomplete subtasks:\n${incompleteSubtasks.map((s: any) => `• ${s.title}`).join('\n')}`
+          );
+          return;
+        }
+        
+        // Check if subtasks have been reviewed (if task requires approval)
+        if (task?.approvalType && task.approvalType !== 'none' && !task.subtasksReviewed) {
+          alert(
+            '⚠️ Cannot submit for approval: Subtasks must be reviewed first.\n\n' +
+            'Please review all completed subtasks using the "Review Subtasks" button before submitting for approval.'
           );
           return;
         }
@@ -1576,6 +1628,95 @@ const TaskDetailNew = () => {
             currentUserId={user?.userId}
             isAdmin={isAdmin}
           />
+
+          {/* Subtask Review Section - Show when all subtasks are completed but not reviewed */}
+          {(() => {
+            if (!task || !subtasks || subtasks.length === 0) return null;
+            
+            const allSubtasksCompleted = subtasks.every((s: any) => s.status === 'completed');
+            const needsReview = allSubtasksCompleted && task.approvalType && task.approvalType !== 'none' && !task.subtasksReviewed;
+            const isTaskOwner = task.assignee?.id === user?.id;
+            
+            if (needsReview && isTaskOwner) {
+              return (
+                <div className="rounded-2xl border-2 border-amber-200 bg-gradient-to-br from-amber-50 to-yellow-50/60 p-4 sm:p-6 shadow-sm dark:border-amber-800/50 dark:from-amber-900/20 dark:to-yellow-900/20">
+                  <div className="flex items-start gap-4">
+                    <div className="flex-shrink-0">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/40">
+                        <svg
+                          className="h-6 w-6 text-amber-600 dark:text-amber-400"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth={2}
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
+                          />
+                        </svg>
+                      </div>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h3 className="text-base font-semibold text-amber-900 dark:text-amber-100">
+                        Review Required
+                      </h3>
+                      <p className="mt-1 text-sm text-amber-700 dark:text-amber-300">
+                        All {subtasks.length} subtask(s) are completed. Please review them before submitting for approval.
+                      </p>
+                      <div className="mt-4">
+                        <button
+                          onClick={handleReviewSubtasks}
+                          disabled={reviewSubtasksBusy}
+                          className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed dark:bg-amber-700 dark:hover:bg-amber-600"
+                        >
+                          {reviewSubtasksBusy ? (
+                            <>
+                              <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                              </svg>
+                              Reviewing...
+                            </>
+                          ) : (
+                            <>
+                              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                              </svg>
+                              Review Subtasks
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+            
+            if (task.subtasksReviewed && task.subtasksReviewedBy) {
+              return (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 sm:p-6 dark:border-emerald-800/50 dark:bg-emerald-900/20">
+                  <div className="flex items-center gap-3">
+                    <svg className="h-5 w-5 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <div>
+                      <p className="text-sm font-medium text-emerald-900 dark:text-emerald-100">
+                        Subtasks Reviewed
+                      </p>
+                      <p className="text-xs text-emerald-700 dark:text-emerald-300">
+                        Reviewed by {task.subtasksReviewedBy.name} {task.subtasksReviewedAt ? `on ${format(new Date(task.subtasksReviewedAt), 'MMM d, yyyy')}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+            
+            return null;
+          })()}
 
           <SectionCard title="Attachments" subtitle="Share invoices, briefs, or other context.">
             <div className="space-y-3 sm:space-y-4">

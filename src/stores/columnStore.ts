@@ -29,10 +29,13 @@ const DEFAULT_COLUMNS: ColumnConfig[] = [
   { key: 'flag', label: 'Flag', visible: true, width: 120, order: 3 },
   { key: 'startDate', label: 'Start Date', visible: true, width: 120, order: 4 },
   { key: 'dueDate', label: 'End Date', visible: true, width: 120, order: 5 },
-  { key: 'latestComment', label: 'Latest Comment', visible: true, width: 250, order: 6 },
-  { key: 'project', label: 'Project', visible: true, width: 140, order: 7 },
-  { key: 'updatedAt', label: 'Updated', visible: true, width: 160, order: 8 },
-  { key: 'actions', label: 'Actions', visible: true, width: 140, order: 9 },
+  { key: 'creator', label: 'Creator', visible: true, width: 150, order: 5.5 },
+  { key: 'actualStartDate', label: 'Actual Start Date', visible: true, width: 150, order: 6 },
+  { key: 'actualSubmissionDate', label: 'Actual Submission Date', visible: true, width: 180, order: 7 },
+  { key: 'latestComment', label: 'Latest Comment', visible: true, width: 250, order: 8 },
+  { key: 'project', label: 'Project', visible: true, width: 140, order: 9 },
+  { key: 'updatedAt', label: 'Updated', visible: true, width: 160, order: 10 },
+  { key: 'actions', label: 'Actions', visible: true, width: 140, order: 11 },
 ];
 
 export const useColumnStore = create<ColumnStore>()(

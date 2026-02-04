@@ -57,6 +57,7 @@ interface TasksQueryParams {
   showChildTasksOnly?: boolean;
   showPendingRemindersOnly?: boolean;
   search?: string;
+  meMode?: boolean;
 }
 
 interface TasksQueryResult {
@@ -99,6 +100,7 @@ export const useTasksQuery = (
     showChildTasksOnly = false,
     showPendingRemindersOnly = false,
     search,
+    meMode = false,
   } = params;
 
   const {
@@ -123,6 +125,7 @@ export const useTasksQuery = (
       showChildTasksOnly,
       showPendingRemindersOnly,
       search: search || null,
+      meMode,
     },
   ];
 
@@ -171,6 +174,10 @@ export const useTasksQuery = (
 
       if (search && search.trim().length > 0) {
         queryParams.search = search.trim();
+      }
+
+      if (meMode) {
+        queryParams.meMode = 'true';
       }
 
       const response = await api.get('/tasks', { params: queryParams });

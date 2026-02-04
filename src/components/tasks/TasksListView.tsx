@@ -82,6 +82,8 @@ interface Task {
     name: string;
     email: string;
   };
+  actualStartDate?: string | null;
+  actualSubmissionDate?: string | null;
   project?: {
     id: string;
     name: string;
@@ -202,6 +204,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       showChildTasksOnly: filters.showChildTasksOnly,
       showPendingRemindersOnly: filters.showPendingRemindersOnly,
       search: filters.searchQuery && filters.searchQuery.trim().length > 0 ? filters.searchQuery.trim() : undefined,
+      meMode: meMode,
     },
     {
       staleTime: 30 * 1000, // 30 seconds
@@ -302,7 +305,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     // Reset to page 1 when filters change
     setCurrentPage(1);
     // React Query will automatically refetch when query key changes
-  }, [selectedProjectId, selectedFolderId, filters.selectedStatuses, filters.selectedAssignees, filters.searchQuery]);
+  }, [selectedProjectId, selectedFolderId, filters.selectedStatuses, filters.selectedAssignees, filters.searchQuery, meMode]);
 
   // Manual refresh function (for refresh button)
   const refreshTasks = useCallback(() => {
@@ -363,14 +366,8 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   const filteredTasks = useMemo(() => {
     let result = [...combinedTasks];
 
-    // Me Mode filter - show only tasks assigned to or created by current user
-    if (meMode && user) {
-      result = result.filter(
-        (task) =>
-          task.assignee?.id === user.id || 
-          task.creator?.id === user.id
-      );
-    }
+    // Me Mode filtering is now done on the backend for correct pagination
+    // No need to filter here anymore
 
     // Search filter is now handled on the backend, so we don't need to filter here
     // The backend search already filters by title, description, and assignee name
@@ -449,7 +446,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     // No need for client-side filtering here
 
     return result;
-  }, [combinedTasks, filters, meMode, user]);
+  }, [combinedTasks, filters]);
 
 
   // Defensive check: ensure columns is an array before filtering
