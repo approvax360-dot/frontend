@@ -12,6 +12,9 @@ import { useToast } from '../hooks/useToast';
 import SectionCard from '../components/mom/SectionCard';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
+import { SubtaskReviewBadge } from '../components/subtasks/SubtaskReviewBadge';
+import { SubtaskReviewActions } from '../components/subtasks/SubtaskReviewActions';
+import { SubtaskReviewHistory } from '../components/subtasks/SubtaskReviewHistory';
 
 interface Attachment {
   id: string;
@@ -606,6 +609,93 @@ const SubtaskDetailPage: React.FC = () => {
                   <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-600 dark:text-slate-300">
                     {subtask.description}
                   </p>
+                </div>
+              )}
+
+              {/* Review Status Section — show when subtask has been submitted for review (any status) */}
+              {subtask.reviewStatus && subtask.reviewStatus !== 'not_submitted' && (
+                <div className="mt-4 sm:mt-6 pt-4 sm:pt-6 border-t border-slate-200 dark:border-slate-700">
+                  <div className="flex items-center justify-between mb-3">
+                    <p className="text-xs uppercase tracking-wide text-slate-400">Review Status</p>
+                    <SubtaskReviewBadge reviewStatus={subtask.reviewStatus} />
+                  </div>
+
+                  {/* Show review actions for task owner if pending review */}
+                  {subtask.reviewStatus === 'pending_review' && 
+                   subtask.parentTask?.assigneeId === user?.id && (
+                    <div className="mt-4">
+                      <SubtaskReviewActions
+                        subtaskId={subtask.id}
+                        subtaskTitle={subtask.title}
+                        onReviewComplete={() => {
+                          fetchSubtask();
+                          showToast('Review action completed', 'success');
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {/* Show reviewer info if approved */}
+                  {subtask.reviewStatus === 'approved' && subtask.reviewedByUser && (
+                    <div className="mt-3 rounded-md bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 p-3">
+                      <div className="flex items-start gap-2">
+                        <svg className="w-5 h-5 text-green-600 dark:text-green-400 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        <div className="flex-1">
+                          <p className="text-sm font-medium text-green-900 dark:text-green-100">
+                            Approved by {subtask.reviewedByUser.name}
+                          </p>
+                          {subtask.reviewedAt && (
+                            <p className="text-xs text-green-700 dark:text-green-300 mt-1">
+                              {format(new Date(subtask.reviewedAt), 'MMM d, yyyy h:mm a')}
+                            </p>
+                          )}
+                          {subtask.reviewComments && (
+                            <p className="text-sm text-green-800 dark:text-green-200 mt-2">
+                              "{subtask.reviewComments}"
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Show feedback if revision needed */}
+                  {subtask.reviewStatus === 'revision_needed' && subtask.reviewComments && (
+                    <div className="mt-3 rounded-md bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 p-3">
+                      <div className="flex items-start gap-2">
+                        <svg className="w-5 h-5 text-orange-600 dark:text-orange-400 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                        </svg>
+                        <div className="flex-1">
+                          <p className="text-sm font-medium text-orange-900 dark:text-orange-100">
+                            Changes Requested
+                            {(subtask.revisionCount ?? 0) > 0 && (
+                              <span className="ml-2 text-xs">
+                                (Revision {subtask.revisionCount})
+                              </span>
+                            )}
+                          </p>
+                          {subtask.reviewedByUser && (
+                            <p className="text-xs text-orange-700 dark:text-orange-300 mt-1">
+                              by {subtask.reviewedByUser.name}
+                            </p>
+                          )}
+                          <div className="mt-2 text-sm text-orange-800 dark:text-orange-200 bg-white dark:bg-orange-950/30 rounded p-2 border border-orange-200 dark:border-orange-800">
+                            {subtask.reviewComments}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Review History */}
+                  {subtask.reviewHistory && subtask.reviewHistory.length > 0 && (
+                    <div className="mt-4">
+                      <SubtaskReviewHistory reviewHistory={subtask.reviewHistory} />
+                    </div>
+                  )}
                 </div>
               )}
             </SectionCard>

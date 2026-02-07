@@ -8,7 +8,7 @@ export default function WebsiteFooter() {
           <div className="col-span-2 sm:col-span-1">
             <div className="text-sm font-semibold text-white">ApprovaX360</div>
             <p className="mt-2 text-sm text-slate-400">
-              Approvals, recurring work, and accountability—designed for fast teams.
+              Backward accountability, system memory, and closure by design.
             </p>
           </div>
           <div>
@@ -25,6 +25,9 @@ export default function WebsiteFooter() {
           <div>
             <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">Company</div>
             <div className="mt-3 space-y-2 text-sm">
+              <Link className="block text-slate-300 hover:text-white" to="/manifesto">
+                Manifesto
+              </Link>
               <Link className="block text-slate-300 hover:text-white" to="/security">
                 Security
               </Link>

@@ -20,10 +20,10 @@ export default function Features() {
     <div className="mx-auto max-w-[1440px] px-3 py-14 sm:px-4">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">Features</div>
-          <h1 className="mt-2 text-3xl font-semibold text-white">Everything you need to run approvals and recurring work.</h1>
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">System mechanics</div>
+          <h1 className="mt-2 text-3xl font-semibold text-white">Backward accountability in motion.</h1>
           <p className="mt-3 text-sm text-slate-300">
-            Built around the real workflow: assign → approve → track → repeat.
+            Pain, belief, system, outcome. The mechanics that make closure inevitable.
           </p>
         </div>
         <Link
@@ -36,39 +36,39 @@ export default function Features() {
 
       <div className="mt-10 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Section
-          title="Approvals"
-          desc="Bucket views, stages, and clear responsibility."
+          title="Backward Accountability(TM)"
+          desc="Closure must return to the Initiator."
           bullets={[
-            'Approval bucket for pending actions',
-            '360° routing or specific approvers',
-            'Activity logs for auditability',
+            'Forward flow moves freely across teams',
+            'Backward flow returns step by step',
+            'Initiator authority defines final closure',
           ]}
         />
         <Section
-          title="Recurring tasks + reminders"
-          desc="Automate repeat work with guardrails."
+          title="System Memory"
+          desc="Performance captured without opinion."
           bullets={[
-            'Daily/weekly/monthly recurrence rules',
-            'Weekly weekday selection + monthly day selection',
-            'Reminders are mutually exclusive with recurrence (prevents spam/duplication)',
+            'Execution signature built from real work',
+            'Friction index highlights slow points',
+            'Appraisals grounded in history, not debate',
           ]}
         />
         <Section
-          title="Task detail UX"
-          desc="All context in one place."
+          title="Silent Follow-Up"
+          desc="The system does the chasing."
           bullets={[
-            'Timeline + comments + mentions',
-            'Attachments and checklist support',
-            'Status controls with consistent labels',
+            'Automated reminders with acknowledgment',
+            'Return state visibility for every task',
+            'Closure loop prevents silent leaks',
           ]}
         />
         <Section
-          title="Admin controls"
-          desc="Scale across teams."
+          title="Culture Layer"
+          desc="Structure, not slogans."
           bullets={[
-            'Departments, roles, and permissions',
-            'Organization-level configuration',
-            'Super admin tools (where applicable)',
+            'Trust-by-design through routing',
+            'Clear audit trails for ownership',
+            'Consistent closure behavior at scale',
           ]}
         />
       </div>

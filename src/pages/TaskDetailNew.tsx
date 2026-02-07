@@ -48,7 +48,8 @@ interface Task {
   rejectionReason?: string | null;
   subtasksReviewed?: boolean;
   subtasksReviewedAt?: string | null;
-  subtasksReviewedBy?: TaskUser | null;
+  subtasksReviewedBy?: string | null;
+  subtasksReviewedByUser?: TaskUser | null;
   createdAt: string;
   updatedAt: string;
   creator: TaskUser;
@@ -460,7 +461,7 @@ const TaskDetailNew = () => {
     if (!id) return;
     try {
       setSubtasksLoading(true);
-      const response = await api.get(`/api/subtasks/tasks/${id}/subtasks`);
+      const response = await api.get(`/subtasks/tasks/${id}/subtasks`);
       setSubtasks(response.data || []);
     } catch (error) {
       console.error('Failed to fetch subtasks:', error);
@@ -770,7 +771,7 @@ const TaskDetailNew = () => {
     
     // ✅ Check if all subtasks are completed
     try {
-      const subtasksResponse = await api.get(`/api/subtasks/tasks/${id}/subtasks`);
+      const subtasksResponse = await api.get(`/subtasks/tasks/${id}/subtasks`);
       const subtasks = subtasksResponse.data;
       
       if (subtasks && subtasks.length > 0) {
@@ -1629,73 +1630,11 @@ const TaskDetailNew = () => {
             isAdmin={isAdmin}
           />
 
-          {/* Subtask Review Section - Show when all subtasks are completed but not reviewed */}
+          {/* Subtask Review Status - Show green confirmation when all subtasks are reviewed */}
           {(() => {
             if (!task || !subtasks || subtasks.length === 0) return null;
             
-            const allSubtasksCompleted = subtasks.every((s: any) => s.status === 'completed');
-            const needsReview = allSubtasksCompleted && task.approvalType && task.approvalType !== 'none' && !task.subtasksReviewed;
-            const isTaskOwner = task.assignee?.id === user?.id;
-            
-            if (needsReview && isTaskOwner) {
-              return (
-                <div className="rounded-2xl border-2 border-amber-200 bg-gradient-to-br from-amber-50 to-yellow-50/60 p-4 sm:p-6 shadow-sm dark:border-amber-800/50 dark:from-amber-900/20 dark:to-yellow-900/20">
-                  <div className="flex items-start gap-4">
-                    <div className="flex-shrink-0">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/40">
-                        <svg
-                          className="h-6 w-6 text-amber-600 dark:text-amber-400"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={2}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                          />
-                        </svg>
-                      </div>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h3 className="text-base font-semibold text-amber-900 dark:text-amber-100">
-                        Review Required
-                      </h3>
-                      <p className="mt-1 text-sm text-amber-700 dark:text-amber-300">
-                        All {subtasks.length} subtask(s) are completed. Please review them before submitting for approval.
-                      </p>
-                      <div className="mt-4">
-                        <button
-                          onClick={handleReviewSubtasks}
-                          disabled={reviewSubtasksBusy}
-                          className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed dark:bg-amber-700 dark:hover:bg-amber-600"
-                        >
-                          {reviewSubtasksBusy ? (
-                            <>
-                              <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                              </svg>
-                              Reviewing...
-                            </>
-                          ) : (
-                            <>
-                              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                              </svg>
-                              Review Subtasks
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            }
-            
-            if (task.subtasksReviewed && task.subtasksReviewedBy) {
+            if (task.subtasksReviewed && task.subtasksReviewedByUser) {
               return (
                 <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 sm:p-6 dark:border-emerald-800/50 dark:bg-emerald-900/20">
                   <div className="flex items-center gap-3">
@@ -1707,7 +1646,7 @@ const TaskDetailNew = () => {
                         Subtasks Reviewed
                       </p>
                       <p className="text-xs text-emerald-700 dark:text-emerald-300">
-                        Reviewed by {task.subtasksReviewedBy.name} {task.subtasksReviewedAt ? `on ${format(new Date(task.subtasksReviewedAt), 'MMM d, yyyy')}` : ''}
+                        Reviewed by {task.subtasksReviewedByUser.name} {task.subtasksReviewedAt ? `on ${format(new Date(task.subtasksReviewedAt), 'MMM d, yyyy')}` : ''}
                       </p>
                     </div>
                   </div>

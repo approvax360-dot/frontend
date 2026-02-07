@@ -54,9 +54,9 @@ export default function Pricing() {
     <div className="mx-auto max-w-[1440px] px-3 py-14 sm:px-4">
       <div>
         <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">Pricing</div>
-        <h1 className="mt-2 text-3xl font-semibold text-white">Simple plans that scale with your workflow.</h1>
+        <h1 className="mt-2 text-3xl font-semibold text-white">Plans that scale closure and accountability.</h1>
         <p className="mt-3 text-sm text-slate-300">
-          Start small, then expand across departments and approval flows.
+          Start small, then expand across teams without losing system memory.
         </p>
       </div>
 

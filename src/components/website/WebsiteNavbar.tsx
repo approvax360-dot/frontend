@@ -17,6 +17,9 @@ export default function WebsiteNavbar() {
         </div>
 
         <nav className="hidden md:flex items-center gap-6">
+          <NavLink to="/manifesto" className={({ isActive }) => (isActive ? navItemActive : navItem)}>
+            Manifesto
+          </NavLink>
           <NavLink to="/features" className={({ isActive }) => (isActive ? navItemActive : navItem)}>
             Features
           </NavLink>

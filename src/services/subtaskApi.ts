@@ -41,6 +41,8 @@ export interface Subtask {
     id: string;
     title: string;
     dueDate?: string;
+    assigneeId?: string;
+    creatorId?: string;
     project?: {
       id: string;
       name: string;
@@ -50,6 +52,25 @@ export interface Subtask {
   _count?: {
     comments: number;
   };
+  // Review fields (populated via raw MongoDB workaround)
+  reviewStatus?: 'not_submitted' | 'pending_review' | 'approved' | 'revision_needed';
+  reviewedBy?: string;
+  reviewedByUser?: {
+    id: string;
+    name: string;
+    email: string;
+  };
+  reviewedAt?: string;
+  reviewComments?: string;
+  revisionCount?: number;
+  submittedForReviewAt?: string;
+  reviewHistory?: Array<{
+    action: string;
+    userId: string;
+    userName: string;
+    comments?: string;
+    timestamp: string;
+  }>;
 }
 
 export interface SubtaskDependency {

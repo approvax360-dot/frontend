@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { Subtask } from '../../services/subtaskApi';
 import SubtaskBadge from './SubtaskBadge';
+import { SubtaskReviewBadge } from './SubtaskReviewBadge';
 import { format } from 'date-fns';
 
 interface SubtaskCardProps {
@@ -61,6 +62,10 @@ const SubtaskCard: React.FC<SubtaskCardProps> = ({
               {subtask.title}
             </h4>
             <SubtaskBadge status={subtask.status} size="sm" />
+            {/* Review status badge */}
+            {subtask.reviewStatus && subtask.reviewStatus !== 'not_submitted' && (
+              <SubtaskReviewBadge reviewStatus={subtask.reviewStatus} />
+            )}
             {isOverdue && (
               <span className="text-xs text-rose-600 dark:text-rose-400 font-medium">
                 ⏰ Overdue

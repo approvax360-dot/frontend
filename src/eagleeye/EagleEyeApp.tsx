@@ -54,6 +54,7 @@ import WebsiteFeatures from '../pages/Website/Features';
 import WebsitePricing from '../pages/Website/Pricing';
 import WebsiteSecurity from '../pages/Website/Security';
 import WebsiteContact from '../pages/Website/Contact';
+import WebsiteManifesto from '../pages/Website/Manifesto';
 
 const PrivateRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated } = useAuth();
@@ -105,6 +106,7 @@ const EagleEyeApp = () => {
         {/* Public website routes */}
         <Route element={<WebsiteLayout />}>
           <Route path="/" element={<WebsiteHome />} />
+          <Route path="/manifesto" element={<WebsiteManifesto />} />
           <Route path="/features" element={<WebsiteFeatures />} />
           <Route path="/pricing" element={<WebsitePricing />} />
           <Route path="/security" element={<WebsiteSecurity />} />
