@@ -785,14 +785,8 @@ const TaskDetailNew = () => {
           return;
         }
         
-        // Check if subtasks have been reviewed (if task requires approval)
-        if (task?.approvalType && task.approvalType !== 'none' && !task.subtasksReviewed) {
-          alert(
-            '⚠️ Cannot submit for approval: Subtasks must be reviewed first.\n\n' +
-            'Please review all completed subtasks using the "Review Subtasks" button before submitting for approval.'
-          );
-          return;
-        }
+        // Note: Backend will validate that all subtasks are individually approved
+        // The backend provides better error messages with specific subtask details
       }
     } catch (error: any) {
       // If we can't fetch subtasks, log error but continue (backward compatibility)
@@ -1630,10 +1624,47 @@ const TaskDetailNew = () => {
             isAdmin={isAdmin}
           />
 
-          {/* Subtask Review Status - Show green confirmation when all subtasks are reviewed */}
+          {/* Subtask Review Status - Show button to review or confirmation when reviewed */}
           {(() => {
             if (!task || !subtasks || subtasks.length === 0) return null;
             
+            // Check if all subtasks are completed
+            const allCompleted = subtasks.every((s: any) => s.status === 'completed');
+            const hasPendingReview = subtasks.some((s: any) => s.reviewStatus === 'pending_review');
+            
+            // Show "Review Subtasks" button if subtasks are completed but not reviewed
+            if (allCompleted && !task.subtasksReviewed && task.approvalType && task.approvalType !== 'none') {
+              return (
+                <div className="rounded-2xl border border-orange-200 bg-orange-50/50 p-4 sm:p-6 dark:border-orange-800/50 dark:bg-orange-900/20">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <svg className="h-5 w-5 text-orange-600 dark:text-orange-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                      </svg>
+                      <div>
+                        <p className="text-sm font-medium text-orange-900 dark:text-orange-100">
+                          Review Required
+                        </p>
+                        <p className="text-xs text-orange-700 dark:text-orange-300">
+                          {hasPendingReview 
+                            ? `${subtasks.filter((s: any) => s.reviewStatus === 'pending_review').length} subtask(s) pending review`
+                            : 'All subtasks completed. Review them before submitting for approval.'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={handleReviewSubtasks}
+                      disabled={reviewSubtasksBusy}
+                      className="px-4 py-2 rounded-lg bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                    >
+                      {reviewSubtasksBusy ? 'Reviewing...' : 'Review Subtasks'}
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+            
+            // Show green confirmation when all subtasks are reviewed
             if (task.subtasksReviewed && task.subtasksReviewedByUser) {
               return (
                 <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 sm:p-6 dark:border-emerald-800/50 dark:bg-emerald-900/20">

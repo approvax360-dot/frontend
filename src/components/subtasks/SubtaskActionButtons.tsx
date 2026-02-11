@@ -2,27 +2,36 @@ interface SubtaskActionButtonsProps {
   subtask: {
     id: string;
     status: 'pending' | 'in_progress' | 'completed' | 'blocked';
+    reviewStatus?: 'not_submitted' | 'pending_review' | 'approved' | 'revision_needed';
   };
   onStart: () => void;
   onComplete: () => void;
+  onResubmit?: () => void;
   startBusy?: boolean;
   completeBusy?: boolean;
+  resubmitBusy?: boolean;
 }
 
 export default function SubtaskActionButtons({
   subtask,
   onStart,
   onComplete,
+  onResubmit,
   startBusy = false,
   completeBusy = false,
+  resubmitBusy = false,
 }: SubtaskActionButtonsProps) {
 
   // Determine which buttons to show based on status
   const showStart = subtask.status === 'pending' || subtask.status === 'blocked';
   const showComplete = subtask.status === 'in_progress' || subtask.status === 'blocked';
+  // Show resubmit button when completed but revision is needed
+  const showResubmit = subtask.status === 'completed' && 
+                       subtask.reviewStatus === 'revision_needed' && 
+                       onResubmit;
 
-  if (!showStart && !showComplete) {
-    return null; // No actions available for completed subtasks
+  if (!showStart && !showComplete && !showResubmit) {
+    return null; // No actions available
   }
 
   return (
@@ -45,6 +54,15 @@ export default function SubtaskActionButtons({
               className={`px-4 py-2 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-cyan-400 text-slate-900 hover:bg-cyan-300 focus:ring-cyan-400 ${completeBusy ? 'opacity-50 cursor-not-allowed' : ''}`}
             >
               {completeBusy ? 'Completing...' : 'Complete Subtask'}
+            </button>
+          )}
+          {showResubmit && (
+            <button
+              onClick={onResubmit}
+              disabled={resubmitBusy}
+              className={`px-4 py-2 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-orange-600 text-white hover:bg-orange-700 focus:ring-orange-600 ${resubmitBusy ? 'opacity-50 cursor-not-allowed' : ''}`}
+            >
+              {resubmitBusy ? 'Resubmitting...' : 'Resubmit for Review'}
             </button>
           )}
         </div>

@@ -43,7 +43,16 @@ export interface Subtask {
     dueDate?: string;
     assigneeId?: string;
     creatorId?: string;
+    approvalType?: string;
+    amount?: number;
+    assignee?: { id: string; name: string };
+    creator?: { id: string; name: string };
+    department?: { id: string; name: string };
     project?: {
+      id: string;
+      name: string;
+    };
+    folder?: {
       id: string;
       name: string;
     };

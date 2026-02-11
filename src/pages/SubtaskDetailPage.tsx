@@ -15,6 +15,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { SubtaskReviewBadge } from '../components/subtasks/SubtaskReviewBadge';
 import { SubtaskReviewActions } from '../components/subtasks/SubtaskReviewActions';
 import { SubtaskReviewHistory } from '../components/subtasks/SubtaskReviewHistory';
+import { submitSubtaskForReview } from '../services/subtaskReviewApi';
 
 interface Attachment {
   id: string;
@@ -43,6 +44,7 @@ const SubtaskDetailPage: React.FC = () => {
   const [uploadBusy, setUploadBusy] = useState(false);
   const [startBusy, setStartBusy] = useState(false);
   const [completeBusy, setCompleteBusy] = useState(false);
+  const [resubmitBusy, setResubmitBusy] = useState(false);
 
   const isMobile = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -189,6 +191,23 @@ const SubtaskDetailPage: React.FC = () => {
     }
   };
 
+  const handleResubmit = async () => {
+    if (!id || !subtask) return;
+    
+    setResubmitBusy(true);
+    try {
+      await submitSubtaskForReview(id);
+      await fetchSubtask();
+      showToast('Subtask resubmitted for review successfully!', 'success');
+    } catch (error: any) {
+      console.error('Failed to resubmit subtask:', error);
+      const errorMessage = error.response?.data?.error || error.response?.data?.message || 'Failed to resubmit subtask';
+      showToast(errorMessage, 'error');
+    } finally {
+      setResubmitBusy(false);
+    }
+  };
+
   // Handle attachments
   const resolveAttachmentUrl = (fileUrl: string) => {
     if (fileUrl.startsWith('http')) return fileUrl;
@@ -235,9 +254,20 @@ const SubtaskDetailPage: React.FC = () => {
 
   // Check if user can manage this subtask
   const canManage = useMemo(() => {
-    if (!subtask) return false;
-    return subtask.accessLevel === 'full';
-  }, [subtask]);
+    if (!subtask || !user) return false;
+    // User can manage if they are:
+    // 1. The assignee
+    // 2. The creator
+    // 3. An admin
+    // 4. The parent task creator or assignee
+    return (
+      subtask.assigneeId === user.id ||
+      subtask.createdById === user.id ||
+      user.role === 'admin' ||
+      subtask.parentTask?.creatorId === user.id ||
+      subtask.parentTask?.assigneeId === user.id
+    );
+  }, [subtask, user]);
 
   // Build timeline from comments and activities (consistent with TaskDetailNew)
   const timeline = useMemo(() => {
@@ -612,17 +642,19 @@ const SubtaskDetailPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Review Status Section — show when subtask has been submitted for review (any status) */}
-              {subtask.reviewStatus && subtask.reviewStatus !== 'not_submitted' && (
+              {/* Review Status Section — show when subtask has been submitted for review or needs revision */}
+              {(subtask.status === 'completed' || (subtask.reviewStatus && subtask.reviewStatus !== 'not_submitted')) && (
                 <div className="mt-4 sm:mt-6 pt-4 sm:pt-6 border-t border-slate-200 dark:border-slate-700">
                   <div className="flex items-center justify-between mb-3">
                     <p className="text-xs uppercase tracking-wide text-slate-400">Review Status</p>
-                    <SubtaskReviewBadge reviewStatus={subtask.reviewStatus} />
+                    <SubtaskReviewBadge reviewStatus={subtask.reviewStatus || 'not_submitted'} />
                   </div>
 
-                  {/* Show review actions for task owner if pending review */}
+                  {/* Show review actions for task owner/creator/admin if pending review */}
                   {subtask.reviewStatus === 'pending_review' && 
-                   subtask.parentTask?.assigneeId === user?.id && (
+                   (subtask.parentTask?.assigneeId === user?.id || 
+                    subtask.parentTask?.creatorId === user?.id || 
+                    user?.role === 'admin') && (
                     <div className="mt-4">
                       <SubtaskReviewActions
                         subtaskId={subtask.id}
@@ -662,7 +694,7 @@ const SubtaskDetailPage: React.FC = () => {
                   )}
 
                   {/* Show feedback if revision needed */}
-                  {subtask.reviewStatus === 'revision_needed' && subtask.reviewComments && (
+                  {subtask.reviewStatus === 'revision_needed' && (
                     <div className="mt-3 rounded-md bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 p-3">
                       <div className="flex items-start gap-2">
                         <svg className="w-5 h-5 text-orange-600 dark:text-orange-400 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -682,9 +714,15 @@ const SubtaskDetailPage: React.FC = () => {
                               by {subtask.reviewedByUser.name}
                             </p>
                           )}
-                          <div className="mt-2 text-sm text-orange-800 dark:text-orange-200 bg-white dark:bg-orange-950/30 rounded p-2 border border-orange-200 dark:border-orange-800">
-                            {subtask.reviewComments}
-                          </div>
+                          {subtask.reviewComments ? (
+                            <div className="mt-2 text-sm text-orange-800 dark:text-orange-200 bg-white dark:bg-orange-950/30 rounded p-2 border border-orange-200 dark:border-orange-800">
+                              {subtask.reviewComments}
+                            </div>
+                          ) : (
+                            <p className="mt-2 text-sm text-orange-700 dark:text-orange-300 italic">
+                              No specific feedback provided. Please review and make necessary changes.
+                            </p>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -700,14 +738,16 @@ const SubtaskDetailPage: React.FC = () => {
               )}
             </SectionCard>
 
-            {/* Action Buttons */}
-            {canManage && (
+            {/* Action Buttons - Show if user can manage OR is the assignee */}
+            {(canManage || subtask.assigneeId === user?.id) && (
               <SubtaskActionButtons
                 subtask={subtask}
                 onStart={handleStart}
                 onComplete={handleComplete}
+                onResubmit={handleResubmit}
                 startBusy={startBusy}
                 completeBusy={completeBusy}
+                resubmitBusy={resubmitBusy}
               />
             )}
 
