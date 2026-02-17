@@ -149,7 +149,8 @@ interface TasksListViewProps {
 }
 
 const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
-  const [currentPage, setCurrentPage] = useState(1);
+  const currentPage = useFilterStore((s) => s.currentPage);
+  const setCurrentPage = useFilterStore((s) => s.setCurrentPage);
   const [pageSize] = useState(50); // Load 50 tasks at a time for better initial experience
   const [toolbarVisible, setToolbarVisible] = useState(true);
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
@@ -197,8 +198,8 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       projectId: selectedProjectId && selectedProjectId !== 'all' ? selectedProjectId : null,
       folderId: selectedFolderId || null,
       status: statusFilter.length > 0 ? statusFilter : undefined,
-      assigneeId: filters.selectedAssignees.length > 0 ? filters.selectedAssignees[0] : null,
-      departmentId: filters.selectedDepartments.length > 0 ? filters.selectedDepartments[0] : null,
+      assigneeId: filters.selectedAssignees.length > 0 ? filters.selectedAssignees : null,
+      departmentId: filters.selectedDepartments.length > 0 ? filters.selectedDepartments : null,
       showOverdueOnly: filters.showOverdueOnly,
       showParentRecurringOnly: filters.showParentRecurringOnly,
       showChildTasksOnly: filters.showChildTasksOnly,
@@ -301,7 +302,13 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   }, [tasks, subtaskRows]);
 
   // Refetch when filters or project/folder selection changes
+  // Skip the initial mount so persisted page is preserved when navigating back
+  const isInitialMountList = useRef(true);
   useEffect(() => {
+    if (isInitialMountList.current) {
+      isInitialMountList.current = false;
+      return;
+    }
     // Reset to page 1 when filters change
     setCurrentPage(1);
     // React Query will automatically refetch when query key changes

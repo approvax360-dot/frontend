@@ -494,6 +494,15 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             alert('Task cannot have both recurrence and reminder. Please choose one.');
             return;
         }
+
+        // Validation: Specific approval type requires at least one approver
+        if (formData.approvalType === 'specific') {
+            const validApprovers = manualApprovers.filter(a => a.approverUserId);
+            if (validApprovers.length === 0) {
+                alert('Please add at least one approver for "Specific Approver" approval type');
+                return;
+            }
+        }
         
         const payload: any = {
             title: formData.title.trim(),

@@ -761,7 +761,8 @@ const TasksTableView = () => {
   const [toolbarVisible, setToolbarVisible] = useState(true);
   const [savingMap, setSavingMap] = useState<Record<string, string | null>>({});
   const [lastSavedField, setLastSavedField] = useState<Record<string, string | null>>({});
-  const [currentPage, setCurrentPage] = useState(1);
+  const currentPage = useFilterStore((s) => s.currentPage);
+  const setCurrentPage = useFilterStore((s) => s.setCurrentPage);
   const [pageSize] = useState(50); // Load 50 tasks at a time for better initial experience
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const [meMode, setMeMode] = useState(() => {
@@ -809,8 +810,8 @@ const TasksTableView = () => {
       projectId: selectedProjectId && selectedProjectId !== 'all' ? selectedProjectId : null,
       folderId: selectedFolderId || null,
       status: statusFilter.length > 0 ? statusFilter : undefined,
-      assigneeId: filterStore.selectedAssignees.length > 0 ? filterStore.selectedAssignees[0] : null,
-      departmentId: filterStore.selectedDepartments.length > 0 ? filterStore.selectedDepartments[0] : null,
+      assigneeId: filterStore.selectedAssignees.length > 0 ? filterStore.selectedAssignees : null,
+      departmentId: filterStore.selectedDepartments.length > 0 ? filterStore.selectedDepartments : null,
       showOverdueOnly: filterStore.showOverdueOnly,
       showParentRecurringOnly: filterStore.showParentRecurringOnly,
       showChildTasksOnly: filterStore.showChildTasksOnly,
@@ -1000,7 +1001,13 @@ const TasksTableView = () => {
   }, [meMode]);
 
   // Reset to page 1 when filters or project/folder selection changes
+  // Skip the initial mount so persisted page is preserved when navigating back
+  const isInitialMountTable = useRef(true);
   useEffect(() => {
+    if (isInitialMountTable.current) {
+      isInitialMountTable.current = false;
+      return;
+    }
     setCurrentPage(1);
     // React Query will automatically refetch when query key changes
   }, [selectedProjectId, selectedFolderId, filterStore.selectedStatuses, filterStore.selectedAssignees, filterStore.searchQuery, filterStore.selectedFlags, filterStore.startDateFrom, filterStore.startDateTo, filterStore.dueDateFrom, filterStore.dueDateTo, meMode]);

@@ -50,8 +50,8 @@ interface TasksQueryParams {
   projectId?: string | null;
   folderId?: string | null;
   status?: string[];
-  assigneeId?: string | null;
-  departmentId?: string | null;
+  assigneeId?: string | string[] | null;
+  departmentId?: string | string[] | null;
   showOverdueOnly?: boolean;
   showParentRecurringOnly?: boolean;
   showChildTasksOnly?: boolean;

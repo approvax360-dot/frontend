@@ -1770,6 +1770,34 @@ const TaskDetailNew = () => {
                   />
                 </section>
               )}
+              {/* Warning: specific approval type but no approvers set */}
+              {(!isMobile || mobileTab === 'comments') && task.approvalType === 'specific' && approvers.length === 0 && (
+                <section>
+                  <div className="rounded-2xl border border-red-200 bg-red-50/50 p-4 sm:p-6 dark:border-red-800/50 dark:bg-red-900/20">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3">
+                        <svg className="h-5 w-5 flex-shrink-0 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z" />
+                        </svg>
+                        <div>
+                          <p className="text-sm font-semibold text-red-900 dark:text-red-100">No Approvers Set</p>
+                          <p className="text-xs text-red-700 dark:text-red-300">
+                            This task requires specific approvers but none are configured. Add approvers to enable submission for approval.
+                          </p>
+                        </div>
+                      </div>
+                      {isAdmin && (
+                        <button
+                          onClick={() => setShowAddApproversModal(true)}
+                          className="flex-shrink-0 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 transition-colors"
+                        >
+                          Add Approvers
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </section>
+              )}
               {(!isMobile || mobileTab === 'comments') && approvers.length > 0 && (
                 <section>
                   <ApprovalBox

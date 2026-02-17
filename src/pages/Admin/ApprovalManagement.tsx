@@ -29,6 +29,10 @@ interface InactiveUser {
     assignedTasks: number;
     createdTasks: number;
     pendingApprovals: number;
+    subtaskAssignee: number;
+    subtaskCreator: number;
+    checklistAssignee: number;
+    documentCreator: number;
   };
 }
 
@@ -108,7 +112,10 @@ const ApprovalManagement: React.FC = () => {
       return;
     }
 
-    if (!confirm(`Are you sure you want to replace user in ${replaceType}? This action cannot be undone.`)) {
+    const scope = replaceType === 'tasks'
+      ? `This will transfer ${tasksReplaceType === 'both' ? 'assignee + creator/owner' : tasksReplaceType} across tasks, subtasks, checklists & documents.`
+      : 'This will replace the user in all pending approvals.';
+    if (!confirm(`Are you sure? ${scope}\n\nThis action cannot be undone.`)) {
       return;
     }
 
@@ -121,7 +128,7 @@ const ApprovalManagement: React.FC = () => {
           newUserId: selectedNewUser,
           replaceType: tasksReplaceType,
         });
-        alert('User replaced successfully in tasks!');
+        alert('Ownership transferred successfully across tasks, subtasks, checklists & documents!');
       } else {
         await api.post('/tasks/admin/replace-user-approvals', {
           oldUserId: selectedOldUser,
@@ -355,6 +362,14 @@ const ApprovalManagement: React.FC = () => {
                           <div className="mt-2 text-xs text-slate-500">
                             {user.counts.assignedTasks} assigned tasks • {user.counts.createdTasks} created tasks • {user.counts.pendingApprovals} pending approvals
                           </div>
+                          {(user.counts.subtaskAssignee > 0 || user.counts.subtaskCreator > 0 || user.counts.checklistAssignee > 0 || user.counts.documentCreator > 0) && (
+                            <div className="mt-1 text-xs text-amber-500">
+                              {user.counts.subtaskAssignee > 0 && <span>{user.counts.subtaskAssignee} subtask assignments • </span>}
+                              {user.counts.subtaskCreator > 0 && <span>{user.counts.subtaskCreator} subtasks created • </span>}
+                              {user.counts.checklistAssignee > 0 && <span>{user.counts.checklistAssignee} checklist items • </span>}
+                              {user.counts.documentCreator > 0 && <span>{user.counts.documentCreator} documents owned</span>}
+                            </div>
+                          )}
                         </div>
                         <button
                           onClick={() => setSelectedOldUser(user.id)}
@@ -386,7 +401,7 @@ const ApprovalManagement: React.FC = () => {
                         onChange={(e) => setReplaceType(e.target.value as 'tasks' | 'approvals')}
                         className="mr-2"
                       />
-                      Tasks
+                      Transfer Ownership (Tasks, Subtasks, Checklists & Documents)
                     </label>
                     <label className="flex items-center">
                       <input
@@ -396,7 +411,7 @@ const ApprovalManagement: React.FC = () => {
                         onChange={(e) => setReplaceType(e.target.value as 'tasks' | 'approvals')}
                         className="mr-2"
                       />
-                      Approvals
+                      Replace Approver Only
                     </label>
                   </div>
                 </div>
@@ -404,16 +419,30 @@ const ApprovalManagement: React.FC = () => {
                 {/* Tasks Replace Type (if tasks selected) */}
                 {replaceType === 'tasks' && (
                   <div>
-                    <label className="mb-2 block text-sm font-medium">Replace In Tasks</label>
+                    <label className="mb-2 block text-sm font-medium">What to Transfer</label>
                     <select
                       value={tasksReplaceType}
                       onChange={(e) => setTasksReplaceType(e.target.value as 'assignee' | 'creator' | 'both')}
                       className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-slate-100"
                     >
-                      <option value="assignee">Assignee Only</option>
-                      <option value="creator">Creator Only</option>
-                      <option value="both">Both Assignee & Creator</option>
+                      <option value="assignee">Assignee Only (tasks, subtasks, checklists)</option>
+                      <option value="creator">Owner/Creator Only (tasks, subtasks, checklists, documents)</option>
+                      <option value="both">Both Assignee & Owner — Full Transfer</option>
                     </select>
+                  </div>
+                )}
+
+                {/* Scope info */}
+                {replaceType === 'tasks' && (
+                  <div className="rounded-lg border border-blue-800 bg-blue-900/30 p-3 text-xs text-blue-300">
+                    <strong>Scope:</strong> This will transfer {tasksReplaceType === 'assignee' ? 'assignee' : tasksReplaceType === 'creator' ? 'creator/owner' : 'both assignee & creator/owner'} across:
+                    <ul className="mt-1 ml-4 list-disc">
+                      <li>Tasks</li>
+                      <li>Subtasks (assignee & creator)</li>
+                      <li>Task & subtask checklist items (assignee)</li>
+                      {(tasksReplaceType === 'creator' || tasksReplaceType === 'both') && <li>Documents (creator)</li>}
+                      <li>Document approvers</li>
+                    </ul>
                   </div>
                 )}
 
@@ -428,7 +457,7 @@ const ApprovalManagement: React.FC = () => {
                     <option value="">Select old user...</option>
                     {inactiveUsers.map((user) => (
                       <option key={user.id} value={user.id}>
-                        {user.name} ({user.email}) - {user.counts.assignedTasks} tasks, {user.counts.pendingApprovals} approvals
+                        {user.name} ({user.email}) - {user.counts.assignedTasks + user.counts.subtaskAssignee} tasks/subtasks, {user.counts.pendingApprovals} approvals
                       </option>
                     ))}
                   </select>
@@ -459,7 +488,7 @@ const ApprovalManagement: React.FC = () => {
                   disabled={!selectedOldUser || !selectedNewUser || replacing}
                   className="w-full rounded-lg bg-indigo-600 px-4 py-3 font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {replacing ? 'Replacing...' : `Replace User in ${replaceType === 'tasks' ? 'Tasks' : 'Approvals'}`}
+                  {replacing ? 'Transferring...' : replaceType === 'tasks' ? 'Transfer Ownership' : 'Replace Approver'}
                 </button>
               </div>
             </div>
