@@ -35,6 +35,8 @@ const ModulesSection = () => {
           return counts.waitingOn > 0 ? counts.waitingOn : undefined;
         case 'resubmission':
           return counts.resubmission > 0 ? counts.resubmission : undefined;
+        case 'reminders':
+          return counts.reminders > 0 ? counts.reminders : undefined;
         default:
           return undefined;
       }

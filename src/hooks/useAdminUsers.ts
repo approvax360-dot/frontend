@@ -40,7 +40,7 @@ export const useAdminUsers = () => {
   const fetchUsers = useCallback(async () => {
     try {
       setLoading(true);
-      const response = await api.get('/users');
+      const response = await api.get('/users?includeInactive=true');
       setUsers(response.data);
       setError('');
     } catch (err: any) {

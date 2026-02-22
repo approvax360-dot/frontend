@@ -48,6 +48,33 @@ function sub(p: number, start: number, end: number): number {
   return Math.max(0, Math.min(1, (p - start) / (end - start)));
 }
 
+type EntropySeed = {
+  x: number;
+  y: number;
+  driftX: number;
+  driftY: number;
+  size: number;
+};
+
+const ENTROPY_SEEDS: EntropySeed[] = [
+  { x: 10, y: 20, driftX: -8, driftY: -10, size: 4 },
+  { x: 18, y: 34, driftX: -4, driftY: -8, size: 6 },
+  { x: 24, y: 48, driftX: -6, driftY: -12, size: 5 },
+  { x: 32, y: 16, driftX: -10, driftY: -5, size: 4 },
+  { x: 40, y: 30, driftX: -7, driftY: -9, size: 6 },
+  { x: 46, y: 44, driftX: -6, driftY: -10, size: 5 },
+  { x: 52, y: 18, driftX: -9, driftY: -6, size: 4 },
+  { x: 60, y: 34, driftX: -7, driftY: -8, size: 5 },
+  { x: 66, y: 50, driftX: -6, driftY: -11, size: 4 },
+  { x: 74, y: 24, driftX: -8, driftY: -7, size: 6 },
+  { x: 82, y: 38, driftX: -10, driftY: -9, size: 5 },
+  { x: 88, y: 54, driftX: -7, driftY: -12, size: 4 },
+  { x: 16, y: 62, driftX: -6, driftY: -8, size: 5 },
+  { x: 30, y: 68, driftX: -8, driftY: -10, size: 4 },
+  { x: 54, y: 64, driftX: -7, driftY: -9, size: 5 },
+  { x: 78, y: 66, driftX: -9, driftY: -11, size: 4 },
+];
+
 /* ================================================================
    MANIFESTO — THE FIRST EXPERIENCE OF CLOSURE
    ================================================================ */
@@ -124,6 +151,7 @@ export default function Manifesto() {
       const tp = tick(T.thread, d);
 
       const e = el.current;
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       /* ═══════════════════════════════════════════
          VISUAL THREAD — The continuous line
@@ -148,6 +176,92 @@ export default function Manifesto() {
       if (e.gap3) e.gap3.style.opacity = gapFade(0.92);
 
       /* ═══════════════════════════════════════════
+         INSTITUTIONAL INTELLIGENCE CORE (OPTION C)
+         Full-bleed background + North Star axis behavior
+         ═══════════════════════════════════════════ */
+      const entropyFade = 1 - sub(tp, 0.38, 0.9);
+      const entropyPresence = sub(tp, 0.08, 0.28) * (1 - sub(tp, 0.62, 0.9));
+      const latticeBuild = sub(tp, 0.12, 0.82);
+      const coreBuild = sub(tp, 0.08, 0.72);
+      const monumentBuild = sub(tp, 0.74, 0.98);
+      const calmPhase = sub(tp, 0.9, 1.0);
+      const directionSign = d === 'down' ? 1 : -1;
+      const backwardDrag = d === 'up' ? 0.58 : 1;
+      const spinBase = tp * 220;
+      const outerRotation = spinBase * directionSign * backwardDrag;
+      const innerRotation = -spinBase * 0.72 * directionSign * backwardDrag;
+      const latticeRotation = spinBase * 0.26 * directionSign * backwardDrag;
+
+      if (e.coreStack) {
+        e.coreStack.style.opacity = String(reducedMotion ? 0.24 : 0.92);
+      }
+      if (e.voidLayer) {
+        e.voidLayer.style.opacity = String(0.9 + calmPhase * 0.05);
+      }
+      if (e.textVignette) {
+        e.textVignette.style.opacity = String(0.46 + (1 - coreBuild) * 0.2);
+      }
+      if (e.axisBeam) {
+        const axisIntensity = 0.14 + coreBuild * 0.16 - calmPhase * 0.06;
+        e.axisBeam.style.opacity = String(axisIntensity);
+        e.axisBeam.style.transform = `translate3d(-50%, 0, 0) scaleY(${0.92 + coreBuild * 0.08})`;
+      }
+      if (e.fluidA) {
+        const fx = -5 + tp * 8;
+        const fy = -2 + (1 - tp) * 4;
+        e.fluidA.style.transform = `translate3d(${fx}%, ${fy}%, 0) scale(${1.01 + coreBuild * 0.06}) rotate(${outerRotation * 0.08}deg)`;
+        e.fluidA.style.opacity = String((0.12 + coreBuild * 0.11) * (1 - calmPhase * 0.35));
+      }
+      if (e.fluidB) {
+        const fx = 4 - tp * 7;
+        const fy = 3 - tp * 4;
+        e.fluidB.style.transform = `translate3d(${fx}%, ${fy}%, 0) scale(${1.02 + latticeBuild * 0.07}) rotate(${innerRotation * 0.08}deg)`;
+        e.fluidB.style.opacity = String((0.1 + latticeBuild * 0.1) * (1 - calmPhase * 0.4));
+      }
+      if (e.entropyLayer) {
+        e.entropyLayer.style.opacity = String(reducedMotion ? 0.05 : 0.04 + entropyPresence * 0.38);
+      }
+      if (e.latticeLayer) {
+        e.latticeLayer.style.opacity = String(0.16 + latticeBuild * 0.66);
+        e.latticeLayer.style.transform = `rotate(${latticeRotation}deg)`;
+      }
+      if (e.ringOuter) {
+        e.ringOuter.style.opacity = String(0.12 + coreBuild * 0.22);
+        e.ringOuter.style.transform = `translate3d(-50%, -50%, 0) rotate(${outerRotation}deg) scale(${0.94 + coreBuild * 0.08})`;
+      }
+      if (e.ringInner) {
+        e.ringInner.style.opacity = String(0.14 + coreBuild * 0.2);
+        e.ringInner.style.transform = `translate3d(-50%, -50%, 0) rotate(${innerRotation}deg) scale(${0.9 + coreBuild * 0.07})`;
+      }
+      if (e.nucleusShell) {
+        const scale = 0.68 + coreBuild * 0.34;
+        e.nucleusShell.style.opacity = String(0.14 + coreBuild * 0.24 - calmPhase * 0.1);
+        e.nucleusShell.style.transform = `translate3d(-50%, -50%, 0) scale(${scale}) rotate(${innerRotation * 0.35}deg)`;
+      }
+      if (e.nucleusCore) {
+        const scale = 0.62 + coreBuild * 0.24;
+        e.nucleusCore.style.opacity = String(0.16 + coreBuild * 0.2 - calmPhase * 0.12);
+        e.nucleusCore.style.transform = `translate3d(-50%, -50%, 0) scale(${scale}) rotate(${outerRotation * 0.2}deg)`;
+      }
+      if (e.monumentLayer) {
+        e.monumentLayer.style.opacity = String(monumentBuild * (1 - calmPhase * 0.22));
+        e.monumentLayer.style.transform = `translate3d(0, ${(1 - monumentBuild) * 24}px, 0) scale(${0.94 + monumentBuild * 0.06})`;
+      }
+
+      ENTROPY_SEEDS.forEach((seed, i) => {
+        const particle = e[`entropy-${i}`];
+        if (!particle) return;
+        const p = reducedMotion ? 0.12 : entropyPresence;
+        const anchorX = 58;
+        const anchorY = 50;
+        const x = seed.x + (anchorX - seed.x) * (1 - p) * 0.45 + seed.driftX * p * 0.55 * backwardDrag;
+        const y = seed.y + (anchorY - seed.y) * (1 - p) * 0.35 + seed.driftY * p * 0.45;
+        const s = 0.82 + p * 0.28 + (i % 3) * 0.03;
+        particle.style.opacity = String(0.03 + p * 0.26);
+        particle.style.transform = `translate3d(${x}%, ${y}%, 0) rotate(${outerRotation * 0.08}deg) scale(${s})`;
+      });
+
+      /* ═══════════════════════════════════════════
          BEAT 1 — THE WEIGHT
          "Founders do not lack tools. They lack closure."
          ═══════════════════════════════════════════ */
@@ -155,12 +269,14 @@ export default function Manifesto() {
 
       if (e.b1l1) {
         const v = sub(p1, 0.15, 0.45);
-        e.b1l1.style.opacity = String(v * fade1);
+        const baseOpacity = v * fade1;
+        e.b1l1.style.opacity = String(v > 0.04 ? Math.max(0.34, baseOpacity) : baseOpacity);
         e.b1l1.style.transform = `translate3d(${-4 * (1 - v)}vw, ${(1 - v) * 40}px, 0)`;
       }
       if (e.b1l2) {
         const v = sub(p1, 0.4, 0.7);
-        e.b1l2.style.opacity = String(v * fade1);
+        const baseOpacity = v * fade1;
+        e.b1l2.style.opacity = String(v > 0.04 ? Math.max(0.3, baseOpacity) : baseOpacity);
         e.b1l2.style.transform = `translate3d(${-3 * (1 - v)}vw, ${(1 - v) * 30}px, 0)`;
       }
       // Incomplete circle — never closes (max 270°)
@@ -184,7 +300,8 @@ export default function Manifesto() {
         const s = 0.12 + i * 0.22;
         const v = sub(p2, s, s + 0.26);
         if (e[key]) {
-          e[key]!.style.opacity = String(v * fade2);
+          const baseOpacity = Math.min(1, v * fade2 * 1.16);
+          e[key]!.style.opacity = String(v > 0.06 ? Math.max(0.28, baseOpacity) : baseOpacity);
           const xDir = i % 2 === 0 ? 3 : -2;
           e[key]!.style.transform = `translate3d(${xDir * (1 - v)}vw, ${(1 - v) * 25}px, 0)`;
         }
@@ -402,6 +519,194 @@ export default function Manifesto() {
      ================================================================ */
   return (
     <div className="relative bg-slate-950">
+      {/* ─── OPTION C: Persistent institutional intelligence core ─── */}
+      <div className="pointer-events-none fixed inset-0 z-[4] overflow-hidden hidden lg:block">
+        <div
+          ref={r('coreStack')}
+          className="absolute inset-0"
+          style={{ opacity: 0.92, willChange: 'opacity' }}
+        >
+          {/* Layer 0: Background void */}
+          <div
+            ref={r('voidLayer')}
+            className="absolute inset-0"
+            style={{
+              opacity: 0.92,
+              background: 'linear-gradient(160deg, #050B18 0%, #071127 46%, #0A1224 100%)',
+            }}
+          />
+
+          {/* Subtle grain */}
+          <div
+            className="absolute inset-0"
+            style={{
+              opacity: 0.02,
+              backgroundImage:
+                'radial-gradient(rgba(255,255,255,0.7) 0.45px, transparent 0.55px)',
+              backgroundSize: '3px 3px',
+            }}
+          />
+
+          {/* Left safety vignette for text contrast */}
+          <div
+            ref={r('textVignette')}
+            className="absolute inset-y-0 left-0 w-[58vw]"
+            style={{
+              opacity: 0.44,
+              background: 'linear-gradient(90deg, rgba(2,6,23,0.88) 0%, rgba(2,6,23,0.56) 58%, rgba(2,6,23,0) 100%)',
+              willChange: 'opacity',
+            }}
+          />
+
+          {/* North Star axis beam */}
+          <div
+            ref={r('axisBeam')}
+            className="absolute left-1/2 top-0 h-full w-[1px] origin-top"
+            style={{
+              opacity: 0.16,
+              transform: 'translate3d(-50%, 0, 0) scaleY(1)',
+              background:
+                'linear-gradient(180deg, rgba(103,232,249,0) 0%, rgba(103,232,249,0.4) 14%, rgba(148,163,184,0.18) 52%, rgba(103,232,249,0.38) 88%, rgba(103,232,249,0) 100%)',
+              boxShadow: '0 0 18px rgba(56,189,248,0.2)',
+              willChange: 'transform, opacity',
+            }}
+          />
+
+          {/* Fluid depth gradients */}
+          <div
+            ref={r('fluidA')}
+            className="absolute right-[6%] top-[8%] h-[56%] w-[44%] rounded-full blur-xl"
+            style={{
+              opacity: 0.16,
+              background:
+                'radial-gradient(circle at 35% 35%, rgba(56,189,248,0.2) 0%, rgba(15,23,42,0.08) 60%, transparent 80%)',
+              willChange: 'transform, opacity',
+            }}
+          />
+          <div
+            ref={r('fluidB')}
+            className="absolute right-[10%] bottom-[8%] h-[52%] w-[40%] rounded-full blur-xl"
+            style={{
+              opacity: 0.12,
+              background:
+                'radial-gradient(circle at 65% 45%, rgba(226,232,240,0.14) 0%, rgba(34,211,238,0.09) 52%, transparent 80%)',
+              willChange: 'transform, opacity',
+            }}
+          />
+
+          {/* Right-side intelligence anchor (no hard edge container) */}
+          <div className="absolute right-[6%] top-1/2 h-[72vh] w-[34vw] min-w-[400px] max-w-[560px] -translate-y-1/2">
+            {/* Layer 1: Entropy shards */}
+            <div ref={r('entropyLayer')} className="absolute inset-0" style={{ willChange: 'opacity' }}>
+              {ENTROPY_SEEDS.map((seed, i) => (
+                <div
+                  key={`entropy-${i}`}
+                  ref={r(`entropy-${i}`)}
+                  className="absolute rounded-[2px]"
+                  style={{
+                    left: `${seed.x}%`,
+                    top: `${seed.y}%`,
+                    width: `${Math.round(seed.size * 1.8)}px`,
+                    height: `${Math.max(1, Math.round(seed.size * 0.45))}px`,
+                    background:
+                      i % 3 === 0
+                        ? 'rgba(226,232,240,0.62)'
+                        : i % 2 === 0
+                          ? 'rgba(103,232,249,0.48)'
+                          : 'rgba(148,163,184,0.45)',
+                    opacity: 0.12,
+                    transform: `translate3d(${seed.x}%, ${seed.y}%, 0) rotate(${(i % 2 === 0 ? 24 : -18)}deg) scale(1)`,
+                    willChange: 'transform, opacity',
+                  }}
+                />
+              ))}
+            </div>
+
+            {/* Layer 2: Structural lattice */}
+            <div ref={r('latticeLayer')} className="absolute inset-0 origin-center" style={{ opacity: 0.08, willChange: 'transform, opacity' }}>
+              <svg
+                className="absolute inset-0 h-full w-full"
+                viewBox="0 0 560 860"
+                fill="none"
+                preserveAspectRatio="xMidYMid meet"
+              >
+                <path d="M190 120L286 226L220 336L304 458L252 612L332 744" stroke="rgba(34,211,238,0.28)" strokeWidth="1.05" />
+                <path d="M374 134L284 236L344 354L270 488L316 632L238 756" stroke="rgba(186,230,253,0.24)" strokeWidth="1.05" />
+                <path d="M156 252L286 226L414 262" stroke="rgba(148,163,184,0.24)" strokeWidth="0.95" />
+                <path d="M174 430L270 488L396 454" stroke="rgba(148,163,184,0.2)" strokeWidth="0.95" />
+                <path d="M196 620L316 632L372 584" stroke="rgba(203,213,225,0.2)" strokeWidth="0.95" />
+                <circle cx="286" cy="226" r="3.5" fill="rgba(186,230,253,0.5)" />
+                <circle cx="270" cy="488" r="3.8" fill="rgba(103,232,249,0.45)" />
+                <circle cx="316" cy="632" r="3.5" fill="rgba(226,232,240,0.44)" />
+              </svg>
+            </div>
+
+            {/* Orbital rings (counter-rotation) */}
+            <div
+              ref={r('ringOuter')}
+              className="absolute left-1/2 top-1/2 h-[320px] w-[320px] rounded-full border"
+              style={{
+                opacity: 0.08,
+                borderColor: 'rgba(34,211,238,0.28)',
+                transform: 'translate3d(-50%, -50%, 0)',
+                boxShadow: '0 0 28px rgba(56,189,248,0.08)',
+                willChange: 'transform, opacity',
+              }}
+            />
+            <div
+              ref={r('ringInner')}
+              className="absolute left-1/2 top-1/2 h-[220px] w-[220px] rounded-full border border-dashed"
+              style={{
+                opacity: 0.1,
+                borderColor: 'rgba(148,163,184,0.26)',
+                transform: 'translate3d(-50%, -50%, 0)',
+                willChange: 'transform, opacity',
+              }}
+            />
+
+            {/* Layer 3: Core nucleus */}
+            <div
+              ref={r('nucleusShell')}
+              className="absolute left-1/2 top-1/2 h-[240px] w-[240px] border"
+              style={{
+                opacity: 0.08,
+                borderColor: 'rgba(34,211,238,0.32)',
+                clipPath: 'polygon(50% 2%, 84% 16%, 98% 52%, 84% 86%, 50% 98%, 16% 86%, 2% 52%, 16% 16%)',
+                transform: 'translate3d(-50%, -50%, 0) scale(0.74)',
+                boxShadow: '0 0 36px rgba(56,189,248,0.1) inset',
+                willChange: 'transform, opacity',
+              }}
+            />
+            <div
+              ref={r('nucleusCore')}
+              className="absolute left-1/2 top-1/2 h-[120px] w-[120px]"
+              style={{
+                opacity: 0.12,
+                clipPath: 'polygon(50% 4%, 82% 18%, 96% 50%, 82% 82%, 50% 96%, 18% 82%, 4% 50%, 18% 18%)',
+                background:
+                  'radial-gradient(circle at 36% 34%, rgba(241,245,249,0.62) 0%, rgba(56,189,248,0.24) 46%, rgba(15,23,42,0.04) 82%)',
+                transform: 'translate3d(-50%, -50%, 0) scale(0.68)',
+                willChange: 'transform, opacity',
+              }}
+            />
+
+            {/* Layer 4: Monument skeleton */}
+            <div
+              ref={r('monumentLayer')}
+              className="absolute inset-0"
+              style={{ opacity: 0, willChange: 'transform, opacity' }}
+            >
+              <svg className="absolute inset-0 h-full w-full" viewBox="0 0 560 860" fill="none" preserveAspectRatio="xMidYMid meet">
+                <path d="M286 170L286 760" stroke="rgba(226,232,240,0.28)" strokeWidth="1.1" />
+                <path d="M236 252L286 170L336 252" stroke="rgba(148,163,184,0.26)" strokeWidth="1" />
+                <path d="M204 744L286 760L368 744" stroke="rgba(148,163,184,0.24)" strokeWidth="1" />
+                <path d="M230 362L286 432L342 362" stroke="rgba(34,211,238,0.2)" strokeWidth="0.95" />
+                <path d="M220 542L286 610L352 542" stroke="rgba(34,211,238,0.18)" strokeWidth="0.95" />
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
 
       {/* ─── VISUAL THREAD (fixed, desktop only) ─── */}
       <div className="fixed left-6 top-0 bottom-0 z-20 pointer-events-none hidden lg:flex items-center lg:left-10 xl:left-14">
@@ -451,12 +756,12 @@ export default function Manifesto() {
 
           <div className="relative z-10 max-w-4xl px-8 lg:px-16">
             <div ref={r('b1l1')} style={{ opacity: 0, willChange: 'transform, opacity' }}>
-              <h1 className="text-[clamp(2rem,5vw,3.75rem)] font-extralight tracking-tight text-white leading-[1.1]">
+              <h1 className="text-[clamp(2rem,5vw,3.75rem)] font-light tracking-tight text-white leading-[1.1] [text-shadow:0_2px_16px_rgba(2,6,23,0.45)]">
                 You delegated the work.
               </h1>
             </div>
             <div ref={r('b1l2')} className="mt-3" style={{ opacity: 0, willChange: 'transform, opacity' }}>
-              <h1 className="text-[clamp(2rem,5vw,3.75rem)] font-extralight tracking-tight text-slate-400 leading-[1.1]">
+              <h1 className="text-[clamp(2rem,5vw,3.75rem)] font-light tracking-tight text-slate-200 leading-[1.1] [text-shadow:0_2px_16px_rgba(2,6,23,0.4)]">
                 You never stopped carrying it.
               </h1>
             </div>
@@ -490,17 +795,17 @@ export default function Manifesto() {
         <div className="sticky top-0 flex h-screen items-center overflow-hidden bg-slate-950">
           <div className="relative z-10 w-full max-w-3xl px-8 lg:px-16" style={{ marginLeft: '12%' }}>
             <div ref={r('b2l1')} style={{ opacity: 0, willChange: 'transform, opacity' }}>
-              <p className="text-[clamp(1.25rem,3vw,1.875rem)] font-light text-slate-400 leading-relaxed">
+              <p className="text-[clamp(1.25rem,3vw,1.875rem)] font-normal text-slate-200 leading-relaxed [text-shadow:0_1px_12px_rgba(2,6,23,0.35)]">
                 Every task you started still lives in your head.
               </p>
             </div>
             <div ref={r('b2l2')} className="mt-6" style={{ opacity: 0, willChange: 'transform, opacity' }}>
-              <p className="text-[clamp(1.25rem,3vw,1.875rem)] font-light text-slate-400 leading-relaxed">
+              <p className="text-[clamp(1.25rem,3vw,1.875rem)] font-normal text-slate-200 leading-relaxed [text-shadow:0_1px_12px_rgba(2,6,23,0.35)]">
                 Every "done" you didn't verify became doubt.
               </p>
             </div>
             <div ref={r('b2l3')} className="mt-6" style={{ opacity: 0, willChange: 'transform, opacity' }}>
-              <p className="text-[clamp(1.25rem,3vw,1.875rem)] font-light text-slate-400 leading-relaxed">
+              <p className="text-[clamp(1.25rem,3vw,1.875rem)] font-normal text-slate-200 leading-relaxed [text-shadow:0_1px_12px_rgba(2,6,23,0.35)]">
                 Every system you trusted stopped where you stopped watching.
               </p>
             </div>

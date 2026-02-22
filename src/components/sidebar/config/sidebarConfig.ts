@@ -38,6 +38,7 @@ export const sidebarConfig = {
       items: [
         { name: 'All Tasks', path: '/workspace', icon: '📋' },
         { name: 'Approval Bucket', path: '/approval-bucket', icon: '✓', badge: 'approvalBucket' },
+        { name: 'Reminders', path: '/reminders', icon: '🔔', badge: 'reminders' },
         { name: 'Resubmission', path: '/resubmission', icon: '🔄', badge: 'resubmission' },
         { name: 'Waiting On', path: '/waiting-on', icon: '⏳', badge: 'waitingOn' },
       ],

@@ -158,6 +158,8 @@ const ERNEChatCreator: React.FC<ERNEChatCreatorProps> = ({ isOpen, onClose, onTa
 
     setIsLoading(true);
     setError(null);
+    setErrors([]);
+    setWarnings([]);
 
     try {
       const response = await api.erne.processConversational(
@@ -232,6 +234,8 @@ const ERNEChatCreator: React.FC<ERNEChatCreatorProps> = ({ isOpen, onClose, onTa
 
     setIsApplyingChanges(true);
     setError(null);
+    setErrors([]);
+    setWarnings([]);
     setShowChangeConfirm(false);
 
     try {
@@ -307,7 +311,17 @@ const ERNEChatCreator: React.FC<ERNEChatCreatorProps> = ({ isOpen, onClose, onTa
     setError(null);
 
     try {
-      const checklistItems = selectedChecklistItems.map((title) => ({ title, assigneeId: undefined }));
+      // If user didn't manually select items, fallback to all generated suggestions
+      const effectiveChecklistTitles = selectedChecklistItems.length > 0
+        ? selectedChecklistItems
+        : checklistSuggestions
+            .map((s) => s.title)
+            .filter((title) => Boolean(title && title.trim()));
+
+      const checklistItems = effectiveChecklistTitles.map((title) => ({
+        title,
+        assigneeId: undefined,
+      }));
       const response = await api.erne.confirmConversational(sessionId, checklistItems);
       onTaskCreated(response.data.id);
       handleClose();
