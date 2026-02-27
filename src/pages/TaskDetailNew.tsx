@@ -1061,7 +1061,7 @@ const TaskDetailNew = () => {
     setAcknowledgeBusy(true);
     try {
       await api.post(`/tasks/${id}/acknowledge-reminder`, {
-        comment: acknowledgeComment.trim() || undefined
+        comment: acknowledgeComment.trim()
       });
       await Promise.all([fetchTask(), fetchTimeline()]);
       setShowAcknowledgeModal(false);
@@ -2211,7 +2211,7 @@ const TaskDetailNew = () => {
             </div>
             <div className="px-6 py-4">
               <p className="text-sm text-slate-600 dark:text-slate-400">
-                Add an optional comment about this reminder acknowledgment.
+                Add a comment about this reminder acknowledgment <span className="font-medium text-amber-600 dark:text-amber-400">(required)</span>.
               </p>
               <textarea
                 value={acknowledgeComment}
@@ -2234,7 +2234,7 @@ const TaskDetailNew = () => {
               </button>
               <button
                 onClick={handleAcknowledgeReminder}
-                disabled={acknowledgeBusy}
+                disabled={acknowledgeBusy || !acknowledgeComment.trim()}
                 className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-amber-700 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 disabled:opacity-50 dark:bg-amber-500 dark:hover:bg-amber-600"
               >
                 {acknowledgeBusy ? (

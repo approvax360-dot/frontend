@@ -269,14 +269,12 @@ export default function Manifesto() {
 
       if (e.b1l1) {
         const v = sub(p1, 0.15, 0.45);
-        const baseOpacity = v * fade1;
-        e.b1l1.style.opacity = String(v > 0.04 ? Math.max(0.34, baseOpacity) : baseOpacity);
+        e.b1l1.style.opacity = String(Math.min(1, v * 3) * fade1);
         e.b1l1.style.transform = `translate3d(${-4 * (1 - v)}vw, ${(1 - v) * 40}px, 0)`;
       }
       if (e.b1l2) {
         const v = sub(p1, 0.4, 0.7);
-        const baseOpacity = v * fade1;
-        e.b1l2.style.opacity = String(v > 0.04 ? Math.max(0.3, baseOpacity) : baseOpacity);
+        e.b1l2.style.opacity = String(Math.min(1, v * 3) * fade1);
         e.b1l2.style.transform = `translate3d(${-3 * (1 - v)}vw, ${(1 - v) * 30}px, 0)`;
       }
       // Incomplete circle — never closes (max 270°)
@@ -300,8 +298,7 @@ export default function Manifesto() {
         const s = 0.12 + i * 0.22;
         const v = sub(p2, s, s + 0.26);
         if (e[key]) {
-          const baseOpacity = Math.min(1, v * fade2 * 1.16);
-          e[key]!.style.opacity = String(v > 0.06 ? Math.max(0.28, baseOpacity) : baseOpacity);
+          e[key]!.style.opacity = String(Math.min(1, v * 3) * fade2);
           const xDir = i % 2 === 0 ? 3 : -2;
           e[key]!.style.transform = `translate3d(${xDir * (1 - v)}vw, ${(1 - v) * 25}px, 0)`;
         }
@@ -315,7 +312,7 @@ export default function Manifesto() {
 
       if (e.b3l1) {
         const v = sub(p3, 0.25, 0.65);
-        e.b3l1.style.opacity = String(v * fade3);
+        e.b3l1.style.opacity = String(Math.min(1, v * 3) * fade3);
         e.b3l1.style.transform = `translate3d(${-8 * (1 - v)}vw, 0, 0)`;
       }
       if (e.b3flash) {
@@ -330,18 +327,18 @@ export default function Manifesto() {
 
       if (e.b4left) {
         const v = sub(p4, 0.15, 0.5);
-        e.b4left.style.opacity = String(v * fade4);
+        e.b4left.style.opacity = String(Math.min(1, v * 3) * fade4);
         e.b4left.style.transform = `translate3d(${-10 * (1 - v)}vw, 0, 0)`;
       }
       if (e.b4right) {
         const v = sub(p4, 0.3, 0.65);
-        e.b4right.style.opacity = String(v * fade4);
+        e.b4right.style.opacity = String(Math.min(1, v * 3) * fade4);
         e.b4right.style.transform = `translate3d(${10 * (1 - v)}vw, 0, 0)`;
       }
       if (e.b4div) {
         const v = sub(p4, 0.1, 0.75);
         e.b4div.style.transform = `scaleY(${v})`;
-        e.b4div.style.opacity = String(v * 0.3 * fade4);
+        e.b4div.style.opacity = String(Math.min(1, v * 3) * 0.5 * fade4);
       }
 
       /* ═══════════════════════════════════════════
@@ -353,19 +350,19 @@ export default function Manifesto() {
       // Title
       if (e.b5title) {
         const v = sub(p5, 0.03, 0.18);
-        e.b5title.style.opacity = String(v * fade5);
+        e.b5title.style.opacity = String(Math.min(1, v * 3) * fade5);
         e.b5title.style.transform = `translate3d(${4 * (1 - v)}vw, ${(1 - v) * 20}px, 0)`;
       }
 
       // Task path
       if (e.taskPath) {
-        e.taskPath.style.opacity = String(Math.min(1, sub(p5, 0.12, 0.85) * 1.5) * fade5);
+        e.taskPath.style.opacity = String(Math.min(1, sub(p5, 0.12, 0.85) * 3) * fade5);
       }
 
       // Station labels
-      if (e.lblA) e.lblA.style.opacity = String(sub(p5, 0.12, 0.22) * fade5);
-      if (e.lblB) e.lblB.style.opacity = String(sub(p5, 0.22, 0.3) * fade5);
-      if (e.lblC) e.lblC.style.opacity = String(sub(p5, 0.28, 0.36) * fade5);
+      if (e.lblA) e.lblA.style.opacity = String(Math.min(1, sub(p5, 0.12, 0.22) * 3) * fade5);
+      if (e.lblB) e.lblB.style.opacity = String(Math.min(1, sub(p5, 0.22, 0.3) * 3) * fade5);
+      if (e.lblC) e.lblC.style.opacity = String(Math.min(1, sub(p5, 0.28, 0.36) * 3) * fade5);
 
       // ─── Task node movement ───
       // Forward: 0.18→0.42 (A → C) — light, easy
@@ -395,33 +392,33 @@ export default function Manifesto() {
         const nB = Math.round(241 + blend * (238 - 241));
         e.taskNode.style.backgroundColor = `rgb(${nR},${nG},${nB})`;
         e.taskNode.style.boxShadow = `0 0 ${glow * 25}px rgba(${nR},${nG},${nB},${glow})`;
-        e.taskNode.style.opacity = String(sub(p5, 0.15, 0.2) * fade5);
+        e.taskNode.style.opacity = String(Math.min(1, sub(p5, 0.15, 0.2) * 3) * fade5);
       }
 
       // Direction labels
       if (e.fwdLabel) {
         const fIn = sub(p5, 0.22, 0.3);
         const fOut = sub(p5, 0.38, 0.5);
-        e.fwdLabel.style.opacity = String(fIn * (1 - fOut) * fade5);
+        e.fwdLabel.style.opacity = String(Math.min(1, fIn * 3) * (1 - fOut) * fade5);
       }
       if (e.bwdLabel) {
-        e.bwdLabel.style.opacity = String(sub(p5, 0.55, 0.65) * fade5);
+        e.bwdLabel.style.opacity = String(Math.min(1, sub(p5, 0.55, 0.65) * 3) * fade5);
       }
 
       // Text below
       if (e.b5t1) {
         const v = sub(p5, 0.6, 0.72);
-        e.b5t1.style.opacity = String(v * fade5);
+        e.b5t1.style.opacity = String(Math.min(1, v * 3) * fade5);
         e.b5t1.style.transform = `translate3d(0, ${(1 - v) * 15}px, 0)`;
       }
       if (e.b5t2) {
         const v = sub(p5, 0.66, 0.78);
-        e.b5t2.style.opacity = String(v * fade5);
+        e.b5t2.style.opacity = String(Math.min(1, v * 3) * fade5);
         e.b5t2.style.transform = `translate3d(0, ${(1 - v) * 15}px, 0)`;
       }
       if (e.b5t3) {
         const v = sub(p5, 0.78, 0.9);
-        e.b5t3.style.opacity = String(v * fade5);
+        e.b5t3.style.opacity = String(Math.min(1, v * 3) * fade5);
         e.b5t3.style.transform = `translate3d(0, ${(1 - v) * 12}px, 0)`;
       }
 
@@ -433,12 +430,12 @@ export default function Manifesto() {
 
       if (e.b6l1) {
         const v = sub(p6, 0.15, 0.5);
-        e.b6l1.style.opacity = String(v * fade6);
+        e.b6l1.style.opacity = String(Math.min(1, v * 3) * fade6);
         e.b6l1.style.transform = `translate3d(${-5 * (1 - v)}vw, ${(1 - v) * 20}px, 0)`;
       }
       if (e.b6l2) {
         const v = sub(p6, 0.35, 0.65);
-        e.b6l2.style.opacity = String(v * fade6);
+        e.b6l2.style.opacity = String(Math.min(1, v * 3) * fade6);
         e.b6l2.style.transform = `translate3d(${-3 * (1 - v)}vw, ${(1 - v) * 15}px, 0)`;
       }
 
@@ -450,17 +447,17 @@ export default function Manifesto() {
 
       if (e.b7l1) {
         const v = sub(p7, 0.15, 0.48);
-        e.b7l1.style.opacity = String(v * fade7);
+        e.b7l1.style.opacity = String(Math.min(1, v * 3) * fade7);
         e.b7l1.style.transform = `translate3d(${2 * (1 - v)}vw, ${(1 - v) * 15}px, 0)`;
       }
       if (e.b7l2) {
         const v = sub(p7, 0.35, 0.65);
-        e.b7l2.style.opacity = String(v * fade7);
+        e.b7l2.style.opacity = String(Math.min(1, v * 3) * fade7);
         e.b7l2.style.transform = `translate3d(${1.5 * (1 - v)}vw, ${(1 - v) * 10}px, 0)`;
       }
       if (e.b7l3) {
         const v = sub(p7, 0.58, 0.8);
-        e.b7l3.style.opacity = String(v * fade7);
+        e.b7l3.style.opacity = String(Math.min(1, v * 3) * fade7);
         e.b7l3.style.transform = `translate3d(0, ${(1 - v) * 8}px, 0)`;
       }
 
@@ -733,12 +730,15 @@ export default function Manifesto() {
         </div>
       </div>
 
+      {/* All beats wrapped at z-[5] to render above the atmospheric overlay at z-[4] */}
+      <div className="relative z-[5]">
+
       {/* ═══════════════════════════════════════════════════
          BEAT 1 — THE WEIGHT
          250vh spacer → 150vh scroll room
          ═══════════════════════════════════════════════════ */}
       <div ref={sp(0)} style={{ height: '250vh' }}>
-        <div className="sticky top-0 flex h-screen items-center justify-center overflow-hidden bg-slate-950">
+        <div className="sticky top-0 flex h-screen items-center justify-center overflow-hidden">
           {/* Incomplete circle — the loop that never closes */}
           <div
             ref={r('b1circle')}
@@ -761,7 +761,7 @@ export default function Manifesto() {
               </h1>
             </div>
             <div ref={r('b1l2')} className="mt-3" style={{ opacity: 0, willChange: 'transform, opacity' }}>
-              <h1 className="text-[clamp(2rem,5vw,3.75rem)] font-light tracking-tight text-slate-200 leading-[1.1] [text-shadow:0_2px_16px_rgba(2,6,23,0.4)]">
+              <h1 className="text-[clamp(2rem,5vw,3.75rem)] font-light tracking-tight text-white leading-[1.1] [text-shadow:0_2px_16px_rgba(2,6,23,0.4)]">
                 You never stopped carrying it.
               </h1>
             </div>
@@ -773,13 +773,13 @@ export default function Manifesto() {
             className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-3"
             style={{ bottom: '28vh' }}
           >
-            <span className="text-xs font-medium tracking-[0.3em] text-slate-400 uppercase">
+            <span className="text-xs font-medium tracking-[0.3em] text-white/70 uppercase">
               Scroll to begin
             </span>
             <div className="flex h-10 w-6 items-start justify-center rounded-full border border-slate-600/50 p-1.5">
               <div className="h-2 w-1 animate-bounce rounded-full bg-slate-400" style={{ animationDuration: '1.8s' }} />
             </div>
-            <svg className="h-5 w-5 text-slate-500 animate-bounce" style={{ animationDuration: '1.8s', animationDelay: '0.15s' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg className="h-5 w-5 text-white/50 animate-bounce" style={{ animationDuration: '1.8s', animationDelay: '0.15s' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M7 13l5 5 5-5" />
               <path d="M7 7l5 5 5-5" />
             </svg>
@@ -792,20 +792,20 @@ export default function Manifesto() {
          200vh spacer → 100vh scroll room
          ═══════════════════════════════════════════════════ */}
       <div ref={sp(1)} style={{ height: '200vh' }}>
-        <div className="sticky top-0 flex h-screen items-center overflow-hidden bg-slate-950">
+        <div className="sticky top-0 flex h-screen items-center overflow-hidden">
           <div className="relative z-10 w-full max-w-3xl px-8 lg:px-16" style={{ marginLeft: '12%' }}>
             <div ref={r('b2l1')} style={{ opacity: 0, willChange: 'transform, opacity' }}>
-              <p className="text-[clamp(1.25rem,3vw,1.875rem)] font-normal text-slate-200 leading-relaxed [text-shadow:0_1px_12px_rgba(2,6,23,0.35)]">
+              <p className="text-[clamp(1.25rem,3vw,1.875rem)] font-normal text-white leading-relaxed [text-shadow:0_1px_12px_rgba(2,6,23,0.35)]">
                 Every task you started still lives in your head.
               </p>
             </div>
             <div ref={r('b2l2')} className="mt-6" style={{ opacity: 0, willChange: 'transform, opacity' }}>
-              <p className="text-[clamp(1.25rem,3vw,1.875rem)] font-normal text-slate-200 leading-relaxed [text-shadow:0_1px_12px_rgba(2,6,23,0.35)]">
+              <p className="text-[clamp(1.25rem,3vw,1.875rem)] font-normal text-white leading-relaxed [text-shadow:0_1px_12px_rgba(2,6,23,0.35)]">
                 Every "done" you didn't verify became doubt.
               </p>
             </div>
             <div ref={r('b2l3')} className="mt-6" style={{ opacity: 0, willChange: 'transform, opacity' }}>
-              <p className="text-[clamp(1.25rem,3vw,1.875rem)] font-normal text-slate-200 leading-relaxed [text-shadow:0_1px_12px_rgba(2,6,23,0.35)]">
+              <p className="text-[clamp(1.25rem,3vw,1.875rem)] font-normal text-white leading-relaxed [text-shadow:0_1px_12px_rgba(2,6,23,0.35)]">
                 Every system you trusted stopped where you stopped watching.
               </p>
             </div>
@@ -818,7 +818,7 @@ export default function Manifesto() {
          170vh spacer → 70vh scroll room
          ═══════════════════════════════════════════════════ */}
       <div ref={sp(2)} style={{ height: '170vh' }}>
-        <div className="sticky top-0 flex h-screen items-center justify-center overflow-hidden bg-slate-950">
+        <div className="sticky top-0 flex h-screen items-center justify-center overflow-hidden">
           {/* Dark flash */}
           <div ref={r('b3flash')} className="absolute inset-0 bg-black" style={{ opacity: 0 }} />
           <div
@@ -828,7 +828,7 @@ export default function Manifesto() {
           >
             <p className="text-[clamp(1.5rem,4.5vw,3rem)] font-semibold text-white leading-tight">
               We didn't build another way to start work.<br />
-              <span className="text-slate-300">We built the first system that brings it back.</span>
+              <span className="text-white">We built the first system that brings it back.</span>
             </p>
           </div>
         </div>
@@ -839,7 +839,7 @@ export default function Manifesto() {
          200vh spacer → 100vh scroll room
          ═══════════════════════════════════════════════════ */}
       <div ref={sp(3)} style={{ height: '200vh' }}>
-        <div className="sticky top-0 flex h-screen items-center overflow-hidden bg-slate-950">
+        <div className="sticky top-0 flex h-screen items-center overflow-hidden">
           {/* Center divider — the line of truth */}
           <div
             ref={r('b4div')}
@@ -874,7 +874,7 @@ export default function Manifesto() {
          300vh spacer → 200vh scroll room (the centerpiece)
          ═══════════════════════════════════════════════════ */}
       <div ref={sp(4)} style={{ height: '300vh' }}>
-        <div className="sticky top-0 flex h-screen flex-col items-center justify-center overflow-hidden bg-slate-950">
+        <div className="sticky top-0 flex h-screen flex-col items-center justify-center overflow-hidden">
           <div className="relative z-10 w-full max-w-4xl px-8 lg:px-16">
 
             {/* Title */}
@@ -900,7 +900,7 @@ export default function Manifesto() {
               <div className="absolute top-1/2 left-[10%] -translate-x-1/2 -translate-y-1/2">
                 <div ref={r('lblA')} className="flex flex-col items-center gap-2" style={{ opacity: 0 }}>
                   <div className="h-3 w-3 rounded-full border border-slate-600 bg-slate-800" />
-                  <span className="text-[10px] font-medium tracking-wider text-slate-600 uppercase">Initiator</span>
+                  <span className="text-[10px] font-medium tracking-wider text-white/60 uppercase">Initiator</span>
                 </div>
               </div>
 
@@ -908,7 +908,7 @@ export default function Manifesto() {
               <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
                 <div ref={r('lblB')} className="flex flex-col items-center gap-2" style={{ opacity: 0 }}>
                   <div className="h-3 w-3 rounded-full border border-slate-600 bg-slate-800" />
-                  <span className="text-[10px] font-medium tracking-wider text-slate-600 uppercase">Assignee</span>
+                  <span className="text-[10px] font-medium tracking-wider text-white/60 uppercase">Assignee</span>
                 </div>
               </div>
 
@@ -916,7 +916,7 @@ export default function Manifesto() {
               <div className="absolute top-1/2 left-[90%] -translate-x-1/2 -translate-y-1/2">
                 <div ref={r('lblC')} className="flex flex-col items-center gap-2" style={{ opacity: 0 }}>
                   <div className="h-3 w-3 rounded-full border border-slate-600 bg-slate-800" />
-                  <span className="text-[10px] font-medium tracking-wider text-slate-600 uppercase">Completer</span>
+                  <span className="text-[10px] font-medium tracking-wider text-white/60 uppercase">Completer</span>
                 </div>
               </div>
 
@@ -953,10 +953,10 @@ export default function Manifesto() {
             {/* Text */}
             <div className="mt-16 space-y-3">
               <div ref={r('b5t1')} style={{ opacity: 0, willChange: 'transform, opacity' }}>
-                <p className="text-lg font-light text-slate-400">Delegation creates movement.</p>
+                <p className="text-lg font-light text-white">Delegation creates movement.</p>
               </div>
               <div ref={r('b5t2')} style={{ opacity: 0, willChange: 'transform, opacity' }}>
-                <p className="text-lg font-light text-slate-400">Return creates truth.</p>
+                <p className="text-lg font-light text-white">Return creates truth.</p>
               </div>
               <div ref={r('b5t3')} className="pt-4" style={{ opacity: 0, willChange: 'transform, opacity' }}>
                 <p className="text-xl font-medium text-white">
@@ -973,7 +973,7 @@ export default function Manifesto() {
          180vh spacer → 80vh scroll room
          ═══════════════════════════════════════════════════ */}
       <div ref={sp(5)} style={{ height: '180vh' }}>
-        <div className="sticky top-0 flex h-screen items-center overflow-hidden bg-slate-950">
+        <div className="sticky top-0 flex h-screen items-center overflow-hidden">
           <div className="relative z-10 max-w-3xl px-8 lg:px-16" style={{ marginLeft: '8%' }}>
             <div ref={r('b6l1')} style={{ opacity: 0, willChange: 'transform, opacity' }}>
               <p className="text-[clamp(1.5rem,3.5vw,2.5rem)] font-light text-white leading-tight">
@@ -981,7 +981,7 @@ export default function Manifesto() {
               </p>
             </div>
             <div ref={r('b6l2')} className="mt-4" style={{ opacity: 0, willChange: 'transform, opacity' }}>
-              <p className="text-[clamp(1.5rem,3.5vw,2.5rem)] font-light text-slate-500 leading-tight">
+              <p className="text-[clamp(1.5rem,3.5vw,2.5rem)] font-light text-white leading-tight">
                 Performance becomes evidence. Appraisals become facts.
               </p>
             </div>
@@ -994,15 +994,15 @@ export default function Manifesto() {
          180vh spacer → 80vh scroll room
          ═══════════════════════════════════════════════════ */}
       <div ref={sp(6)} style={{ height: '180vh' }}>
-        <div className="sticky top-0 flex h-screen items-center overflow-hidden bg-slate-950">
+        <div className="sticky top-0 flex h-screen items-center overflow-hidden">
           <div className="relative z-10 mx-auto max-w-3xl px-8 lg:px-16">
             <div ref={r('b7l1')} style={{ opacity: 0, willChange: 'transform, opacity' }}>
-              <p className="text-[clamp(1.5rem,3.5vw,2.5rem)] font-light text-slate-400 leading-tight">
+              <p className="text-[clamp(1.5rem,3.5vw,2.5rem)] font-light text-white leading-tight">
                 Every organization runs on momentum.
               </p>
             </div>
             <div ref={r('b7l2')} className="mt-4" style={{ opacity: 0, willChange: 'transform, opacity' }}>
-              <p className="text-[clamp(1.5rem,3.5vw,2.5rem)] font-light text-slate-400 leading-tight">
+              <p className="text-[clamp(1.5rem,3.5vw,2.5rem)] font-light text-white leading-tight">
                 No one ever built the operating system for it.
               </p>
             </div>
@@ -1022,7 +1022,7 @@ export default function Manifesto() {
          First complete circle. Relief.
          ═══════════════════════════════════════════════════ */}
       <div ref={sp(7)} style={{ height: '250vh' }}>
-        <div className="sticky top-0 flex h-screen items-center justify-center overflow-hidden bg-slate-950">
+        <div className="sticky top-0 flex h-screen items-center justify-center overflow-hidden">
           {/* Background warmth — first time */}
           <div ref={r('b8bg')} className="absolute inset-0 bg-white" style={{ opacity: 0 }} />
 
@@ -1057,7 +1057,7 @@ export default function Manifesto() {
               </p>
             </div>
             <div ref={r('b8l2')} className="mt-5" style={{ opacity: 0, willChange: 'transform, opacity' }}>
-              <p className="text-[clamp(1.5rem,4vw,2.75rem)] font-extralight tracking-tight text-slate-200 leading-[1.15]">
+              <p className="text-[clamp(1.5rem,4vw,2.75rem)] font-extralight tracking-tight text-white leading-[1.15]">
                 The system runs. Reality returns.
               </p>
             </div>
@@ -1070,18 +1070,20 @@ export default function Manifesto() {
               </Link>
             </div>
             <div ref={r('b8tag')} className="mt-8" style={{ opacity: 0 }}>
-              <p className="text-sm font-light text-slate-500">
+              <p className="text-sm font-light text-white/70">
                 Backward Accountability™ powers the engine. Momentum OS runs the organization.
               </p>
             </div>
             <div ref={r('b8meta')} className="mt-4" style={{ opacity: 0 }}>
-              <p className="text-[11px] font-light tracking-wider text-slate-600 uppercase">
+              <p className="text-[11px] font-light tracking-wider text-white/50 uppercase">
                 This page was the demo.
               </p>
             </div>
           </div>
         </div>
       </div>
+
+      </div>{/* end z-[5] beats wrapper */}
     </div>
   );
 }

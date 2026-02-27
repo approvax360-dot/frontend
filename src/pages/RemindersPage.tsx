@@ -25,6 +25,8 @@ const RemindersPage = () => {
   const [loading, setLoading] = useState(true);
   const [ackBusyTaskId, setAckBusyTaskId] = useState<string | null>(null);
   const [showMyRemindersOnly, setShowMyRemindersOnly] = useState(true);
+  const [acknowledgeTaskId, setAcknowledgeTaskId] = useState<string | null>(null);
+  const [acknowledgeComment, setAcknowledgeComment] = useState('');
 
   const fetchReminders = async (onlyMine: boolean) => {
     try {
@@ -35,7 +37,7 @@ const RemindersPage = () => {
         pageSize: 100,
       };
       if (onlyMine && user?.id) {
-        params.assigneeId = user.id;
+        params.meMode = 'true';
       }
       const response = await api.get('/tasks', {
         params,
@@ -53,12 +55,28 @@ const RemindersPage = () => {
     fetchReminders(showMyRemindersOnly);
   }, [showMyRemindersOnly, user?.id]);
 
-  const onAcknowledge = async (taskId: string) => {
-    if (ackBusyTaskId) return;
-    setAckBusyTaskId(taskId);
+  const openAcknowledgeModal = (taskId: string) => {
+    setAcknowledgeTaskId(taskId);
+    setAcknowledgeComment('');
+  };
+
+  const closeAcknowledgeModal = () => {
+    setAcknowledgeTaskId(null);
+    setAcknowledgeComment('');
+  };
+
+  const onAcknowledge = async () => {
+    if (!acknowledgeTaskId || ackBusyTaskId) return;
+    const comment = acknowledgeComment.trim();
+    if (!comment) {
+      alert('Please add a comment for acknowledgment.');
+      return;
+    }
+    setAckBusyTaskId(acknowledgeTaskId);
     try {
-      await api.post(`/tasks/${taskId}/acknowledge-reminder`);
+      await api.post(`/tasks/${acknowledgeTaskId}/acknowledge-reminder`, { comment });
       await fetchReminders(showMyRemindersOnly);
+      closeAcknowledgeModal();
     } catch (error: any) {
       alert(error.response?.data?.error || 'Failed to acknowledge reminder');
     } finally {
@@ -162,7 +180,7 @@ const RemindersPage = () => {
                         View
                       </button>
                       <button
-                        onClick={() => onAcknowledge(task.id)}
+                        onClick={() => openAcknowledgeModal(task.id)}
                         disabled={!canAcknowledge || ackBusyTaskId === task.id}
                         title={!canAcknowledge ? 'Only assignee can acknowledge' : 'Acknowledge reminder'}
                         className="rounded-lg bg-amber-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
@@ -177,6 +195,67 @@ const RemindersPage = () => {
           </div>
         )}
       </main>
+
+      {/* Acknowledge Reminder Modal */}
+      {acknowledgeTaskId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-800">
+            <div className="border-b border-slate-200 px-6 py-4 dark:border-slate-700">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/40">
+                  <svg className="h-6 w-6 text-amber-600 dark:text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                  </svg>
+                </div>
+                <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Acknowledge Reminder</h3>
+              </div>
+            </div>
+            <div className="px-6 py-4">
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                Add a comment about this reminder acknowledgment <span className="font-medium text-amber-600 dark:text-amber-400">(required)</span>.
+              </p>
+              <textarea
+                value={acknowledgeComment}
+                onChange={(e) => setAcknowledgeComment(e.target.value)}
+                placeholder="e.g., Reviewed, will follow up next week..."
+                rows={4}
+                className="mt-4 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-3 border-t border-slate-200 px-6 py-4 dark:border-slate-700">
+              <button
+                onClick={closeAcknowledgeModal}
+                disabled={!!ackBusyTaskId}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-2 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={onAcknowledge}
+                disabled={!!ackBusyTaskId || !acknowledgeComment.trim()}
+                className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-amber-500 dark:hover:bg-amber-600"
+              >
+                {ackBusyTaskId ? (
+                  <>
+                    <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                    </svg>
+                    Acknowledging...
+                  </>
+                ) : (
+                  <>
+                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                    </svg>
+                    Acknowledge
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
