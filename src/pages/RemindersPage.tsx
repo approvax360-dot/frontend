@@ -37,7 +37,7 @@ const RemindersPage = () => {
         pageSize: 100,
       };
       if (onlyMine && user?.id) {
-        params.meMode = 'true';
+        params.assigneeId = user.id;
       }
       const response = await api.get('/tasks', {
         params,

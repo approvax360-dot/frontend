@@ -204,6 +204,9 @@ const api = {
     
     confirmConversational: (sessionId: string, checklistItems: Array<{ title: string; assigneeId?: string }>) =>
       api.post('/erne/confirm-conversational', { sessionId, checklistItems }),
+
+    tts: (text: string) =>
+      api.post('/erne/tts', { text }, { responseType: 'arraybuffer' }),
   },
 
   // Tasks APIs
