@@ -52,11 +52,12 @@ const SubtaskDetailPage: React.FC = () => {
   }, []);
 
   // Fetch subtask details
-  const fetchSubtask = async () => {
+  // isRefresh: when true, skip loading overlay and don't navigate away on error (user is already on page)
+  const fetchSubtask = async (isRefresh = false) => {
     if (!id) return;
     
     try {
-      setLoading(true);
+      if (!isRefresh) setLoading(true);
       const response = await subtaskAPI.getById(id);
       setSubtask(response.data);
       
@@ -68,9 +69,9 @@ const SubtaskDetailPage: React.FC = () => {
     } catch (error: any) {
       console.error('Failed to load subtask:', error);
       showToast(error.response?.data?.error || 'Failed to load subtask', 'error');
-      navigate('/tasks');
+      if (!isRefresh) navigate('/tasks');
     } finally {
-      setLoading(false);
+      if (!isRefresh) setLoading(false);
     }
   };
 
@@ -113,7 +114,7 @@ const SubtaskDetailPage: React.FC = () => {
     setCommentBusy(true);
     try {
       await subtaskAPI.addComment(id, content);
-      await fetchSubtask();
+      await fetchSubtask(true);
       setComment('');
       showToast('Comment added successfully!', 'success');
     } catch (error: any) {
@@ -131,7 +132,7 @@ const SubtaskDetailPage: React.FC = () => {
     setStartBusy(true);
     try {
       await subtaskAPI.update(id, { status: 'in_progress' });
-      await fetchSubtask();
+      await fetchSubtask(true);
       showToast('Subtask started successfully!', 'success');
     } catch (error: any) {
       console.error('Failed to start subtask:', error);
@@ -164,7 +165,7 @@ const SubtaskDetailPage: React.FC = () => {
     setCompleteBusy(true);
     try {
       await subtaskAPI.update(id, { status: 'completed' });
-      await fetchSubtask();
+      await fetchSubtask(true);
       showToast('Subtask completed successfully!', 'success');
     } catch (error: any) {
       console.error('Failed to complete subtask:', error);
@@ -197,7 +198,7 @@ const SubtaskDetailPage: React.FC = () => {
     setResubmitBusy(true);
     try {
       await submitSubtaskForReview(id);
-      await fetchSubtask();
+      await fetchSubtask(true);
       showToast('Subtask resubmitted for review successfully!', 'success');
     } catch (error: any) {
       console.error('Failed to resubmit subtask:', error);
@@ -227,7 +228,7 @@ const SubtaskDetailPage: React.FC = () => {
         }
         await subtaskAPI.uploadAttachment(id, file);
       }
-      await Promise.all([fetchAttachments(), fetchSubtask()]);
+      await Promise.all([fetchAttachments(), fetchSubtask(true)]);
       showToast('Attachment(s) uploaded successfully!', 'success');
     } catch (error: any) {
       console.error('Failed to upload attachment:', error);
@@ -244,7 +245,7 @@ const SubtaskDetailPage: React.FC = () => {
 
     try {
       await subtaskAPI.deleteAttachment(id, attachmentId);
-      await Promise.all([fetchAttachments(), fetchSubtask()]);
+      await Promise.all([fetchAttachments(), fetchSubtask(true)]);
       showToast('Attachment removed successfully!', 'success');
     } catch (error: any) {
       console.error('Failed to delete attachment:', error);
@@ -660,7 +661,7 @@ const SubtaskDetailPage: React.FC = () => {
                         subtaskId={subtask.id}
                         subtaskTitle={subtask.title}
                         onReviewComplete={() => {
-                          fetchSubtask();
+                          fetchSubtask(true);
                           showToast('Review action completed', 'success');
                         }}
                       />
@@ -845,7 +846,7 @@ const SubtaskDetailPage: React.FC = () => {
               <DependencyManager
                 subtask={subtask}
                 availableSubtasks={availableSubtasks}
-                onUpdate={fetchSubtask}
+                onUpdate={() => fetchSubtask(true)}
                 readOnly={!canManage}
               />
             </SectionCard>
@@ -856,7 +857,7 @@ const SubtaskDetailPage: React.FC = () => {
               canEdit={canManage}
               users={users}
               subtaskCreatorId={subtask.createdById}
-              onItemsChange={fetchSubtask}
+              onItemsChange={() => fetchSubtask(true)}
             />
           </div>
         )}
