@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import api from '../../services/api';
 import ConfidenceHeader from '../../components/executive/ConfidenceHeader';
+import OrgHealthKpiStrip from '../../components/executive/OrgHealthKpiStrip';
+import ExecutionFlowPanel from '../../components/executive/ExecutionFlowPanel';
+import DecisionVelocityPanel from '../../components/executive/DecisionVelocityPanel';
+import CongestionIntelligencePanel from '../../components/executive/CongestionIntelligencePanel';
 import SlaKpiCard from '../../components/executive/SlaKpiCard';
 import DepartmentHealthMatrix from '../../components/executive/DepartmentHealthMatrix';
 import RiskAlertsPanel from '../../components/executive/RiskAlertsPanel';
@@ -114,24 +118,22 @@ const ExecutiveDashboard = () => {
   const [resubmissionTasks, setResubmissionTasks] = useState<any[] | null>(null);
   const [unacknowledgedReminders, setUnacknowledgedReminders] = useState<{ items: any[]; maxDaysSince: number } | null>(null);
   const [tasksNotTouched, setTasksNotTouched] = useState<any[] | null>(null);
+  const [orgHealthSummary, setOrgHealthSummary] = useState<any | null>(null);
+  const [executionFlow, setExecutionFlow] = useState<any | null>(null);
+  const [decisionVelocity, setDecisionVelocity] = useState<any | null>(null);
+  const [congestion, setCongestion] = useState<any | null>(null);
   const [drillDownData, setDrillDownData] = useState<DrillDownData | null>(null);
   const [showDrillDown, setShowDrillDown] = useState(false);
 
   const fetchAllData = async () => {
     try {
       setLoading(true);
-      const [
-        slaSummaryRes,
-        openBeyondSlaRes,
-        overdueRes,
-        pendingApprovalsRes,
-        pendingDocsRes,
-        departmentHealthRes,
-        resubmissionRes,
-        unacknowledgedRes,
-        notTouchedRes,
-      ] = await Promise.all([
+      const results = await Promise.allSettled([
         api.executive.getSlaSummary(),
+        api.executive.getOrgHealthSummary(),
+        api.executive.getExecutionFlow(),
+        api.executive.getDecisionVelocity(),
+        api.executive.getCongestion(),
         api.executive.getOpenBeyondSla(),
         api.executive.getOverdue(),
         api.executive.getPendingApprovals(),
@@ -142,18 +144,39 @@ const ExecutiveDashboard = () => {
         api.executive.getTasksNotTouched(),
       ]);
 
-      setSlaSummary(slaSummaryRes.data);
-      setOpenBeyondSla(openBeyondSlaRes.data);
-      setOverdue(overdueRes.data);
-      setPendingApprovals(pendingApprovalsRes.data);
-      setPendingDocs(pendingDocsRes.data);
-      setDepartmentHealth(departmentHealthRes.data);
-      setResubmissionTasks(resubmissionRes.data?.items || []);
-      setUnacknowledgedReminders({
-        items: unacknowledgedRes.data?.items || [],
-        maxDaysSince: unacknowledgedRes.data?.maxDaysSince || 0,
-      });
-      setTasksNotTouched(notTouchedRes.data?.items || []);
+      const [
+        slaSummaryRes,
+        orgHealthRes,
+        executionFlowRes,
+        decisionVelocityRes,
+        congestionRes,
+        openBeyondSlaRes,
+        overdueRes,
+        pendingApprovalsRes,
+        pendingDocsRes,
+        departmentHealthRes,
+        resubmissionRes,
+        unacknowledgedRes,
+        notTouchedRes,
+      ] = results;
+
+      setSlaSummary(slaSummaryRes.status === 'fulfilled' ? slaSummaryRes.value.data : null);
+      setOrgHealthSummary(orgHealthRes.status === 'fulfilled' ? orgHealthRes.value.data : null);
+      setExecutionFlow(executionFlowRes.status === 'fulfilled' ? executionFlowRes.value.data : null);
+      setDecisionVelocity(decisionVelocityRes.status === 'fulfilled' ? decisionVelocityRes.value.data : null);
+      setCongestion(congestionRes.status === 'fulfilled' ? congestionRes.value.data : null);
+      setOpenBeyondSla(openBeyondSlaRes.status === 'fulfilled' ? openBeyondSlaRes.value.data : null);
+      setOverdue(overdueRes.status === 'fulfilled' ? overdueRes.value.data : null);
+      setPendingApprovals(pendingApprovalsRes.status === 'fulfilled' ? pendingApprovalsRes.value.data : null);
+      setPendingDocs(pendingDocsRes.status === 'fulfilled' ? pendingDocsRes.value.data : null);
+      setDepartmentHealth(departmentHealthRes.status === 'fulfilled' ? departmentHealthRes.value.data : null);
+      setResubmissionTasks(resubmissionRes.status === 'fulfilled' ? resubmissionRes.value.data?.items || [] : []);
+      setUnacknowledgedReminders(
+        unacknowledgedRes.status === 'fulfilled'
+          ? { items: unacknowledgedRes.value.data?.items || [], maxDaysSince: unacknowledgedRes.value.data?.maxDaysSince || 0 }
+          : { items: [], maxDaysSince: 0 }
+      );
+      setTasksNotTouched(notTouchedRes.status === 'fulfilled' ? notTouchedRes.value.data?.items || [] : []);
       setLastRefresh(new Date());
     } catch (error: any) {
       console.error('Failed to fetch executive dashboard:', error);
@@ -311,6 +334,18 @@ const ExecutiveDashboard = () => {
 
       {/* Main Content */}
       <main className="mx-auto max-w-7xl px-6 py-8">
+        {/* Momentum Field — Executive KPI Strip + OMI */}
+        <div className="mb-8">
+          <OrgHealthKpiStrip data={orgHealthSummary} loading={loading} />
+        </div>
+
+        {/* Execution Flow + Decision Velocity + Congestion */}
+        <div className="mb-8 grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <ExecutionFlowPanel data={executionFlow} loading={loading} />
+          <DecisionVelocityPanel data={decisionVelocity} loading={loading} />
+          <CongestionIntelligencePanel data={congestion} loading={loading} />
+        </div>
+
         {/* Executive Confidence Header */}
         {slaSummary && (
           <div className="mb-8">

@@ -144,6 +144,12 @@ const api = {
   // Executive Dashboard APIs
   executive: {
     getSlaSummary: () => api.get('/executive/sla-summary'),
+    getOrgHealthSummary: () => api.get('/executive/org-health-summary'),
+    getExecutionFlow: (params?: { scope?: string; departmentId?: string; period?: number }) =>
+      api.get('/executive/execution-flow', { params }),
+    getDecisionVelocity: (params?: { scope?: string; departmentId?: string; period?: number }) =>
+      api.get('/executive/decision-velocity', { params }),
+    getCongestion: () => api.get('/executive/congestion'),
     getOpenBeyondSla: () => api.get('/executive/open-beyond-sla'),
     getOverdue: () => api.get('/executive/overdue'),
     getPendingApprovals: () => api.get('/executive/pending-approvals'),
@@ -172,6 +178,10 @@ const api = {
 
   momentum: {
     getSummary: () => api.get('/momentum/me'),
+  },
+
+  myRhythm: {
+    getDashboard: () => api.get('/my-rhythm/dashboard'),
   },
 
   // InfoDesk APIs

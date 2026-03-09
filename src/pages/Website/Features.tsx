@@ -34,14 +34,33 @@ export default function Features() {
         </Link>
       </div>
 
-      <div className="mt-10 grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Section
-          title="Backward Accountability(TM)"
+          title="Backward Accountability™"
           desc="Closure must return to the Initiator."
           bullets={[
             'Forward flow moves freely across teams',
             'Backward flow returns step by step',
             'Initiator authority defines final closure',
+          ]}
+        />
+        <Section
+          title="Execution Intelligence Dashboard"
+          desc="One view: bottlenecks, velocity, congestion."
+          bullets={[
+            'OMI — Organizational Momentum Index',
+            'Approval turnaround & depth distribution',
+            'Aging matrix and bottleneck nodes',
+            'Control Tower for ops and leadership',
+          ]}
+        />
+        <Section
+          title="Momentum OS"
+          desc="Behavioral layer on top of task flow."
+          bullets={[
+            'Decision velocity and response patterns',
+            'Workflow congestion by department',
+            'Execution momentum, not just status',
           ]}
         />
         <Section

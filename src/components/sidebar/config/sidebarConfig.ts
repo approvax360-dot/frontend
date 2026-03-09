@@ -26,7 +26,7 @@ export const sidebarConfig = {
       defaultExpanded: false,
       items: [
         { name: 'Personal Planner', path: '/my-tasks', icon: '📌' },
-        { name: 'My Performance', path: '/my-performance', icon: '📈' },
+        { name: 'My Rhythm', path: '/my-performance', icon: '📈' },
       ],
     },
     {

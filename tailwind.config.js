@@ -7,6 +7,10 @@ export default {
   darkMode: 'class',
   theme: {
     extend: {
+      backgroundImage: {
+        'gradient-brand': 'linear-gradient(90deg, #6C3BFF 0%, #00C6FF 100%)',
+        'gradient-brand-vertical': 'linear-gradient(180deg, #6C3BFF 0%, #00C6FF 100%)',
+      },
       colors: {
         lightBG: '#f8fafc',
         lightBorder: '#e2e8f0',

@@ -104,7 +104,7 @@ const ProjectsSidebar = () => {
   const baseNavigationLinks = [
     { path: '/workspace', label: 'All Tasks', icon: '📋' },
     { path: '/my-tasks', label: 'Personal Planner', icon: '📌' },
-    { path: '/my-performance', label: 'My Performance', icon: '📈' },
+    { path: '/my-performance', label: 'My Rhythm', icon: '📈' },
     { path: '/approval-bucket', label: 'Approval Bucket', icon: '✓' },
     { path: '/reminders', label: 'Reminders', icon: '🔔' },
     { path: '/resubmission', label: 'Resubmission', icon: '🔄' },
