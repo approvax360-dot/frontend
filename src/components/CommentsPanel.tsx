@@ -18,7 +18,7 @@ interface CommentsPanelProps {
   }>;
   commentValue: string;
   onChangeComment: (v: string) => void;
-  onSubmit: (value: string) => void | Promise<void>;
+  onSubmit: (value: string, mentionedUserIds?: string[]) => void | Promise<void>;
   headerExtras?: React.ReactNode;
   isSubmitting?: boolean;
 }
@@ -164,37 +164,35 @@ export default function CommentsPanel({
     }
   };
 
-  // Extract mentions from comment text
-  const extractMentions = (text: string): string[] => {
-    const mentionRegex = /@(\w+(?:\s+\w+)*)/g;
-    const matches = text.matchAll(mentionRegex);
-    const mentionedNames: string[] = [];
-    for (const match of matches) {
-      mentionedNames.push(match[1]);
-    }
-    return mentionedNames;
-  };
-
-  // Enhanced submit handler that extracts mentions
-  const handleSubmit = async () => {
-    const mentions = extractMentions(commentValue);
-    const mentionedUserIds = mentions
-      .map(name => users.find(u => u.name === name)?.id)
-      .filter(Boolean) as string[];
-
-    // Call original onSubmit
-    await onSubmit(commentValue);
-
-    // Send mentions to backend for notifications
-    if (mentionedUserIds.length > 0) {
-      try {
-        await api.post(`/tasks/${taskId}/comments/mentions`, {
-          mentionedUserIds,
-        });
-      } catch (error) {
-        console.error('Failed to notify mentioned users:', error);
+  // Extract @mentions from comment text - supports @Name and @email
+  const extractMentionedUserIds = (text: string): string[] => {
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    // Match @Name (word chars and spaces) or @email@domain
+    const namePattern = /@([\w]+(?:[\s]+[\w]+)*)/g;
+    const emailPattern = /@([\w.-]+@[\w.-]+\.\w+)/g;
+    const patterns = [namePattern, emailPattern];
+    for (const regex of patterns) {
+      for (const match of text.matchAll(regex)) {
+        const token = match[1].trim();
+        if (!token) continue;
+        const user =
+          users.find((u) => u.name?.trim().toLowerCase() === token.toLowerCase()) ||
+          users.find((u) => u.email?.toLowerCase() === token.toLowerCase()) ||
+          users.find((u) => u.name?.trim().toLowerCase().startsWith(token.toLowerCase()));
+        if (user?.id && !seen.has(user.id)) {
+          seen.add(user.id);
+          ids.push(user.id);
+        }
       }
     }
+    return ids;
+  };
+
+  // Submit: pass content + mentionedUserIds (backend handles task-chat bridge)
+  const handleSubmit = async () => {
+    const mentionedUserIds = extractMentionedUserIds(commentValue);
+    await onSubmit(commentValue, mentionedUserIds);
   };
 
   const placeholder = useMemo(

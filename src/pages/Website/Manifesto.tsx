@@ -39,7 +39,7 @@ function stickyProgress(spacer: HTMLElement | null): number {
 /** Overall page scroll 0 → 1 */
 function pageScroll(): number {
   const max = document.documentElement.scrollHeight - window.innerHeight;
-  return max > 0 ? Math.max(0, Math.min(1, window.scrollY / max)) : 0;
+  return max > 0 ? Math.max(0, Math.min(1,  window.scrollY / max)) : 0;
 }
 
 /** Map a sub-range [start, end] of progress to 0 → 1 */

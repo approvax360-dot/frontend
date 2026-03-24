@@ -29,7 +29,7 @@ export interface Message {
     email: string;
   };
   content: string;
-  type: 'text' | 'image' | 'file' | 'system';
+  type: 'text' | 'image' | 'file' | 'system' | 'task_mention';
   fileUrl?: string;
   fileName?: string;
   fileSize?: number;
@@ -47,6 +47,9 @@ export interface Message {
     userId: string;
     readAt: string;
   }>;
+  taskId?: string | null;
+  commentId?: string | null;
+  taskMetadata?: { title?: string; status?: string; link?: string } | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -92,8 +95,17 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       set({ loading: true, error: null });
       const response = await api.get('/chat/conversations');
-      const conversations = response.data || [];
-      
+      let conversations: Conversation[] = response.data || [];
+      const activeId = get().activeConversationId;
+      const currentConversations = get().conversations;
+
+      // Preserve active conversation if it exists in store but not in API response
+      // (fixes sidebar showing "No conversations yet" when user has an active chat)
+      const activeConv = activeId ? currentConversations.find((c) => c.id === activeId) : null;
+      if (activeConv && !conversations.some((c: Conversation) => c.id === activeId)) {
+        conversations = [activeConv, ...conversations];
+      }
+
       // Calculate total unread count (excluding snoozed conversations)
       const now = new Date();
       const totalUnread = conversations.reduce((sum: number, conv: Conversation) => {
@@ -103,7 +115,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         }
         return sum + conv.unreadCount;
       }, 0);
-      
+
       // Build unread counts map
       const unreadCounts: Record<string, number> = {};
       conversations.forEach((conv: Conversation) => {
@@ -118,9 +130,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       });
 
       // If there's an active conversation, ensure messages are loaded
-      const activeId = get().activeConversationId;
       if (activeId) {
-        // Always refetch messages to ensure history is loaded
         get().fetchMessages(activeId);
       }
     } catch (error: any) {

@@ -449,8 +449,10 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       );
     }
 
-    // Note: Overdue and Parent Recurring filters are now handled by the backend
-    // No need for client-side filtering here
+    // When showOverdueOnly: filter to overdue tasks and subtasks (including subtasks overdue by due date)
+    if (filters.showOverdueOnly) {
+      result = result.filter((task) => isTaskOverdue(task));
+    }
 
     return result;
   }, [combinedTasks, filters]);

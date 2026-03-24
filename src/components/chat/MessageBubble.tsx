@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Message, useChatStore } from '../../stores/chatStore';
 import { format } from 'date-fns';
 
@@ -72,6 +73,32 @@ const MessageBubble = ({ message, showAvatar, isOwn, isGroupChat = false }: Mess
             <div className="mb-2 border-l-2 border-cyan-400/50 pl-2 text-xs opacity-75">
               <div className="font-medium">{message.replyTo.sender?.name}</div>
               <div className="truncate">{message.replyTo.content}</div>
+            </div>
+          )}
+
+          {/* Task mention card - @mention from task comment */}
+          {message.type === 'task_mention' && message.taskMetadata && (
+            <div className="mb-3 rounded-lg border border-cyan-500/30 bg-slate-800/80 p-3">
+              <div className="flex items-center gap-2 mb-1">
+                <svg className="h-4 w-4 text-cyan-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                </svg>
+                <span className="text-xs font-medium text-cyan-400 uppercase tracking-wide">Task mention</span>
+                {message.taskMetadata.status && (
+                  <span className="rounded-full bg-slate-700/80 px-2 py-0.5 text-[10px] text-slate-300 capitalize">
+                    {message.taskMetadata.status.replace(/_/g, ' ')}
+                  </span>
+                )}
+              </div>
+              {message.taskMetadata.link && (
+                <Link
+                  to={message.taskMetadata.link}
+                  className="block font-semibold text-cyan-300 hover:text-cyan-200 transition-colors truncate"
+                  title={message.taskMetadata.title}
+                >
+                  {message.taskMetadata.title || 'Task'}
+                </Link>
+              )}
             </div>
           )}
 

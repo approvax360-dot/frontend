@@ -70,16 +70,16 @@ const ChatPanel = () => {
 
   return (
     <>
-      {/* Backdrop */}
+      {/* Backdrop - z-[9998] above page content (TasksTableView bar is z-50) */}
       <div
-        className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm"
+        className="fixed inset-0 z-[9998] bg-black/50 backdrop-blur-sm"
         onClick={() => setPanelOpen(false)}
       />
 
-      {/* Chat Panel */}
+      {/* Chat Panel - z-[9999] above backdrop */}
       <div
         ref={panelRef}
-        className="fixed bottom-0 right-0 z-50 flex h-[600px] w-full flex-col overflow-hidden rounded-t-2xl border-l border-cyan-500/30 bg-slate-900/95 shadow-2xl shadow-cyan-900/20 backdrop-blur-xl transition-all duration-300 md:bottom-6 md:right-6 md:h-[calc(100vh-100px)] md:w-[450px] md:rounded-2xl"
+        className="fixed bottom-0 right-0 z-[9999] flex h-[600px] w-full flex-col overflow-hidden rounded-t-2xl border-l border-cyan-500/30 bg-slate-900/95 shadow-2xl shadow-cyan-900/20 backdrop-blur-xl transition-all duration-300 md:bottom-6 md:right-6 md:h-[calc(100vh-100px)] md:w-[450px] md:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile: Full screen on small devices */}

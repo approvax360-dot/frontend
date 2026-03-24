@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import Timeline from '../components/Timeline';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
+import { useChatStore } from '../stores/chatStore';
 import Badge from '../components/Badge';
 import ActionButtons from '../components/ActionButtons';
 import CommentsPanel from '../components/CommentsPanel';
@@ -848,15 +849,21 @@ const TaskDetailNew = () => {
   ];
 
 
-  const handleAddComment = async (value?: string) => {
+  const { fetchConversations } = useChatStore();
+
+  const handleAddComment = async (value?: string, mentionedUserIds?: string[]) => {
     const content = (value ?? comment).trim();
     if (!content || !id) return;
     try {
       setCommentBusy(true);
-      await api.post(`/tasks/${id}/comments`, { content });
+      await api.post(`/tasks/${id}/comments`, { content, mentionedUserIds: mentionedUserIds ?? [] });
       setComment('');
-      // Refresh both timeline AND task (task contains comments for display)
+      // Refresh timeline and task
       await Promise.all([fetchTask(), fetchTimeline()]);
+      // Refresh chat so @mentioned user sees the new conversation
+      if (mentionedUserIds?.length) {
+        fetchConversations();
+      }
     } catch (error) {
       alert('Failed to add comment');
     } finally {
@@ -1131,7 +1138,20 @@ const TaskDetailNew = () => {
     <div className="flex min-h-full flex-col bg-slate-50 dark:bg-slate-900">
       <header className="fixed top-[68px] left-0 lg:left-[256px] right-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 py-2 sm:px-6 sm:py-3">
-          <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 flex-shrink-0"
+              aria-label="Go back"
+            >
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+              </svg>
+              Back
+            </button>
+            <div className="h-6 w-px bg-slate-200 dark:bg-slate-700 flex-shrink-0" />
+            <div className="flex-1 min-w-0">
             {/* Breadcrumb */}
             <nav className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
             <button
@@ -1190,6 +1210,7 @@ const TaskDetailNew = () => {
                 </span>
               </div>
             )}
+            </div>
           </div>
           <div className="flex items-center gap-2" />
         </div>

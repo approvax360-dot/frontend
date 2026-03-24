@@ -329,9 +329,9 @@ const TaskDetail = () => {
               comments={task.comments || []}
               commentValue={comment}
               onChangeComment={setComment}
-              onSubmit={async (value) => {
+              onSubmit={async (value, mentionedUserIds) => {
                 if (!value.trim()) return;
-                await api.post(`/tasks/${id}/comments`, { content: value });
+                await api.post(`/tasks/${id}/comments`, { content: value, mentionedUserIds: mentionedUserIds ?? [] });
                 setComment('');
                 await fetchTask();
               }}

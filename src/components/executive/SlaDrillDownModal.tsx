@@ -95,7 +95,14 @@ const SlaDrillDownModal = ({ data, onClose }: SlaDrillDownModalProps) => {
             onClick={() => handleRowClick(item)}
             className="border-b border-slate-100 dark:border-slate-700/50 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 cursor-pointer transition-colors"
           >
-            <td className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-slate-100">{item.title}</td>
+            <td className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-slate-100">
+              {item.title}
+              {item.openSubtaskCount && (
+                <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">
+                  ({item.openSubtaskCount} subtask{item.openSubtaskCount !== 1 ? 's' : ''} open beyond SLA)
+                </span>
+              )}
+            </td>
             <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{item.department}</td>
             <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{item.currentOwner}</td>
             <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
@@ -112,7 +119,14 @@ const SlaDrillDownModal = ({ data, onClose }: SlaDrillDownModalProps) => {
             onClick={() => handleRowClick(item)}
             className="border-b border-slate-100 dark:border-slate-700/50 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 cursor-pointer transition-colors"
           >
-            <td className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-slate-100">{item.title}</td>
+            <td className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-slate-100">
+              {item.title}
+              {item.overdueSubtaskCount && (
+                <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">
+                  ({item.overdueSubtaskCount} subtask{item.overdueSubtaskCount !== 1 ? 's' : ''} overdue)
+                </span>
+              )}
+            </td>
             <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{item.assignedTo}</td>
             <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
               {item.dueDate ? new Date(item.dueDate).toLocaleDateString() : 'No due date'}

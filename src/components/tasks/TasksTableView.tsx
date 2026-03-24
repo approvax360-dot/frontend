@@ -1155,8 +1155,10 @@ const TasksTableView = () => {
       if (dueDateFrom && task.dueDate && task.dueDate < dueDateFrom) return false;
       if (dueDateTo && task.dueDate && task.dueDate > dueDateTo) return false;
       
-      // Note: Overdue and Parent Recurring filters are now handled by the backend
-      // No need for client-side filtering here
+      // When showOverdueOnly: filter to overdue tasks and subtasks (including subtasks overdue by due date)
+      if (showOverdueOnly) {
+        if (!isTaskOverdue(task)) return false;
+      }
       
       return true;
     });
