@@ -140,6 +140,7 @@ const DocumentDetailPage = () => {
   const [showSuggestChangesModal, setShowSuggestChangesModal] = useState(false);
   const [suggestChangesText, setSuggestChangesText] = useState('');
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
+  const [generateTasksBusy, setGenerateTasksBusy] = useState(false);
 
   useEffect(() => {
     if (id) {
@@ -302,8 +303,11 @@ const DocumentDetailPage = () => {
     
     try {
       setApproveBusy(true);
-      await api.post(`/documents/${id}/approve`, { action: 'approve' });
-      await fetchDocument();
+      const response = await api.post(`/documents/${id}/approve`, { action: 'approve' });
+      if (response.data) {
+        setDocument((prev) => prev ? { ...prev, ...response.data } : prev);
+      }
+      await Promise.all([fetchDocument(), fetchTimeline()]);
       showToast('Document approved successfully! 🎉', 'success');
     } catch (error: any) {
       showToast(error.response?.data?.error || 'Failed to approve document', 'error');
@@ -373,9 +377,13 @@ const DocumentDetailPage = () => {
     try {
       setSubmitBusy(true);
       const response = await api.post(`/documents/${id}/submit`);
-      // Refresh document and timeline after submission
+      if (response.data) {
+        setDocument((prev) => prev ? { ...prev, ...response.data } : prev);
+      }
       await Promise.all([fetchDocument(), fetchTimeline()]);
-      showToast(isResubmit ? 'Document resubmitted for approval! 📤' : 'Document submitted for approval! 📤', 'success');
+      const taskInfo = response.data?._taskCreation;
+      const taskMsg = taskInfo?.created > 0 ? ` ${taskInfo.created} task(s) created.` : '';
+      showToast((isResubmit ? 'Document resubmitted for approval!' : 'Document submitted for approval!') + taskMsg + ' 📤', 'success');
     } catch (error: any) {
       console.error('Submit error:', error);
       console.error('Error response:', error.response?.data);
@@ -383,6 +391,32 @@ const DocumentDetailPage = () => {
       showToast(errorMessage, 'error');
     } finally {
       setSubmitBusy(false);
+    }
+  };
+
+  const handleGenerateTasks = async () => {
+    if (!id || generateTasksBusy) return;
+    try {
+      setGenerateTasksBusy(true);
+      const response = await api.post(`/documents/${id}/generate-tasks`);
+      const { created, skipped, errors } = response.data;
+      if (response.data.agendaItems) {
+        setDocument((prev) => prev ? { ...prev, agendaItems: response.data.agendaItems } : prev);
+      }
+      await fetchDocument();
+      if (created > 0) {
+        showToast(`${created} task(s) created successfully!`, 'success');
+      } else if (skipped > 0) {
+        showToast('All tasks already exist.', 'success');
+      } else if (errors?.length > 0) {
+        showToast(`Task creation failed: ${errors[0].message}`, 'error');
+      } else {
+        showToast('No eligible action items found (need assignee set).', 'error');
+      }
+    } catch (error: any) {
+      showToast(error.response?.data?.error || 'Failed to generate tasks', 'error');
+    } finally {
+      setGenerateTasksBusy(false);
     }
   };
 
@@ -1112,6 +1146,62 @@ const DocumentDetailPage = () => {
               subtitle={`${document.agendaItems.length} ${document.agendaItems.length === 1 ? 'item' : 'items'} discussed`}
               className="section-card"
             >
+              {(() => {
+                const actionItemsWithoutTasks = document.agendaItems.filter(
+                  (ai) => ai.category === 'action_item' && ai.assignedToId && !ai.taskId
+                );
+                const hasAnyActionItems = document.agendaItems.some((ai) => ai.category === 'action_item' && ai.assignedToId);
+                if (actionItemsWithoutTasks.length > 0) {
+                  return (
+                    <div className="mb-3 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-800/50 dark:bg-amber-900/20 print:hidden">
+                      <div className="flex items-center gap-2">
+                        <svg className="h-5 w-5 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z" />
+                        </svg>
+                        <span className="text-sm font-medium text-amber-800 dark:text-amber-200">
+                          {actionItemsWithoutTasks.length} action item{actionItemsWithoutTasks.length !== 1 ? 's' : ''} {actionItemsWithoutTasks.length !== 1 ? 'don\'t' : 'doesn\'t'} have linked tasks
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleGenerateTasks}
+                        disabled={generateTasksBusy}
+                        className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {generateTasksBusy ? (
+                          <>
+                            <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                            </svg>
+                            Generating...
+                          </>
+                        ) : (
+                          <>
+                            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                            </svg>
+                            Generate Tasks
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                }
+                if (hasAnyActionItems && actionItemsWithoutTasks.length === 0) {
+                  return (
+                    <div className="mb-3 flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-2.5 dark:border-green-800/50 dark:bg-green-900/20 print:hidden">
+                      <svg className="h-5 w-5 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                      <span className="text-sm font-medium text-green-800 dark:text-green-200">
+                        All action items have linked tasks
+                      </span>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
               <div className="overflow-x-auto print:overflow-visible print:max-h-none print:h-auto">
                 <table className="w-full border-collapse print:border print:border-slate-300 print:break-inside-auto">
                   <thead>
@@ -1171,27 +1261,37 @@ const DocumentDetailPage = () => {
                                 <span className="capitalize">{item.category.replace('_', ' ')}</span>
                               </td>
                               <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
-                                {/* Action Items Column - Show action items here */}
                                 {actionItems.length > 0 ? (
                                   <div className="space-y-2">
                                     {actionItems.map((actionItem) => (
-                                      <div key={actionItem.id} className="flex items-center gap-2 flex-wrap">
-                                        <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 print:text-black">
+                                      <div key={actionItem.id} className="flex items-start gap-2">
+                                        <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 print:text-black mt-0.5 flex-shrink-0">
                                           {actionItem.displayNumber || actionItem.itemNumber}:
                                         </span>
-                                        <span className="font-medium">{actionItem.title}</span>
-                                        {actionItem.taskId && (
-                                          <a 
-                                            href={`/tasks/${actionItem.taskId}`}
-                                            className="text-xs text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 print:text-black underline print:no-underline"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              navigate(`/tasks/${actionItem.taskId}`);
-                                            }}
-                                          >
-                                            View Task
-                                          </a>
-                                        )}
+                                        <div className="flex-1 min-w-0">
+                                          {actionItem.taskId ? (
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                navigate(`/tasks/${actionItem.taskId}`);
+                                              }}
+                                              className="group flex items-center gap-2 w-full text-left rounded-md px-2 py-1.5 -mx-2 -my-1 transition-colors hover:bg-indigo-50 dark:hover:bg-indigo-900/20"
+                                            >
+                                              <svg className="h-4 w-4 flex-shrink-0 text-indigo-500 dark:text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+                                              </svg>
+                                              <span className="font-medium text-indigo-700 dark:text-indigo-300 group-hover:text-indigo-800 dark:group-hover:text-indigo-200 truncate">
+                                                {actionItem.title}
+                                              </span>
+                                              <svg className="h-3.5 w-3.5 flex-shrink-0 text-indigo-400 dark:text-indigo-500 opacity-0 group-hover:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                                              </svg>
+                                            </button>
+                                          ) : (
+                                            <span className="font-medium text-slate-700 dark:text-slate-300">{actionItem.title}</span>
+                                          )}
+                                        </div>
                                       </div>
                                     ))}
                                   </div>
@@ -1200,29 +1300,51 @@ const DocumentDetailPage = () => {
                                 )}
                               </td>
                               <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
-                                {/* Show assignee from first action item if exists */}
-                                {actionItems.length > 0 ? actionItems[0].assignedTo?.name || '-' : '-'}
+                                {actionItems.length > 0 ? (
+                                  <div className="space-y-2">
+                                    {actionItems.map((ai) => (
+                                      <div key={ai.id} className="truncate">{ai.assignedTo?.name || '-'}</div>
+                                    ))}
+                                  </div>
+                                ) : '-'}
                               </td>
                               <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
-                                {/* Show report to from first action item if exists */}
-                                {actionItems.length > 0 ? actionItems[0].reportTo?.name || '-' : '-'}
+                                {actionItems.length > 0 ? (
+                                  <div className="space-y-2">
+                                    {actionItems.map((ai) => (
+                                      <div key={ai.id} className="truncate">{ai.reportTo?.name || '-'}</div>
+                                    ))}
+                                  </div>
+                                ) : '-'}
                               </td>
                               <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 print:text-black print:border-r print:border-slate-300">
-                                {/* Show due date from first action item if exists */}
-                                {actionItems.length > 0 && actionItems[0].dueDate 
-                                  ? format(new Date(actionItems[0].dueDate), 'MMM d, yyyy') 
-                                  : '-'}
+                                {actionItems.length > 0 ? (
+                                  <div className="space-y-2">
+                                    {actionItems.map((ai) => (
+                                      <div key={ai.id}>
+                                        {ai.dueDate ? format(new Date(ai.dueDate), 'MMM d, yyyy') : '-'}
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : '-'}
                               </td>
                               <td className="px-4 py-3 text-sm print:text-black">
-                                {/* Show priority from first action item if exists */}
-                                {actionItems.length > 0 && actionItems[0].priority ? (
-                                  <span className={`capitalize ${
-                                    actionItems[0].priority === 'urgent' || actionItems[0].priority === 'high' ? 'text-red-600 dark:text-red-400 print:text-black' :
-                                    actionItems[0].priority === 'medium' ? 'text-amber-600 dark:text-amber-400 print:text-black' :
-                                    'text-green-600 dark:text-green-400 print:text-black'
-                                  }`}>
-                                    {actionItems[0].priority}
-                                  </span>
+                                {actionItems.length > 0 ? (
+                                  <div className="space-y-2">
+                                    {actionItems.map((ai) => (
+                                      <div key={ai.id}>
+                                        {ai.priority ? (
+                                          <span className={`capitalize ${
+                                            ai.priority === 'urgent' || ai.priority === 'high' ? 'text-red-600 dark:text-red-400 print:text-black' :
+                                            ai.priority === 'medium' ? 'text-amber-600 dark:text-amber-400 print:text-black' :
+                                            'text-green-600 dark:text-green-400 print:text-black'
+                                          }`}>
+                                            {ai.priority}
+                                          </span>
+                                        ) : '-'}
+                                      </div>
+                                    ))}
+                                  </div>
                                 ) : '-'}
                               </td>
                             </tr>
