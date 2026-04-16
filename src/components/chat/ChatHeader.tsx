@@ -129,14 +129,16 @@ const ChatHeader = () => {
   return (
     <div className="flex items-center justify-between border-b border-slate-700/50 bg-slate-800/50 p-4">
       <div className="flex items-center gap-3 flex-1 min-w-0">
-        {/* Back button for mobile */}
+        {/* Back button to return to conversation list */}
         <button
           onClick={() => useChatStore.getState().selectConversation(null)}
-          className="md:hidden rounded-lg p-2 text-slate-400 hover:bg-slate-700 transition-colors"
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-2 text-slate-400 hover:bg-slate-700 hover:text-slate-200 transition-colors"
+          title="Back to conversations"
         >
           <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
           </svg>
+          <span className="hidden sm:inline text-xs font-medium">Back</span>
         </button>
 
         {/* Avatar with status indicator placeholder */}

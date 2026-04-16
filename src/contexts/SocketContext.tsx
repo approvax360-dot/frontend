@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { io, Socket } from 'socket.io-client';
+import { useChatStore } from '../stores/chatStore';
 
 interface SocketContextType {
   socket: Socket | null;
@@ -59,6 +60,27 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
       newSocket.on('disconnect', () => {
         setIsConnected(false);
         console.log('Disconnected from server');
+      });
+
+      // Global chat notification listener — runs regardless of which page or
+      // conversation the user is viewing. Fires when someone sends a message
+      // (including @mention messages bridged from task comments).
+      // Uses Zustand's getState() so we don't need a hook inside a context.
+      newSocket.on('new_chat_notification', (data: {
+        conversationId: string;
+        message: any;
+        senderId: string;
+      }) => {
+        let currentUserId: string | undefined;
+        try {
+          const userStr = localStorage.getItem('user');
+          if (userStr) {
+            currentUserId = JSON.parse(userStr)?.id;
+          }
+        } catch { /* ignore */ }
+
+        const { addMessage } = useChatStore.getState();
+        addMessage(data.message, currentUserId);
       });
 
       setSocket(newSocket);

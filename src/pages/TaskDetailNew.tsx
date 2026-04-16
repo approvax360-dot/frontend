@@ -1070,6 +1070,7 @@ const TaskDetailNew = () => {
       await api.post(`/tasks/${id}/acknowledge-reminder`, {
         comment: acknowledgeComment.trim()
       });
+      // Refresh task (includes comments) and timeline to reflect the acknowledgment
       await Promise.all([fetchTask(), fetchTimeline()]);
       setShowAcknowledgeModal(false);
       setAcknowledgeComment('');

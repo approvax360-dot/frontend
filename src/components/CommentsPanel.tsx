@@ -37,6 +37,8 @@ export default function CommentsPanel({
   const [mentionQuery, setMentionQuery] = useState('');
   const [mentionPosition, setMentionPosition] = useState({ top: 0, left: 0 });
   const [selectedMentionIndex, setSelectedMentionIndex] = useState(0);
+  // Track user IDs explicitly selected from the mention dropdown
+  const [dropdownSelectedIds, setDropdownSelectedIds] = useState<string[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mentionDropdownRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -132,6 +134,12 @@ export default function CommentsPanel({
       
       onChangeComment(newValue);
       setShowMentionDropdown(false);
+
+      // Record this user as explicitly selected so handleSubmit always includes them,
+      // even if the regex extraction later misidentifies the token boundary.
+      setDropdownSelectedIds((prev) =>
+        prev.includes(user.id) ? prev : [...prev, user.id]
+      );
       
       // Set cursor position after the mention
       setTimeout(() => {
@@ -164,35 +172,82 @@ export default function CommentsPanel({
     }
   };
 
-  // Extract @mentions from comment text - supports @Name and @email
+  // Extract @mentions from comment text.
+  // Strategy: split on "@" and for each segment try to match the BEGINNING of
+  // the segment against a known user name (longest match first).  This avoids
+  // the greedy-regex problem where "@MVS any further instructions" gets captured
+  // as a single token and fails to match any user.
   const extractMentionedUserIds = (text: string): string[] => {
-    const ids: string[] = [];
     const seen = new Set<string>();
-    // Match @Name (word chars and spaces) or @email@domain
-    const namePattern = /@([\w]+(?:[\s]+[\w]+)*)/g;
-    const emailPattern = /@([\w.-]+@[\w.-]+\.\w+)/g;
-    const patterns = [namePattern, emailPattern];
-    for (const regex of patterns) {
-      for (const match of text.matchAll(regex)) {
-        const token = match[1].trim();
-        if (!token) continue;
-        const user =
-          users.find((u) => u.name?.trim().toLowerCase() === token.toLowerCase()) ||
-          users.find((u) => u.email?.toLowerCase() === token.toLowerCase()) ||
-          users.find((u) => u.name?.trim().toLowerCase().startsWith(token.toLowerCase()));
+    const ids: string[] = [];
+
+    // Sorted by name length descending so "John Doe" is tried before "John"
+    const sortedUsers = [...users].sort(
+      (a, b) => (b.name?.length ?? 0) - (a.name?.length ?? 0)
+    );
+
+    const parts = text.split('@');
+    for (let i = 1; i < parts.length; i++) {
+      const part = parts[i];
+
+      // --- email match: segment contains "@" again (e.g. "user@example.com ...")
+      const emailMatch = part.match(/^([\w.-]+@[\w.-]+\.\w+)/);
+      if (emailMatch) {
+        const emailToken = emailMatch[1].toLowerCase();
+        const user = users.find((u) => u.email?.toLowerCase() === emailToken);
         if (user?.id && !seen.has(user.id)) {
           seen.add(user.id);
           ids.push(user.id);
         }
+        continue;
+      }
+
+      // --- name match: find the longest user name that is a prefix of this segment
+      let matched = false;
+      for (const user of sortedUsers) {
+        if (!user.name) continue;
+        const nameLower = user.name.trim().toLowerCase();
+        const partLower = part.toLowerCase();
+        if (partLower.startsWith(nameLower)) {
+          // The character immediately after the name must NOT be a word char
+          // (prevents "@Jo" matching "John" when user only typed two letters)
+          const charAfter = part[nameLower.length];
+          if (!charAfter || !/\w/.test(charAfter)) {
+            if (!seen.has(user.id)) {
+              seen.add(user.id);
+              ids.push(user.id);
+            }
+            matched = true;
+            break;
+          }
+        }
+      }
+
+      // --- fallback: try the first word as a name prefix
+      if (!matched) {
+        const firstWord = part.split(/\s/)[0].replace(/[^\w]/g, '');
+        if (firstWord) {
+          const user = users.find(
+            (u) => u.name?.trim().toLowerCase().startsWith(firstWord.toLowerCase())
+          );
+          if (user?.id && !seen.has(user.id)) {
+            seen.add(user.id);
+            ids.push(user.id);
+          }
+        }
       }
     }
+
     return ids;
   };
 
-  // Submit: pass content + mentionedUserIds (backend handles task-chat bridge)
+  // Submit: merge dropdown-selected IDs (guaranteed correct) with regex-extracted
+  // IDs (catches manually typed mentions), then pass both to the backend.
   const handleSubmit = async () => {
-    const mentionedUserIds = extractMentionedUserIds(commentValue);
-    await onSubmit(commentValue, mentionedUserIds);
+    const extractedIds = extractMentionedUserIds(commentValue);
+    const merged = Array.from(new Set([...dropdownSelectedIds, ...extractedIds]));
+    setDropdownSelectedIds([]); // reset for next comment
+    await onSubmit(commentValue, merged);
   };
 
   const placeholder = useMemo(
@@ -266,42 +321,69 @@ export default function CommentsPanel({
           {comments.length === 0 && (
             <li className="text-xs text-slate-500 dark:text-slate-400">No comments yet</li>
           )}
-          {comments.map((c) => (
-            <li key={c.id} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-semibold text-white">
-                    {c.user?.name?.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)}
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-slate-900 dark:text-slate-200">
-                      {c.user?.name} <span className="text-xs text-slate-500 dark:text-slate-400">{c.user?.role || ''}</span>
-                    </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-500">
-                      {formatCommentDate(c.createdAt)}
-                    </p>
+          {comments.map((c) => {
+            const isReminderAck = c.content.startsWith('[Reminder #');
+            const reminderMatch = isReminderAck ? c.content.match(/^\[Reminder #(\d+) Acknowledged\]\s*(.*)$/s) : null;
+            const reminderNum = reminderMatch ? reminderMatch[1] : null;
+            const reminderBody = reminderMatch ? reminderMatch[2] : null;
+
+            return (
+              <li
+                key={c.id}
+                className={`rounded-lg border p-3 ${
+                  isReminderAck
+                    ? 'border-amber-200 dark:border-amber-700/50 bg-amber-50/60 dark:bg-amber-900/10'
+                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <div className={`flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-semibold text-white ${
+                      isReminderAck ? 'bg-amber-500' : 'bg-indigo-600'
+                    }`}>
+                      {isReminderAck ? (
+                        <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                        </svg>
+                      ) : (
+                        c.user?.name?.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
+                      )}
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-slate-900 dark:text-slate-200">
+                        {c.user?.name}
+                        {isReminderAck && reminderNum && (
+                          <span className="ml-1.5 inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-800/30 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                            Reminder #{reminderNum} Acknowledged
+                          </span>
+                        )}
+                        {!isReminderAck && c.user?.role && (
+                          <span className="text-xs text-slate-500 dark:text-slate-400 ml-1">{c.user.role}</span>
+                        )}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-500">
+                        {formatCommentDate(c.createdAt)}
+                      </p>
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  {/* Owner actions (edit/delete) could be enabled later */}
-                </div>
-              </div>
-              <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-200">
-                {c.content.split(/(@\w+(?:\s+\w+)*)/g).map((part, i) => {
-                  if (part.startsWith('@')) {
-                    const name = part.substring(1);
-                    const user = users.find(u => u.name === name);
-                    return (
-                      <span key={i} className="font-semibold text-cyan-600 dark:text-cyan-400">
-                        {part}
-                      </span>
-                    );
-                  }
-                  return part;
-                })}
-              </p>
-            </li>
-          ))}
+                <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-200">
+                  {(isReminderAck && reminderBody !== null ? reminderBody : c.content)
+                    .split(/(@\w+(?:\s+\w+)*)/g)
+                    .map((part: string, i: number) => {
+                      if (part.startsWith('@')) {
+                        return (
+                          <span key={i} className="font-semibold text-cyan-600 dark:text-cyan-400">
+                            {part}
+                          </span>
+                        );
+                      }
+                      return part;
+                    })}
+                </p>
+              </li>
+            );
+          })}
         </ul>
       </div>
     </section>

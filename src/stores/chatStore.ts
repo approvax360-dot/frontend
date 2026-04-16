@@ -326,20 +326,25 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       // Only increment unread if message is not from current user and not in active conversation
       const isFromCurrentUser = currentUserId ? message.senderId === currentUserId : false;
       const isActiveConversation = message.conversationId === state.activeConversationId;
+      const shouldIncrementUnread = !isFromCurrentUser && !isActiveConversation;
+
+      const newUnreadCounts = {
+        ...state.unreadCounts,
+        [message.conversationId]: shouldIncrementUnread
+          ? (state.unreadCounts[message.conversationId] || 0) + 1
+          : state.unreadCounts[message.conversationId] || 0,
+      };
+
+      // Keep totalUnreadCount in sync immediately (fetchConversations will confirm later)
+      const newTotal = Object.values(newUnreadCounts).reduce((sum: number, n) => sum + (n as number), 0);
 
       return {
         messages: {
           ...state.messages,
           [message.conversationId]: [...conversationMessages, message],
         },
-        // Update unread count if not from current user and not viewing this conversation
-        unreadCounts: {
-          ...state.unreadCounts,
-          [message.conversationId]:
-            !isFromCurrentUser && !isActiveConversation
-              ? (state.unreadCounts[message.conversationId] || 0) + 1
-              : state.unreadCounts[message.conversationId] || 0,
-        },
+        unreadCounts: newUnreadCounts,
+        totalUnreadCount: newTotal,
       };
     });
 
