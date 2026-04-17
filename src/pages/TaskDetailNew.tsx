@@ -1449,7 +1449,6 @@ const TaskDetailNew = () => {
            task.reminderType && 
            task.reminderType !== 'none' && 
            task.lastReminderSentAt && // Check if reminder was sent (not nextReminderDate)
-           !task.reminderAcknowledgedAt && // Check if not yet acknowledged
            task.assignee?.id === user?.id && // Only show for assignee
            (
             <div className="rounded-2xl border-2 border-amber-200 bg-gradient-to-br from-amber-50 to-yellow-50/60 p-4 sm:p-6 shadow-sm dark:border-amber-800/50 dark:from-amber-900/20 dark:to-yellow-900/20">

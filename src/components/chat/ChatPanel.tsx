@@ -79,10 +79,9 @@ const ChatPanel = () => {
       {/* Chat Panel - z-[9999] above backdrop */}
       <div
         ref={panelRef}
-        className="fixed bottom-0 right-0 z-[9999] flex h-[600px] w-full flex-col overflow-hidden rounded-t-2xl border-l border-cyan-500/30 bg-slate-900/95 shadow-2xl shadow-cyan-900/20 backdrop-blur-xl transition-all duration-300 md:bottom-6 md:right-6 md:h-[calc(100vh-100px)] md:w-[450px] md:rounded-2xl"
+        className="fixed inset-x-0 bottom-0 z-[9999] flex h-[78vh] w-full flex-col overflow-hidden rounded-t-2xl border border-cyan-500/30 bg-slate-900/95 shadow-2xl shadow-cyan-900/20 backdrop-blur-xl transition-all duration-300 md:inset-auto md:left-1/2 md:top-1/2 md:h-[82vh] md:w-[min(1200px,96vw)] md:max-w-[1200px] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Mobile: Full screen on small devices */}
         <div className="flex h-full w-full flex-col md:flex-row">
           {/* Sidebar - Hidden on mobile when conversation is selected */}
           <div className={`${activeConversationId ? 'hidden md:flex' : 'flex'} h-full flex-col`}>
@@ -91,7 +90,7 @@ const ChatPanel = () => {
 
           {/* Main Chat Area - Only show when conversation is selected, otherwise show sidebar only */}
           {activeConversationId ? (
-            <div className="flex h-full flex-1 flex-col">
+            <div className="flex h-full min-w-0 flex-1 flex-col">
               <ChatHeader />
               <MessageList />
               <MessageInput />

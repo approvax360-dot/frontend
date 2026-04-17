@@ -158,7 +158,7 @@ const ChatSidebar = () => {
   }, [userSearchQuery, showNewChat]);
 
   return (
-    <div className="flex h-full w-full flex-col border-r border-slate-700/50 md:w-64" data-chat-sidebar>
+    <div className="flex h-full w-full flex-col border-r border-slate-700/50 md:w-[360px]" data-chat-sidebar>
       {/* Header */}
       <div className="flex items-center justify-between border-b border-slate-700/50 p-4">
         <h2 className="text-lg font-semibold text-slate-100">Messages</h2>
