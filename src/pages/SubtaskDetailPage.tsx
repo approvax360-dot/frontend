@@ -16,6 +16,7 @@ import { SubtaskReviewBadge } from '../components/subtasks/SubtaskReviewBadge';
 import { SubtaskReviewActions } from '../components/subtasks/SubtaskReviewActions';
 import { SubtaskReviewHistory } from '../components/subtasks/SubtaskReviewHistory';
 import { submitSubtaskForReview } from '../services/subtaskReviewApi';
+import { calculateDueDate, DEFAULT_WORKING_DAYS_SETTINGS, OrganizationWorkingDaysSettings } from '../utils/workingDaysCalculator';
 
 interface Attachment {
   id: string;
@@ -41,6 +42,7 @@ const SubtaskDetailPage: React.FC = () => {
   const [users, setUsers] = useState<Array<{ id: string; name: string; email: string }>>([]);
   const [mobileTab, setMobileTab] = useState<'comments' | 'activity'>('comments');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [workingDaysSettings, setWorkingDaysSettings] = useState<OrganizationWorkingDaysSettings>(DEFAULT_WORKING_DAYS_SETTINGS);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [startBusy, setStartBusy] = useState(false);
   const [completeBusy, setCompleteBusy] = useState(false);
@@ -96,10 +98,36 @@ const SubtaskDetailPage: React.FC = () => {
     }
   };
 
+  const resolveWorkingDays = (saturdayWorking: 'none' | 'all' | 'alternate' | '2nd_4th'): number[] => {
+    // Current calculator supports fixed weekdays; treat non-"none" modes as Saturday non-working.
+    if (saturdayWorking === 'none') return [1, 2, 3, 4, 5, 6];
+    return [1, 2, 3, 4, 5];
+  };
+
+  const fetchWorkingDaysSettings = async () => {
+    try {
+      const [holidaysResponse, saturdayConfigResponse] = await Promise.all([
+        api.get('/bank-holidays'),
+        api.get('/bank-holidays/saturday-config')
+      ]);
+      const holidayDates = (holidaysResponse.data || []).map((h: any) => h.date).filter(Boolean);
+      const saturdayWorking = (saturdayConfigResponse.data?.saturdayWorking || 'all') as
+        'none' | 'all' | 'alternate' | '2nd_4th';
+      setWorkingDaysSettings({
+        workingDays: resolveWorkingDays(saturdayWorking),
+        holidays: holidayDates
+      });
+    } catch (error) {
+      console.error('Failed to fetch working days settings:', error);
+      setWorkingDaysSettings(DEFAULT_WORKING_DAYS_SETTINGS);
+    }
+  };
+
   useEffect(() => {
     fetchSubtask();
     fetchUsers();
     fetchAttachments();
+    fetchWorkingDaysSettings();
   }, [id]);
 
   const handleEdit = () => {
@@ -345,6 +373,82 @@ const SubtaskDetailPage: React.FC = () => {
     if (!subtask?.dueDate || subtask.status === 'completed') return false;
     return new Date(subtask.dueDate) < new Date();
   }, [subtask]);
+
+  const planningInsights = useMemo(() => {
+    if (!subtask) return null;
+
+    const requiredDays = Math.max(1, Math.round((subtask.estimatedHours || 8) / 8));
+    const baselineStart = subtask.startDate ? new Date(subtask.startDate) : null;
+    const baselineDue = subtask.dueDate ? new Date(subtask.dueDate) : null;
+
+    const dependencyAnchors = (subtask.blockedBy || [])
+      .map((dep: any) => {
+        const anchorRaw = dep.type === 'start_to_start' ? dep.dependsOn?.startDate : dep.dependsOn?.dueDate;
+        if (!anchorRaw) return null;
+        const anchorDate = new Date(anchorRaw);
+        if (Number.isNaN(anchorDate.getTime())) return null;
+        return {
+          dependsOnId: dep.dependsOnId,
+          dependsOnTitle: dep.dependsOn?.title || 'Predecessor',
+          type: dep.type as 'finish_to_start' | 'start_to_start',
+          anchorDate
+        };
+      })
+      .filter(Boolean) as Array<{
+        dependsOnId: string;
+        dependsOnTitle: string;
+        type: 'finish_to_start' | 'start_to_start';
+        anchorDate: Date;
+      }>;
+
+    const drivingDependency = dependencyAnchors.length > 0
+      ? dependencyAnchors.reduce((latest, current) =>
+          current.anchorDate > latest.anchorDate ? current : latest,
+        dependencyAnchors[0])
+      : null;
+
+    const forecastStart = drivingDependency
+      ? drivingDependency.anchorDate
+      : baselineStart;
+
+    const forecastDue = forecastStart
+      ? calculateDueDate(new Date(forecastStart), requiredDays, workingDaysSettings)
+      : baselineDue;
+
+    const actualStartActivity = (subtask.activities || []).find(
+      (a: any) => a.action === 'status_changed' && a.details?.to === 'in_progress'
+    );
+    const actualStart = actualStartActivity?.createdAt
+      ? new Date(actualStartActivity.createdAt)
+      : (subtask.status === 'in_progress' || subtask.status === 'completed') && baselineStart
+        ? baselineStart
+        : null;
+    const actualEnd = subtask.completedAt ? new Date(subtask.completedAt) : null;
+
+    const dependencyDelayDays = baselineStart && forecastStart
+      ? Math.max(0, Math.ceil((forecastStart.getTime() - baselineStart.getTime()) / (1000 * 60 * 60 * 24)))
+      : 0;
+    const scheduleVarianceDays = baselineDue && forecastDue
+      ? Math.ceil((forecastDue.getTime() - baselineDue.getTime()) / (1000 * 60 * 60 * 24))
+      : 0;
+    const executionDelayDays = forecastDue && actualEnd
+      ? Math.max(0, Math.ceil((actualEnd.getTime() - forecastDue.getTime()) / (1000 * 60 * 60 * 24)))
+      : 0;
+
+    return {
+      requiredDays,
+      drivingDependency,
+      baselineStart,
+      baselineDue,
+      forecastStart,
+      forecastDue,
+      actualStart,
+      actualEnd,
+      dependencyDelayDays,
+      scheduleVarianceDays,
+      executionDelayDays
+    };
+  }, [subtask, workingDaysSettings]);
 
   const statusBadgeStyles: Record<string, string> = {
     pending: 'bg-slate-100 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200',
@@ -737,6 +841,63 @@ const SubtaskDetailPage: React.FC = () => {
                   )}
                 </div>
               )}
+            </SectionCard>
+
+            {/* Planning Visibility */}
+            <SectionCard title="Planning Visibility" subtitle="Baseline vs probable vs actual schedule">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900/50">
+                  <p className="text-xs uppercase tracking-wide text-slate-500">Baseline</p>
+                  <p className="mt-1 text-sm text-slate-700 dark:text-slate-200">
+                    Start: <span className="font-semibold">{formatDate(planningInsights?.baselineStart?.toISOString())}</span>
+                  </p>
+                  <p className="text-sm text-slate-700 dark:text-slate-200">
+                    Finish: <span className="font-semibold">{formatDate(planningInsights?.baselineDue?.toISOString())}</span>
+                  </p>
+                </div>
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 dark:border-indigo-800 dark:bg-indigo-900/20">
+                  <p className="text-xs uppercase tracking-wide text-indigo-600 dark:text-indigo-300">Probable / Forecast</p>
+                  <p className="mt-1 text-sm text-indigo-900 dark:text-indigo-100">
+                    Start: <span className="font-semibold">{formatDate(planningInsights?.forecastStart?.toISOString())}</span>
+                  </p>
+                  <p className="text-sm text-indigo-900 dark:text-indigo-100">
+                    Finish: <span className="font-semibold">{formatDate(planningInsights?.forecastDue?.toISOString())}</span>
+                  </p>
+                </div>
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-800 dark:bg-emerald-900/20">
+                  <p className="text-xs uppercase tracking-wide text-emerald-600 dark:text-emerald-300">Actual</p>
+                  <p className="mt-1 text-sm text-emerald-900 dark:text-emerald-100">
+                    Start: <span className="font-semibold">{formatDate(planningInsights?.actualStart?.toISOString())}</span>
+                  </p>
+                  <p className="text-sm text-emerald-900 dark:text-emerald-100">
+                    Finish: <span className="font-semibold">{formatDate(planningInsights?.actualEnd?.toISOString())}</span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900/60">
+                <p className="text-xs uppercase tracking-wide text-slate-500">Delay Attribution</p>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3 text-sm">
+                  <p className="text-slate-700 dark:text-slate-200">
+                    Dependency delay: <span className="font-semibold">{planningInsights?.dependencyDelayDays || 0}d</span>
+                  </p>
+                  <p className="text-slate-700 dark:text-slate-200">
+                    Forecast variance: <span className={`font-semibold ${(planningInsights?.scheduleVarianceDays || 0) > 0 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'}`}>
+                      {planningInsights?.scheduleVarianceDays && planningInsights.scheduleVarianceDays > 0 ? '+' : ''}{planningInsights?.scheduleVarianceDays || 0}d
+                    </span>
+                  </p>
+                  <p className="text-slate-700 dark:text-slate-200">
+                    Execution delay: <span className="font-semibold">{planningInsights?.executionDelayDays || 0}d</span>
+                  </p>
+                </div>
+                {planningInsights?.drivingDependency && (
+                  <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                    Driving dependency: <span className="font-medium">{planningInsights.drivingDependency.dependsOnTitle}</span> (
+                    {planningInsights.drivingDependency.type === 'finish_to_start' ? 'FS' : 'SS'}) on{' '}
+                    {format(planningInsights.drivingDependency.anchorDate, 'MMM dd, yyyy')}
+                  </p>
+                )}
+              </div>
             </SectionCard>
 
             {/* Action Buttons - Show if user can manage OR is the assignee */}

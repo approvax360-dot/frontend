@@ -89,7 +89,10 @@ export interface SubtaskDependency {
   type: 'finish_to_start' | 'start_to_start';
   createdById: string;
   createdAt: string;
-  dependsOn?: Subtask;
+  dependsOn?: Subtask & {
+    startDate?: string;
+    dueDate?: string;
+  };
   subtask?: Subtask;
 }
 
@@ -132,6 +135,10 @@ export interface CreateSubtaskData {
   startDate?: string;
   dueDate?: string;
   estimatedHours?: number;
+  // Optional dependency-first scheduling fields
+  dependsOnId?: string;
+  dependencyType?: 'finish_to_start' | 'start_to_start';
+  requiredDays?: number;
 }
 
 export interface UpdateSubtaskData {

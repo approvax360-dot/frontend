@@ -4,9 +4,11 @@ import { Subtask } from '../../services/subtaskApi';
 import SubtaskBadge from './SubtaskBadge';
 import { SubtaskReviewBadge } from './SubtaskReviewBadge';
 import { format } from 'date-fns';
+import { calculateDueDate, DEFAULT_WORKING_DAYS_SETTINGS, OrganizationWorkingDaysSettings } from '../../utils/workingDaysCalculator';
 
 interface SubtaskCardProps {
   subtask: Subtask;
+  workingDaysSettings?: OrganizationWorkingDaysSettings;
   onClick?: () => void;
   showParentTask?: boolean;
   onDelete?: (subtaskId: string) => void;
@@ -15,6 +17,7 @@ interface SubtaskCardProps {
 
 const SubtaskCard: React.FC<SubtaskCardProps> = ({ 
   subtask, 
+  workingDaysSettings = DEFAULT_WORKING_DAYS_SETTINGS,
   onClick, 
   showParentTask = false,
   onDelete,
@@ -44,6 +47,33 @@ const SubtaskCard: React.FC<SubtaskCardProps> = ({
       onDelete(subtask.id);
     }
   };
+
+  const requiredDays = Math.max(1, Math.round((subtask.estimatedHours || 8) / 8));
+  const baselineStart = subtask.startDate ? new Date(subtask.startDate) : null;
+  const baselineDue = subtask.dueDate ? new Date(subtask.dueDate) : null;
+
+  const dependencyAnchors = (subtask.blockedBy || [])
+    .map((dep: any) => {
+      const anchorRaw = dep.type === 'start_to_start' ? dep.dependsOn?.startDate : dep.dependsOn?.dueDate;
+      if (!anchorRaw) return null;
+      const anchor = new Date(anchorRaw);
+      if (Number.isNaN(anchor.getTime())) return null;
+      return anchor;
+    })
+    .filter(Boolean) as Date[];
+
+  const forecastStart = dependencyAnchors.length > 0
+    ? dependencyAnchors.reduce((latest, current) => (current > latest ? current : latest), dependencyAnchors[0])
+    : baselineStart;
+  const forecastDue = forecastStart ? calculateDueDate(new Date(forecastStart), requiredDays, workingDaysSettings) : baselineDue;
+  const actualStart = (subtask.status === 'in_progress' || subtask.status === 'completed') ? baselineStart : null;
+  const actualEnd = subtask.completedAt ? new Date(subtask.completedAt) : null;
+  const forecastVarianceDays = baselineDue && forecastDue
+    ? Math.ceil((forecastDue.getTime() - baselineDue.getTime()) / (1000 * 60 * 60 * 24))
+    : 0;
+  const dependencyDelayDays = baselineStart && forecastStart
+    ? Math.max(0, Math.ceil((forecastStart.getTime() - baselineStart.getTime()) / (1000 * 60 * 60 * 24)))
+    : 0;
 
   return (
     <div className="relative group">
@@ -134,6 +164,32 @@ const SubtaskCard: React.FC<SubtaskCardProps> = ({
                   </span>
                 ))}
               </span>
+            </div>
+          )}
+
+          {/* Planning comparison row */}
+          {(subtask.startDate || subtask.dueDate || (subtask.blockedBy && subtask.blockedBy.length > 0)) && (
+            <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-900/40">
+              <div className="grid grid-cols-1 gap-1 text-xs sm:grid-cols-3">
+                <p className="text-slate-600 dark:text-slate-300">
+                  <span className="font-semibold">Baseline:</span>{' '}
+                  {baselineStart ? format(baselineStart, 'dd MMM') : '—'} → {baselineDue ? format(baselineDue, 'dd MMM') : '—'}
+                </p>
+                <p className="text-indigo-700 dark:text-indigo-300">
+                  <span className="font-semibold">Forecast:</span>{' '}
+                  {forecastStart ? format(forecastStart, 'dd MMM') : '—'} → {forecastDue ? format(forecastDue, 'dd MMM') : '—'}
+                </p>
+                <p className="text-emerald-700 dark:text-emerald-300">
+                  <span className="font-semibold">Actual:</span>{' '}
+                  {actualStart ? format(actualStart, 'dd MMM') : '—'} → {actualEnd ? format(actualEnd, 'dd MMM') : '—'}
+                </p>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                <span className={`${forecastVarianceDays > 0 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'} font-semibold`}>
+                  Forecast variance: {forecastVarianceDays > 0 ? '+' : ''}{forecastVarianceDays}d
+                </span>
+                <span className="text-slate-500 dark:text-slate-400">Dependency delay: {dependencyDelayDays}d</span>
+              </div>
             </div>
           )}
         </div>

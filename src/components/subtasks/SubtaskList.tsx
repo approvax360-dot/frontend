@@ -4,6 +4,8 @@ import { Subtask } from '../../services/subtaskApi';
 import subtaskAPI from '../../services/subtaskApi';
 import SubtaskCard from './SubtaskCard';
 import { useToast } from '../../hooks/useToast';
+import api from '../../services/api';
+import { DEFAULT_WORKING_DAYS_SETTINGS, OrganizationWorkingDaysSettings } from '../../utils/workingDaysCalculator';
 
 interface SubtaskListProps {
   parentTaskId: string;
@@ -26,6 +28,7 @@ const SubtaskList: React.FC<SubtaskListProps> = ({
   const [subtasks, setSubtasks] = useState<Subtask[]>([]);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState(true);
+  const [workingDaysSettings, setWorkingDaysSettings] = useState<OrganizationWorkingDaysSettings>(DEFAULT_WORKING_DAYS_SETTINGS);
   const { showToast } = useToast();
   
   // Check if user can delete subtasks (admin or task creator only)
@@ -33,7 +36,32 @@ const SubtaskList: React.FC<SubtaskListProps> = ({
 
   useEffect(() => {
     loadSubtasks();
+    loadWorkingDaysSettings();
   }, [parentTaskId]);
+
+  const resolveWorkingDays = (saturdayWorking: 'none' | 'all' | 'alternate' | '2nd_4th'): number[] => {
+    if (saturdayWorking === 'none') return [1, 2, 3, 4, 5, 6];
+    return [1, 2, 3, 4, 5];
+  };
+
+  const loadWorkingDaysSettings = async () => {
+    try {
+      const [holidaysResponse, saturdayConfigResponse] = await Promise.all([
+        api.get('/bank-holidays'),
+        api.get('/bank-holidays/saturday-config')
+      ]);
+      const holidayDates = (holidaysResponse.data || []).map((h: any) => h.date).filter(Boolean);
+      const saturdayWorking = (saturdayConfigResponse.data?.saturdayWorking || 'all') as
+        'none' | 'all' | 'alternate' | '2nd_4th';
+      setWorkingDaysSettings({
+        workingDays: resolveWorkingDays(saturdayWorking),
+        holidays: holidayDates
+      });
+    } catch (error) {
+      console.error('Failed to load working days settings:', error);
+      setWorkingDaysSettings(DEFAULT_WORKING_DAYS_SETTINGS);
+    }
+  };
 
   const loadSubtasks = async () => {
     try {
@@ -170,6 +198,7 @@ const SubtaskList: React.FC<SubtaskListProps> = ({
                 <SubtaskCard 
                   key={subtask.id} 
                   subtask={subtask}
+                  workingDaysSettings={workingDaysSettings}
                   onClick={handleSubtaskCreated}
                   onDelete={handleDeleteSubtask}
                   canDelete={canDelete}

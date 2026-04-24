@@ -18,6 +18,9 @@ import ModernCalendar from '../components/shared/ModernCalendar';
 import SubtaskList from '../components/subtasks/SubtaskList';
 import CreateSubtaskModal from '../components/subtasks/CreateSubtaskModal';
 import DuplicateTaskModal from '../components/tasks/DuplicateTaskModal';
+import DependencyGraphView from '../components/subtasks/DependencyGraphView';
+import DependencyGanttView from '../components/subtasks/DependencyGanttView';
+import { calculateDueDate, DEFAULT_WORKING_DAYS_SETTINGS, OrganizationWorkingDaysSettings } from '../utils/workingDaysCalculator';
 
 interface TaskUser {
   id: string;
@@ -368,6 +371,9 @@ const TaskDetailNew = () => {
   const [reviewSubtasksBusy, setReviewSubtasksBusy] = useState(false);
   const [subtasks, setSubtasks] = useState<any[]>([]);
   const [subtasksLoading, setSubtasksLoading] = useState(false);
+  const [subtaskPlanningView, setSubtaskPlanningView] = useState<'graph' | 'gantt' | 'risk'>('graph');
+  const [riskFilter, setRiskFilter] = useState<'all' | 'blocked' | 'slipping' | 'high_impact'>('all');
+  const [workingDaysSettings, setWorkingDaysSettings] = useState<OrganizationWorkingDaysSettings>(DEFAULT_WORKING_DAYS_SETTINGS);
   const [dueDateRequestReason, setDueDateRequestReason] = useState('');
   const [dueDateRequestBusy, setDueDateRequestBusy] = useState(false);
   const [dueDateChangeRequests, setDueDateChangeRequests] = useState<any[]>([]);
@@ -415,7 +421,7 @@ const TaskDetailNew = () => {
     const loadInitial = async () => {
       try {
         setIsLoading(true);
-        await Promise.all([fetchTask(), fetchTimeline(), fetchAttachments(), fetchUsers(), fetchApprovers(), fetchApprovalBucket(), fetchChecklistItems(), fetchDueDateChangeRequests(), fetchSubtasks()]);
+        await Promise.all([fetchTask(), fetchTimeline(), fetchAttachments(), fetchUsers(), fetchApprovers(), fetchApprovalBucket(), fetchChecklistItems(), fetchDueDateChangeRequests(), fetchSubtasks(), fetchWorkingDaysSettings()]);
       } finally {
         setIsLoading(false);
       }
@@ -469,6 +475,26 @@ const TaskDetailNew = () => {
       setSubtasks([]);
     } finally {
       setSubtasksLoading(false);
+    }
+  };
+
+  const fetchWorkingDaysSettings = async () => {
+    try {
+      const [holidaysResponse, saturdayConfigResponse] = await Promise.all([
+        api.get('/bank-holidays'),
+        api.get('/bank-holidays/saturday-config')
+      ]);
+      const holidayDates = (holidaysResponse.data || []).map((h: any) => h.date).filter(Boolean);
+      const saturdayWorking = (saturdayConfigResponse.data?.saturdayWorking || 'all') as
+        'none' | 'all' | 'alternate' | '2nd_4th';
+      const workingDays = saturdayWorking === 'none' ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5];
+      setWorkingDaysSettings({
+        workingDays,
+        holidays: holidayDates
+      });
+    } catch (error) {
+      console.error('Failed to fetch working days settings:', error);
+      setWorkingDaysSettings(DEFAULT_WORKING_DAYS_SETTINGS);
     }
   };
 
@@ -664,6 +690,99 @@ const TaskDetailNew = () => {
   const isAssignee = task && user?.id === task.assignee?.id;
   const isCreator = task?.creator.id === user?.id;
   const canEdit = isAdmin || isCreator;
+  const canViewPlanningCharts = isAdmin || isCreator;
+  const subtaskDependencies = useMemo(() => {
+    const deps = subtasks.flatMap((s: any) => s.blockedBy || []);
+    const map = new Map<string, any>();
+    deps.forEach((d: any) => {
+      if (d?.id) {
+        map.set(d.id, d);
+      }
+    });
+    return Array.from(map.values());
+  }, [subtasks]);
+  const subtaskRiskRows = useMemo(() => {
+    const downstreamCountById = new Map<string, number>();
+    subtaskDependencies.forEach((d: any) => {
+      const predecessorId = d?.dependsOnId || d?.dependsOn?.id;
+      if (predecessorId) {
+        downstreamCountById.set(predecessorId, (downstreamCountById.get(predecessorId) || 0) + 1);
+      }
+    });
+
+    const rows = (subtasks || []).map((s: any) => {
+      const baselineStart = s.startDate ? new Date(s.startDate) : null;
+      const baselineDue = s.dueDate ? new Date(s.dueDate) : null;
+      const requiredDays = Math.max(1, Math.round((s.estimatedHours || 8) / 8));
+
+      const anchors = (s.blockedBy || [])
+        .map((dep: any) => {
+          const anchorRaw = dep.type === 'start_to_start' ? dep.dependsOn?.startDate : dep.dependsOn?.dueDate;
+          if (!anchorRaw) return null;
+          const dt = new Date(anchorRaw);
+          if (Number.isNaN(dt.getTime())) return null;
+          return { anchorDate: dt, type: dep.type, title: dep.dependsOn?.title || 'Predecessor' };
+        })
+        .filter(Boolean) as Array<{ anchorDate: Date; type: string; title: string }>;
+
+      const driving = anchors.length > 0
+        ? anchors.reduce((latest, current) => (current.anchorDate > latest.anchorDate ? current : latest), anchors[0])
+        : null;
+      const forecastStart = driving ? driving.anchorDate : baselineStart;
+      const forecastDue = forecastStart ? calculateDueDate(new Date(forecastStart), requiredDays, workingDaysSettings) : baselineDue;
+
+      const dependencyDelayDays = baselineStart && forecastStart
+        ? Math.max(0, Math.ceil((forecastStart.getTime() - baselineStart.getTime()) / (1000 * 60 * 60 * 24)))
+        : 0;
+      const forecastVarianceDays = baselineDue && forecastDue
+        ? Math.ceil((forecastDue.getTime() - baselineDue.getTime()) / (1000 * 60 * 60 * 24))
+        : 0;
+
+      const downstreamCount = downstreamCountById.get(s.id) || 0;
+      const riskScore =
+        (s.status === 'blocked' ? 50 : 0)
+        + Math.max(0, forecastVarianceDays) * 10
+        + dependencyDelayDays * 5
+        + downstreamCount * 8;
+
+      return {
+        id: s.id,
+        title: s.title,
+        status: s.status,
+        assigneeName: s.assignee?.name || 'Unassigned',
+        baselineDue,
+        forecastDue,
+        dependencyDelayDays,
+        forecastVarianceDays,
+        downstreamCount,
+        riskScore,
+        drivingLabel: driving ? `${driving.title} (${driving.type === 'finish_to_start' ? 'FS' : 'SS'})` : 'Manual / no dependency'
+      };
+    });
+
+    return rows.sort((a, b) => b.riskScore - a.riskScore);
+  }, [subtasks, subtaskDependencies, workingDaysSettings]);
+
+  const riskFilterCounts = useMemo(() => ({
+    all: subtaskRiskRows.length,
+    blocked: subtaskRiskRows.filter(r => r.status === 'blocked').length,
+    slipping: subtaskRiskRows.filter(r => r.forecastVarianceDays > 3).length,
+    high_impact: subtaskRiskRows.filter(r => r.downstreamCount >= 2 || r.riskScore >= 50).length,
+  }), [subtaskRiskRows]);
+
+  const filteredSubtaskRiskRows = useMemo(() => {
+    switch (riskFilter) {
+      case 'blocked':
+        return subtaskRiskRows.filter(r => r.status === 'blocked');
+      case 'slipping':
+        return subtaskRiskRows.filter(r => r.forecastVarianceDays > 3);
+      case 'high_impact':
+        return subtaskRiskRows.filter(r => r.downstreamCount >= 2 || r.riskScore >= 50);
+      case 'all':
+      default:
+        return subtaskRiskRows;
+    }
+  }, [subtaskRiskRows, riskFilter]);
   
   // Check if user is a pending approver
   const isPendingApprover = task && approvers.some(
@@ -1644,6 +1763,167 @@ const TaskDetailNew = () => {
             currentUserId={user?.userId}
             isAdmin={isAdmin}
           />
+
+          {/* Subtask Planning Charts - for task owners/admin */}
+          {canViewPlanningCharts && subtasks.length > 0 && (
+            <SectionCard
+              title="Subtask Planning Charts"
+              subtitle="Visualize dependencies, critical path, and schedule flow across subtasks"
+              right={(
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setSubtaskPlanningView('graph')}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                      subtaskPlanningView === 'graph'
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    Graph
+                  </button>
+                  <button
+                    onClick={() => setSubtaskPlanningView('gantt')}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                      subtaskPlanningView === 'gantt'
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    Gantt
+                  </button>
+                  <button
+                    onClick={() => setSubtaskPlanningView('risk')}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                      subtaskPlanningView === 'risk'
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    Risk
+                  </button>
+                </div>
+              )}
+            >
+              <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-x-auto">
+                {subtaskPlanningView === 'graph' ? (
+                  <DependencyGraphView
+                    subtasks={subtasks}
+                    dependencies={subtaskDependencies}
+                    parentTaskId={task.id}
+                    width={1000}
+                    height={520}
+                    onNodeClick={(subtaskId) => navigate(`/subtasks/${subtaskId}`)}
+                  />
+                ) : subtaskPlanningView === 'gantt' ? (
+                  <DependencyGanttView
+                    subtasks={subtasks}
+                    dependencies={subtaskDependencies}
+                    parentTaskId={task.id}
+                    width={1200}
+                    height={620}
+                    onNodeClick={(subtaskId) => navigate(`/subtasks/${subtaskId}`)}
+                  />
+                ) : (
+                  <div className="p-4 sm:p-6">
+                    {subtaskRiskRows.length === 0 ? (
+                      <p className="text-sm text-slate-500 dark:text-slate-400">No subtasks available for risk analysis.</p>
+                    ) : (
+                      <>
+                        <div className="mb-4 flex flex-wrap items-center gap-2">
+                          {([
+                            { id: 'all', label: 'All', count: riskFilterCounts.all, tone: 'slate' },
+                            { id: 'blocked', label: 'Blocked', count: riskFilterCounts.blocked, tone: 'rose' },
+                            { id: 'slipping', label: 'Slipping > 3d', count: riskFilterCounts.slipping, tone: 'amber' },
+                            { id: 'high_impact', label: 'High impact', count: riskFilterCounts.high_impact, tone: 'indigo' },
+                          ] as const).map(chip => {
+                            const active = riskFilter === chip.id;
+                            const activeClass =
+                              chip.tone === 'rose' ? 'bg-rose-600 text-white border-rose-600'
+                              : chip.tone === 'amber' ? 'bg-amber-500 text-white border-amber-500'
+                              : chip.tone === 'indigo' ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:border-slate-100';
+                            return (
+                              <button
+                                key={chip.id}
+                                onClick={() => setRiskFilter(chip.id)}
+                                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                                  active
+                                    ? activeClass
+                                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                                }`}
+                              >
+                                <span>{chip.label}</span>
+                                <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
+                                }`}>
+                                  {chip.count}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {filteredSubtaskRiskRows.length === 0 ? (
+                          <p className="text-sm text-slate-500 dark:text-slate-400">
+                            No subtasks match this filter. Try a different view.
+                          </p>
+                        ) : (
+                          <div className="space-y-3">
+                            {filteredSubtaskRiskRows.map((row, idx) => (
+                              <button
+                                key={row.id}
+                                onClick={() => navigate(`/subtasks/${row.id}`)}
+                                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 p-3 text-left hover:border-indigo-300 dark:hover:border-indigo-600 transition"
+                              >
+                                <div className="flex items-center justify-between gap-3">
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                      #{idx + 1} {row.title}
+                                    </p>
+                                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 truncate">
+                                      Driver: {row.drivingLabel} • Assignee: {row.assigneeName}
+                                      {row.downstreamCount > 0 && (
+                                        <> • Blocks {row.downstreamCount} subtask{row.downstreamCount === 1 ? '' : 's'}</>
+                                      )}
+                                    </p>
+                                  </div>
+                                  <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                    row.status === 'blocked'
+                                      ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
+                                      : row.forecastVarianceDays > 0
+                                        ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
+                                        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                                  }`}>
+                                    {row.status === 'blocked' ? 'Blocked' : row.forecastVarianceDays > 0 ? 'Slipping' : 'On Track'}
+                                  </span>
+                                </div>
+                                <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                                  <p className="text-slate-600 dark:text-slate-300">
+                                    Baseline: <span className="font-semibold">{row.baselineDue ? format(row.baselineDue, 'dd MMM') : '—'}</span>
+                                  </p>
+                                  <p className="text-slate-600 dark:text-slate-300">
+                                    Forecast: <span className="font-semibold">{row.forecastDue ? format(row.forecastDue, 'dd MMM') : '—'}</span>
+                                  </p>
+                                  <p className="text-slate-600 dark:text-slate-300">
+                                    Slip: <span className={`font-semibold ${row.forecastVarianceDays > 0 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'}`}>
+                                      {row.forecastVarianceDays > 0 ? '+' : ''}{row.forecastVarianceDays}d
+                                    </span>
+                                  </p>
+                                  <p className="text-slate-600 dark:text-slate-300">
+                                    Dependency delay: <span className="font-semibold">{row.dependencyDelayDays}d</span>
+                                  </p>
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            </SectionCard>
+          )}
 
           {/* Subtask Review Status - Show button to review or confirmation when reviewed */}
           {(() => {
