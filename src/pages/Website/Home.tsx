@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useEffect, useRef } from 'react';
+import { publicOrganizationSignupPath, publicSignupPath } from '../../lib/publicRegistration';
 
 export default function Home() {
   const heroRef = useRef<HTMLDivElement>(null);
@@ -81,7 +82,7 @@ export default function Home() {
             </p>
             <div className="mt-12 flex flex-col gap-4 sm:flex-row sm:items-center">
               <Link
-                to="/signup"
+                to={publicSignupPath()}
                 className="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[#6C3BFF] to-[#00C6FF] px-8 py-4 text-base font-semibold text-white shadow-[0_8px_32px_-8px_rgba(108,59,255,0.5)] transition hover:opacity-95 hover:shadow-[0_12px_40px_-8px_rgba(108,59,255,0.6)]"
               >
                 Experience Closure
@@ -381,7 +382,7 @@ export default function Home() {
             </h2>
             <div className="mt-12 flex flex-col items-center justify-center gap-5 sm:flex-row">
               <Link
-                to="/signup/organization"
+                to={publicOrganizationSignupPath()}
                 className="inline-flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#6C3BFF] to-[#00C6FF] px-10 py-4 text-base font-semibold text-white shadow-[0_0_40px_-8px_rgba(108,59,255,0.6)] transition hover:opacity-95 hover:shadow-[0_0_50px_-6px_rgba(108,59,255,0.7)] sm:w-auto"
               >
                 Start the Closure Loop

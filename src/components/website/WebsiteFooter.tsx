@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { isPublicSignupEnabled, publicSignupPath } from '../../lib/publicRegistration';
 
 export default function WebsiteFooter() {
   return (
@@ -42,8 +43,8 @@ export default function WebsiteFooter() {
               <Link className="block text-slate-300 hover:text-white" to="/login">
                 Sign in
               </Link>
-              <Link className="block text-slate-300 hover:text-white" to="/signup">
-                Create account
+              <Link className="block text-slate-300 hover:text-white" to={publicSignupPath()}>
+                {isPublicSignupEnabled() ? 'Create account' : 'Contact us'}
               </Link>
             </div>
           </div>

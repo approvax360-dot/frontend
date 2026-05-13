@@ -1,6 +1,7 @@
 import { Link, NavLink } from 'react-router-dom';
 import BrandLogo from '../BrandLogo';
 import ThemeToggle from '../ThemeToggle';
+import { isPublicSignupEnabled, publicSignupPath } from '../../lib/publicRegistration';
 
 const navItem =
   'text-sm font-semibold text-slate-300 hover:text-white transition-colors';
@@ -43,10 +44,10 @@ export default function WebsiteNavbar() {
             Sign in
           </Link>
           <Link
-            to="/signup"
+            to={publicSignupPath()}
             className="inline-flex items-center rounded-lg bg-gradient-to-r from-indigo-500 to-cyan-500 px-3 py-2 text-sm font-semibold text-white shadow-[0_10px_30px_-15px_rgba(59,130,246,0.8)] hover:opacity-95 transition"
           >
-            Get started
+            {isPublicSignupEnabled() ? 'Get started' : 'Contact us'}
           </Link>
         </div>
       </div>

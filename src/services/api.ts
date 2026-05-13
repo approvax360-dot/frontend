@@ -39,7 +39,12 @@ axiosInstance.interceptors.response.use(
     // Handle 401 Unauthorized - only redirect if not already on login page
     if (error.response?.status === 401) {
       // Don't redirect if we're already on login or if it's a token verification request
-      const isLoginPage = window.location.pathname === '/login' || window.location.pathname === '/signup';
+      const path = window.location.pathname;
+      const isLoginPage =
+        path === '/login' ||
+        path === '/signup' ||
+        path === '/signup/organization' ||
+        path === '/contact';
       const isVerifyRequest = error.config?.url?.includes('/auth/verify');
       
       localStorage.removeItem('token');

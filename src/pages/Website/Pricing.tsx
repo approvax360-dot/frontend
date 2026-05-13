@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { publicSignupPath } from '../../lib/publicRegistration';
 
 const Plan = ({
   name,
@@ -39,7 +40,7 @@ const Plan = ({
       ))}
     </ul>
     <Link
-      to="/signup"
+      to={publicSignupPath()}
       className={`mt-6 inline-flex w-full items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold ${
         highlight ? 'bg-white text-slate-900 hover:bg-slate-100' : 'bg-white/10 text-white hover:bg-white/15'
       }`}

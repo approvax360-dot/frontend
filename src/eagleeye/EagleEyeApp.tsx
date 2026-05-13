@@ -3,6 +3,7 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import Login from '../pages/Login';
 import Signup from '../pages/Signup';
 import OrganizationSignup from '../pages/OrganizationSignup';
+import { isPublicSignupEnabled } from '../lib/publicRegistration';
 import { useAuth } from '../contexts/AuthContext';
 import AppShell from '../components/shell/AppShell';
 import EagleEyeHome from './EagleEyeHome';
@@ -117,8 +118,8 @@ const EagleEyeApp = () => {
         
         {/* Auth routes */}
         <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
-        <Route path="/signup/organization" element={<OrganizationSignup />} />
+        <Route path="/signup" element={isPublicSignupEnabled() ? <Signup /> : <Navigate to="/contact" replace />} />
+        <Route path="/signup/organization" element={isPublicSignupEnabled() ? <OrganizationSignup /> : <Navigate to="/contact" replace />} />
         <Route path="/test-login" element={<TestLogin />} />
         {/* Redirect /dashboard to /workspace for backward compatibility */}
         <Route path="/dashboard" element={<Navigate to="/workspace" replace />} />

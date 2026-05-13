@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../services/api';
+import { isPublicSignupEnabled, publicOrganizationSignupPath } from '../lib/publicRegistration';
 
 const Signup = () => {
   const [formData, setFormData] = useState({
@@ -194,8 +195,8 @@ const Signup = () => {
           <div className="text-center space-y-2">
             <p className="text-sm text-gray-600">
               Want to create a new organization?{' '}
-              <Link to="/signup/organization" className="font-medium text-indigo-600 hover:text-indigo-500">
-                Sign up as organization
+              <Link to={publicOrganizationSignupPath()} className="font-medium text-indigo-600 hover:text-indigo-500">
+                {isPublicSignupEnabled() ? 'Sign up as organization' : 'Contact us for an organization'}
               </Link>
             </p>
             <p className="text-sm text-gray-600">

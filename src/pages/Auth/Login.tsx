@@ -18,6 +18,7 @@ import {
 } from '@mui/icons-material';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSnackbar } from 'notistack';
+import { isPublicSignupEnabled, publicSignupPath } from '../../lib/publicRegistration';
 
 const Login: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -132,8 +133,8 @@ const Login: React.FC = () => {
           <Box textAlign="center">
             <Typography variant="body2">
               Don't have an account?{' '}
-              <Link to="/signup" style={{ textDecoration: 'none' }}>
-                Sign up
+              <Link to={publicSignupPath()} style={{ textDecoration: 'none' }}>
+                {isPublicSignupEnabled() ? 'Sign up' : 'Contact us'}
               </Link>
             </Typography>
           </Box>

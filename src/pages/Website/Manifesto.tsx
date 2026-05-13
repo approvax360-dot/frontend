@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
+import { publicSignupPath } from '../../lib/publicRegistration';
 
 /* ================================================================
    SCROLL ENGINE
@@ -1063,7 +1064,7 @@ export default function Manifesto() {
             </div>
             <div ref={r('b8cta')} className="mt-14" style={{ opacity: 0, willChange: 'transform, opacity' }}>
               <Link
-                to="/signup"
+                to={publicSignupPath()}
                 className="inline-flex items-center rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 px-8 py-4 text-lg font-semibold text-white shadow-[0_20px_50px_-20px_rgba(34,211,238,0.5)] transition-shadow hover:shadow-[0_20px_60px_-15px_rgba(34,211,238,0.7)]"
               >
                 Experience Momentum OS

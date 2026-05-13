@@ -3,6 +3,9 @@ import { useAuth } from './contexts/AuthContext';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
 import OrganizationSignup from './pages/OrganizationSignup';
+import WebsiteLayout from './components/website/WebsiteLayout';
+import WebsiteContact from './pages/Website/Contact';
+import { isPublicSignupEnabled } from './lib/publicRegistration';
 import Dashboard from './pages/Dashboard';
 import ApprovalBucket from './pages/ApprovalBucket';
 import WaitingOn from './pages/WaitingOn';
@@ -74,9 +77,12 @@ function App() {
         <EagleEyeApp />
       ) : (
         <Routes>
+            <Route element={<WebsiteLayout />}>
+              <Route path="/contact" element={<WebsiteContact />} />
+            </Route>
             <Route path="/login" element={<Login />} />
-            <Route path="/signup" element={<Signup />} />
-            <Route path="/signup/organization" element={<OrganizationSignup />} />
+            <Route path="/signup" element={isPublicSignupEnabled() ? <Signup /> : <Navigate to="/contact" replace />} />
+            <Route path="/signup/organization" element={isPublicSignupEnabled() ? <OrganizationSignup /> : <Navigate to="/contact" replace />} />
             <Route path="/admin/setup" element={<AdminSetup />} />
             <Route path="/test-login" element={<TestLogin />} />
             <Route

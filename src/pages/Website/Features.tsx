@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { publicSignupPath } from '../../lib/publicRegistration';
 
 const Section = ({ title, desc, bullets }: { title: string; desc: string; bullets: string[] }) => (
   <div className="rounded-2xl border border-white/10 bg-white/5 p-6">
@@ -27,7 +28,7 @@ export default function Features() {
           </p>
         </div>
         <Link
-          to="/signup"
+          to={publicSignupPath()}
           className="inline-flex items-center justify-center rounded-lg bg-gradient-to-r from-indigo-500 to-cyan-500 px-4 py-2 text-sm font-semibold text-white hover:opacity-95"
         >
           Get started

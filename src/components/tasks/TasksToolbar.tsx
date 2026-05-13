@@ -709,7 +709,9 @@ const TasksToolbar = ({
             {/* Me Mode and Refresh - if provided */}
             {onToggleMeMode && (
               <button
+                type="button"
                 onClick={onToggleMeMode}
+                title={meMode ? 'Show all tasks' : 'Show only tasks assigned to me'}
                 className={`rounded-lg border px-3 py-3 text-sm font-medium transition ${
                   meMode
                     ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
@@ -1285,7 +1287,7 @@ const TasksToolbar = ({
                   ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
                   : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
               }`}
-              title={meMode ? 'Show all tasks' : 'Show only my tasks'}
+              title={meMode ? 'Show all tasks' : 'Show only tasks assigned to me'}
             >
               {meMode ? 'Me Mode' : 'All Tasks'}
             </button>
