@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import api from '../../services/api';
+import type { User } from '../../types';
 
 const ProfilePage = () => {
-  const { user } = useAuth();
+  const { user, applySession } = useAuth();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -27,8 +28,8 @@ const ProfilePage = () => {
       return;
     }
 
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters');
+    if (newPassword.length < 8) {
+      setError('New password must be at least 8 characters');
       return;
     }
 
@@ -39,11 +40,22 @@ const ProfilePage = () => {
 
     try {
       setIsLoading(true);
-      await api.post('/auth/change-password', {
+      const { data } = await api.post<{
+        message?: string;
+        token?: string;
+        user?: User;
+      }>('/auth/change-password', {
         currentPassword,
         newPassword,
       });
-      setSuccess('Password updated successfully!');
+      if (data?.token && data?.user) {
+        applySession(data.token, data.user);
+      }
+      setSuccess(
+        data?.token
+          ? 'Password updated. This device stays signed in; your other sessions were signed out.'
+          : 'Password updated successfully!'
+      );
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');

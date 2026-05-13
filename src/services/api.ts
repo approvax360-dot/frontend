@@ -38,26 +38,29 @@ axiosInstance.interceptors.response.use(
     
     // Handle 401 Unauthorized - only redirect if not already on login page
     if (error.response?.status === 401) {
-      // Don't redirect if we're already on login or if it's a token verification request
       const path = window.location.pathname;
       const isLoginPage =
         path === '/login' ||
         path === '/signup' ||
         path === '/signup/organization' ||
         path === '/contact';
-      const isVerifyRequest = error.config?.url?.includes('/auth/verify');
-      
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
-      
-      // Only redirect if not already on login page and not verifying token
-      if (!isLoginPage && !isVerifyRequest) {
-        // Small delay to prevent redirect loops
+      const reqUrl = error.config?.url || '';
+      const isVerifyRequest = reqUrl.includes('/auth/verify');
+      // Wrong current password (etc.) should not wipe an otherwise valid session
+      const isAuthAttempt =
+        reqUrl.includes('/auth/login') ||
+        reqUrl.includes('/auth/signup') ||
+        reqUrl.includes('/auth/change-password');
+
+      if (!isLoginPage && !isVerifyRequest && !isAuthAttempt) {
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+
         setTimeout(() => {
           window.location.href = '/login';
         }, 100);
       }
-      
+
       return Promise.reject(error);
     }
     

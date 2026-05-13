@@ -20,6 +20,19 @@ import {
   useAdminUsers,
 } from '../hooks/useAdminUsers';
 
+type OrgAdminSettingsState = {
+  allowBackDatedEntries: boolean;
+  /** Empty string = not set / disabled for idle cap */
+  sessionIdleTimeoutMinutes: string;
+  sessionAbsoluteMaxMinutes: string;
+};
+
+const defaultOrgAdminSettings = (): OrgAdminSettingsState => ({
+  allowBackDatedEntries: false,
+  sessionIdleTimeoutMinutes: '',
+  sessionAbsoluteMaxMinutes: '',
+});
+
 const AdminPanel = () => {
   const { user: currentUser } = useAuth();
   const { users, loading, error, createUser, updateUser, deleteUser } = useAdminUsers();
@@ -28,7 +41,7 @@ const AdminPanel = () => {
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const [formData, setFormData] = useState<AdminUserPayload>(createEmptyUserPayload());
   const [activeModule, setActiveModule] = useState<string | null>(null);
-  const [allowBackDatedEntries, setAllowBackDatedEntries] = useState(false);
+  const [orgSettings, setOrgSettings] = useState<OrgAdminSettingsState>(defaultOrgAdminSettings);
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [userSearchQuery, setUserSearchQuery] = useState('');
@@ -118,11 +131,23 @@ const AdminPanel = () => {
         const response = await api.get('/organizations/current');
         if (response.data?.organization?.settings) {
           try {
-            const settings = JSON.parse(response.data.organization.settings);
-            setAllowBackDatedEntries(settings.allowBackDatedEntries === true);
+            const settings = JSON.parse(response.data.organization.settings) as Record<string, unknown>;
+            setOrgSettings({
+              allowBackDatedEntries: settings.allowBackDatedEntries === true,
+              sessionIdleTimeoutMinutes:
+                typeof settings.sessionIdleTimeoutMinutes === 'number'
+                  ? String(settings.sessionIdleTimeoutMinutes)
+                  : '',
+              sessionAbsoluteMaxMinutes:
+                typeof settings.sessionAbsoluteMaxMinutes === 'number'
+                  ? String(settings.sessionAbsoluteMaxMinutes)
+                  : '',
+            });
           } catch {
-            // Invalid JSON, use default
+            setOrgSettings(defaultOrgAdminSettings());
           }
+        } else {
+          setOrgSettings(defaultOrgAdminSettings());
         }
       } catch (error) {
         console.error('Failed to fetch organization settings:', error);
@@ -133,16 +158,61 @@ const AdminPanel = () => {
     fetchSettings();
   }, []);
 
+  const buildOrgSettingsPayload = (base: OrgAdminSettingsState): Record<string, unknown> => {
+    const payload: Record<string, unknown> = {
+      allowBackDatedEntries: base.allowBackDatedEntries,
+    };
+    const idleTrim = base.sessionIdleTimeoutMinutes.trim();
+    if (idleTrim === '') {
+      payload.sessionIdleTimeoutMinutes = null;
+    } else {
+      const n = parseInt(idleTrim, 10);
+      if (!Number.isFinite(n) || n < 1) {
+        throw new Error('Idle timeout must be a positive number of minutes, or leave blank to disable.');
+      }
+      payload.sessionIdleTimeoutMinutes = n;
+    }
+    const absTrim = base.sessionAbsoluteMaxMinutes.trim();
+    if (absTrim === '') {
+      payload.sessionAbsoluteMaxMinutes = null;
+    } else {
+      const n = parseInt(absTrim, 10);
+      if (!Number.isFinite(n) || n < 5) {
+        throw new Error('Maximum session length must be at least 5 minutes, or leave blank for server default.');
+      }
+      payload.sessionAbsoluteMaxMinutes = n;
+    }
+    return payload;
+  };
+
+  const persistOrgSettings = async (next: OrgAdminSettingsState) => {
+    const payload = buildOrgSettingsPayload(next);
+    await api.put('/organizations/settings', { settings: payload });
+    setOrgSettings(next);
+  };
+
   const handleToggleBackDatedEntries = async (checked: boolean) => {
     try {
       setSettingsSaving(true);
-      const currentSettings = { allowBackDatedEntries: checked };
-      await api.put('/organizations/settings', { settings: currentSettings });
-      setAllowBackDatedEntries(checked);
+      const next = { ...orgSettings, allowBackDatedEntries: checked };
+      await persistOrgSettings(next);
       alert('Settings saved successfully!');
     } catch (error: any) {
       console.error('Failed to update settings:', error);
-      alert(error.response?.data?.error || 'Failed to save settings');
+      alert(error.response?.data?.error || error.message || 'Failed to save settings');
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
+  const handleSaveSessionSettings = async () => {
+    try {
+      setSettingsSaving(true);
+      await persistOrgSettings(orgSettings);
+      alert('Session settings saved. New logins use the updated limits; existing tokens expire at their original time until users sign in again.');
+    } catch (error: any) {
+      console.error('Failed to update session settings:', error);
+      alert(error.response?.data?.error || error.message || 'Failed to save settings');
     } finally {
       setSettingsSaving(false);
     }
@@ -310,7 +380,7 @@ const AdminPanel = () => {
                           <input
                             type="checkbox"
                             id="backDatedEntries"
-                            checked={allowBackDatedEntries}
+                            checked={orgSettings.allowBackDatedEntries}
                             onChange={(e) => handleToggleBackDatedEntries(e.target.checked)}
                             disabled={settingsSaving}
                             className="sr-only peer"
@@ -318,6 +388,67 @@ const AdminPanel = () => {
                           <div className="w-11 h-6 bg-slate-300 dark:bg-slate-600 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 dark:peer-focus:ring-indigo-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600 dark:peer-checked:bg-indigo-500"></div>
                         </label>
                       </div>
+                    </div>
+
+                    <div className="p-4 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-4">
+                      <div>
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Session & sign-out</h3>
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                          Control how long signed-in sessions last. When someone changes their password, other devices are signed out automatically.
+                        </p>
+                      </div>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="sessionIdle" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                            Idle timeout (minutes)
+                          </label>
+                          <input
+                            id="sessionIdle"
+                            type="number"
+                            min={1}
+                            max={1440}
+                            placeholder="e.g. 30 — blank = off"
+                            value={orgSettings.sessionIdleTimeoutMinutes}
+                            onChange={(e) =>
+                              setOrgSettings((s) => ({ ...s, sessionIdleTimeoutMinutes: e.target.value }))
+                            }
+                            disabled={settingsSaving}
+                            className="mt-1 w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+                          />
+                          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                            Sign out after no API activity for this long. Blank = only JWT expiry applies.
+                          </p>
+                        </div>
+                        <div>
+                          <label htmlFor="sessionAbs" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                            Max session length (minutes)
+                          </label>
+                          <input
+                            id="sessionAbs"
+                            type="number"
+                            min={5}
+                            max={43200}
+                            placeholder="blank = server default"
+                            value={orgSettings.sessionAbsoluteMaxMinutes}
+                            onChange={(e) =>
+                              setOrgSettings((s) => ({ ...s, sessionAbsoluteMaxMinutes: e.target.value }))
+                            }
+                            disabled={settingsSaving}
+                            className="mt-1 w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+                          />
+                          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                            JWT lifetime from sign-in. Applies to new logins.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleSaveSessionSettings}
+                        disabled={settingsSaving}
+                        className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50 dark:bg-indigo-500 dark:hover:bg-indigo-600"
+                      >
+                        Save session settings
+                      </button>
                     </div>
                     {settingsSaving && (
                       <div className="text-center py-2">

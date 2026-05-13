@@ -7,6 +7,8 @@ interface AuthContextType {
   token: string | null;
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
+  /** After password change: store new JWT and user without a full re-login. */
+  applySession: (token: string, user: User) => void;
   isAuthenticated: boolean;
   loading: boolean;
 }
@@ -97,6 +99,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('user');
   };
 
+  const applySession = (nextToken: string, nextUser: User) => {
+    setToken(nextToken);
+    setUser(nextUser);
+    localStorage.setItem('token', nextToken);
+    localStorage.setItem('user', JSON.stringify(nextUser));
+  };
+
   // Show loading screen while verifying session
   if (loading) {
     return (
@@ -125,6 +134,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token,
         login,
         logout,
+        applySession,
         isAuthenticated: !!user && !!token,
         loading,
       }}
