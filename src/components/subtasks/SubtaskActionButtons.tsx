@@ -7,6 +7,7 @@ interface SubtaskActionButtonsProps {
   onStart: () => void;
   onComplete: () => void;
   onResubmit?: () => void;
+  canComplete?: boolean;
   startBusy?: boolean;
   completeBusy?: boolean;
   resubmitBusy?: boolean;
@@ -17,6 +18,7 @@ export default function SubtaskActionButtons({
   onStart,
   onComplete,
   onResubmit,
+  canComplete = true,
   startBusy = false,
   completeBusy = false,
   resubmitBusy = false,
@@ -24,7 +26,7 @@ export default function SubtaskActionButtons({
 
   // Determine which buttons to show based on status
   const showStart = subtask.status === 'pending' || subtask.status === 'blocked';
-  const showComplete = subtask.status === 'in_progress' || subtask.status === 'blocked';
+  const showComplete = (subtask.status === 'in_progress' || subtask.status === 'blocked') && canComplete;
   // Show resubmit button when completed but revision is needed
   const showResubmit = subtask.status === 'completed' && 
                        subtask.reviewStatus === 'revision_needed' && 

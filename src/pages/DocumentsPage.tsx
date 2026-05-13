@@ -39,6 +39,13 @@ interface Document {
     participants: number;
     attachments: number;
   };
+  // Phase 2.3 list-view enhancements (already returned by backend as scalar fields)
+  meetingType?: string | null;
+  meetingPriority?: string | null;
+  recurrenceType?: string | null;
+  meetingSeriesId?: string | null;
+  parentMeetingId?: string | null;
+  continuationType?: string | null;
 }
 
 interface Department {
@@ -85,10 +92,11 @@ const DocumentsPage = () => {
     }
   }, [projects, selectedProjectId, selectProject]);
 
-  // Handle URL params for project and type selection
+  // Handle URL params for project, type, and status selection
   useEffect(() => {
     const projectId = searchParams.get('projectId');
     const typeId = searchParams.get('typeId');
+    const status = searchParams.get('status') || '';
     
     if (projectId && projectId !== selectedProjectId) {
       selectProject(projectId);
@@ -97,7 +105,11 @@ const DocumentsPage = () => {
     if (typeId && typeId !== selectedType) {
       setSelectedType(typeId);
     }
-  }, [searchParams, selectedProjectId, selectedType, selectProject]);
+
+    if (status !== statusFilter) {
+      setStatusFilter(status);
+    }
+  }, [searchParams, selectedProjectId, selectedType, statusFilter, selectProject]);
 
   useEffect(() => {
     if (selectedType) {
@@ -544,7 +556,7 @@ const DocumentsPage = () => {
                       className="flex-1 cursor-pointer"
                       onClick={() => navigate(`/documents/${doc.id}`)}
                     >
-                      <div className="flex items-center gap-3 mb-2">
+                      <div className="flex flex-wrap items-center gap-2 mb-2">
                         <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">
                           #{doc.sequenceNumber}
                         </span>
@@ -563,6 +575,55 @@ const DocumentsPage = () => {
                         >
                           {doc.status}
                         </span>
+                        {/* Phase 2.3: meeting metadata chips */}
+                        {doc.meetingType && (
+                          <span className="rounded-full bg-indigo-50 text-indigo-700 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide capitalize dark:bg-indigo-900/30 dark:text-indigo-300">
+                            {doc.meetingType.replace(/_/g, ' ')}
+                          </span>
+                        )}
+                        {doc.meetingPriority && doc.meetingPriority !== 'normal' && (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
+                              doc.meetingPriority === 'critical'
+                                ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
+                                : doc.meetingPriority === 'high'
+                                ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
+                                : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            {doc.meetingPriority}
+                          </span>
+                        )}
+                        {doc.recurrenceType && doc.recurrenceType !== 'one_time' && (
+                          <span className="rounded-full bg-emerald-50 text-emerald-700 px-2 py-0.5 text-[11px] font-medium capitalize dark:bg-emerald-900/30 dark:text-emerald-300">
+                            ↻ {doc.recurrenceType}
+                          </span>
+                        )}
+                        {doc.parentMeetingId && (
+                          <span
+                            className="rounded-full bg-violet-50 text-violet-700 px-2 py-0.5 text-[11px] font-medium dark:bg-violet-900/30 dark:text-violet-300"
+                            title={
+                              doc.continuationType
+                                ? `Continuation: ${doc.continuationType.replace(/_/g, ' ')}`
+                                : 'Continuation from previous meeting'
+                            }
+                          >
+                            ↳ continuation
+                          </span>
+                        )}
+                        {doc.meetingSeriesId && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/documents/series/${doc.meetingSeriesId}`);
+                            }}
+                            className="rounded-full bg-blue-50 text-blue-700 px-2 py-0.5 text-[11px] font-medium hover:bg-blue-100 dark:bg-blue-900/30 dark:text-blue-300"
+                            title="View entire meeting series"
+                          >
+                            series →
+                          </button>
+                        )}
                       </div>
                       <div className="flex items-center gap-4 text-sm text-slate-600 dark:text-slate-400">
                         {doc.project && (

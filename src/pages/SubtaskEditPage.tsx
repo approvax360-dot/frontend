@@ -19,6 +19,12 @@ interface DependencyForm {
   type: 'finish_to_start' | 'start_to_start';
 }
 
+interface DependencyAnchor {
+  dependsOnId: string;
+  type: 'finish_to_start' | 'start_to_start';
+  anchorDate: Date;
+}
+
 const SubtaskEditPage = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -30,6 +36,7 @@ const SubtaskEditPage = () => {
   const [priority, setPriority] = useState<string>('medium');
   const [startDate, setStartDate] = useState<string>('');
   const [duration, setDuration] = useState<number>(1);
+  const [requiredDays, setRequiredDays] = useState<number>(1);
   const [calculatedDueDate, setCalculatedDueDate] = useState<Date | null>(null);
   
   // Checklist state - no longer needed as SubtaskChecklistCard handles it
@@ -39,6 +46,14 @@ const SubtaskEditPage = () => {
   const [availableSubtasks, setAvailableSubtasks] = useState<any[]>([]);
   const [selectedDependencySubtask, setSelectedDependencySubtask] = useState('');
   const [selectedDependencyType, setSelectedDependencyType] = useState<'finish_to_start' | 'start_to_start'>('finish_to_start');
+
+  // Schedule mode:
+  //   'auto'   → forecast auto-shifts to dependency anchor + duration.
+  //   'manual' → forecast is whatever the user types; dependencies are KEPT
+  //              in the database for reporting / critical-path / slack analysis,
+  //              but do not push this subtask's schedule.
+  const [scheduleMode, setScheduleMode] = useState<'auto' | 'manual'>('auto');
+  const [initialScheduleMode, setInitialScheduleMode] = useState<'auto' | 'manual'>('auto');
   
   // Other state
   const [users, setUsers] = useState<User[]>([]);
@@ -47,6 +62,12 @@ const SubtaskEditPage = () => {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [workingDaysSettings, setWorkingDaysSettings] = useState<OrganizationWorkingDaysSettings>(DEFAULT_WORKING_DAYS_SETTINGS);
+
+  const resolveWorkingDays = (saturdayWorking: 'none' | 'all' | 'alternate' | '2nd_4th'): number[] => {
+    // Existing calculator supports fixed weekdays only; treat any non-"none" mode as Saturday non-working.
+    if (saturdayWorking === 'none') return [1, 2, 3, 4, 5, 6];
+    return [1, 2, 3, 4, 5];
+  };
 
   // Fetch data on mount
   useEffect(() => {
@@ -66,9 +87,10 @@ const SubtaskEditPage = () => {
         setPriority(subtaskData.priority || 'medium');
         setStartDate(subtaskData.startDate ? subtaskData.startDate.split('T')[0] : '');
         
-        // Convert estimatedHours to days (hours / 8)
-        const estimatedDays = subtaskData.estimatedHours ? Math.round((subtaskData.estimatedHours / 8) * 10) / 10 : 1;
+        // Convert estimatedHours to whole working days for consistent planning UX.
+        const estimatedDays = Math.max(1, Math.round((subtaskData.estimatedHours || 8) / 8));
         setDuration(estimatedDays);
+        setRequiredDays(estimatedDays);
         
         // Calculate due date if start date exists
         if (subtaskData.startDate && estimatedDays > 0) {
@@ -98,14 +120,28 @@ const SubtaskEditPage = () => {
           }));
           setDependencies(deps);
         }
+
+        // Initialize schedule mode (default 'auto' for legacy rows missing the field)
+        const mode: 'auto' | 'manual' = subtaskData.scheduleMode === 'manual' ? 'manual' : 'auto';
+        setScheduleMode(mode);
+        setInitialScheduleMode(mode);
         
         // Fetch users
         const usersResponse = await api.get('/users');
         setUsers(usersResponse.data);
-        
-        // TODO: Fetch organization working days settings
-        // For now, use defaults
-        setWorkingDaysSettings(DEFAULT_WORKING_DAYS_SETTINGS);
+
+        // Fetch holiday calendar + Saturday configuration for working-days calculations
+        const [holidaysResponse, saturdayConfigResponse] = await Promise.all([
+          api.get('/bank-holidays'),
+          api.get('/bank-holidays/saturday-config')
+        ]);
+        const holidayDates = (holidaysResponse.data || []).map((h: any) => h.date).filter(Boolean);
+        const saturdayWorking = (saturdayConfigResponse.data?.saturdayWorking || 'all') as
+          'none' | 'all' | 'alternate' | '2nd_4th';
+        setWorkingDaysSettings({
+          workingDays: resolveWorkingDays(saturdayWorking),
+          holidays: holidayDates
+        });
         
       } catch (error: any) {
         console.error('Failed to load data:', error);
@@ -121,12 +157,71 @@ const SubtaskEditPage = () => {
     }
   }, [id]);
 
-  // Auto-calculate due date when start date or duration changes
+  const getDependencyAnchors = (): DependencyAnchor[] => {
+    const anchors: DependencyAnchor[] = [];
+    for (const dep of dependencies) {
+      const predecessor = availableSubtasks.find((s) => s.id === dep.dependsOnId);
+      if (!predecessor) continue;
+
+      const baseValue = dep.type === 'start_to_start' ? predecessor.startDate : predecessor.dueDate;
+      if (!baseValue) continue;
+
+      const parsed = new Date(baseValue);
+      if (Number.isNaN(parsed.getTime())) continue;
+
+      anchors.push({
+        dependsOnId: dep.dependsOnId,
+        type: dep.type,
+        anchorDate: parsed
+      });
+    }
+    return anchors;
+  };
+
+  const dependencyAnchorsForPreview = dependencies.length > 0 ? getDependencyAnchors() : [];
+  const drivingDependencyForPreview = dependencyAnchorsForPreview.length > 0
+    ? dependencyAnchorsForPreview.reduce((latest, current) =>
+      current.anchorDate > latest.anchorDate ? current : latest,
+    dependencyAnchorsForPreview[0])
+    : null;
+  const drivingSubtaskForPreview = drivingDependencyForPreview
+    ? availableSubtasks.find((s) => s.id === drivingDependencyForPreview.dependsOnId)
+    : null;
+  const parentDueDate = parentTask?.dueDate ? new Date(parentTask.dueDate) : null;
+  const daysLate = parentDueDate && calculatedDueDate
+    ? Math.max(0, Math.ceil((calculatedDueDate.getTime() - parentDueDate.getTime()) / (1000 * 60 * 60 * 24)))
+    : 0;
+
+  // Auto-calculate due date when start/duration/dependency settings change
   useEffect(() => {
-    if (startDate && duration > 0) {
+    // Auto schedule, dependency-driven: dependency anchor pins the start date.
+    if (dependencies.length > 0 && scheduleMode === 'auto') {
+      const anchors = getDependencyAnchors();
+      if (anchors.length === 0) {
+        setCalculatedDueDate(null);
+        return;
+      }
+
+      const baseDate = anchors.reduce((latest, current) =>
+        current.anchorDate > latest ? current.anchorDate : latest,
+      anchors[0].anchorDate);
+
+      const normalizedStart = baseDate.toISOString().split('T')[0];
+      if (startDate !== normalizedStart) {
+        setStartDate(normalizedStart);
+      }
+
+      const due = calculateDueDate(baseDate, requiredDays, workingDaysSettings);
+      setCalculatedDueDate(due);
+      return;
+    }
+
+    // Manual schedule (or no dependencies): user controls startDate + duration.
+    const days = scheduleMode === 'manual' && dependencies.length > 0 ? requiredDays : duration;
+    if (startDate && days > 0) {
       try {
         const start = new Date(startDate);
-        const due = calculateDueDate(start, duration, workingDaysSettings);
+        const due = calculateDueDate(start, days, workingDaysSettings);
         setCalculatedDueDate(due);
       } catch (error) {
         console.error('Error calculating due date:', error);
@@ -135,7 +230,7 @@ const SubtaskEditPage = () => {
     } else {
       setCalculatedDueDate(null);
     }
-  }, [startDate, duration, workingDaysSettings]);
+  }, [startDate, duration, requiredDays, workingDaysSettings, dependencies, availableSubtasks, scheduleMode]);
 
   // Add dependency
   const handleAddDependency = () => {
@@ -160,21 +255,9 @@ const SubtaskEditPage = () => {
   };
 
   // Remove dependency
-  const handleRemoveDependency = async (index: number) => {
-    const dep = dependencies[index];
-    
-    // If dependency has an ID, it exists on the server - delete it
-    if (dep.id) {
-      try {
-        await subtaskAPI.removeDependency(id!, dep.id);
-      } catch (error) {
-        console.error('Failed to remove dependency:', error);
-        alert('Failed to remove dependency');
-        return;
-      }
-    }
-    
-    // Remove from local state
+  const handleRemoveDependency = (index: number) => {
+    // Keep edit behavior predictable: stage dependency edits locally,
+    // and persist all dependency add/remove operations only on Save.
     setDependencies(dependencies.filter((_, i) => i !== index));
   };
 
@@ -193,9 +276,24 @@ const SubtaskEditPage = () => {
       return;
     }
     
-    if (!duration || duration <= 0) {
+    const isAutoFromDeps = dependencies.length > 0 && scheduleMode === 'auto';
+
+    if (!isAutoFromDeps && (!duration || duration <= 0)) {
       alert('Please enter a valid duration (greater than 0)');
       return;
+    }
+
+    if (isAutoFromDeps && (!requiredDays || requiredDays <= 0)) {
+      alert('Please enter valid required days (greater than 0)');
+      return;
+    }
+
+    if (isAutoFromDeps) {
+      const dependencyAnchors = getDependencyAnchors();
+      if (dependencyAnchors.length === 0) {
+        alert('Selected dependencies do not have valid planning dates');
+        return;
+      }
     }
     
     if (!calculatedDueDate) {
@@ -204,8 +302,8 @@ const SubtaskEditPage = () => {
     }
     
     // Validate due date against parent task
-    if (parentTask?.dueDate) {
-      const parentDue = new Date(parentTask.dueDate);
+    if (parentDueDate) {
+      const parentDue = parentDueDate;
       if (calculatedDueDate > parentDue) {
         alert('Subtask due date cannot be later than parent task due date');
         return;
@@ -220,26 +318,40 @@ const SubtaskEditPage = () => {
         title: title.trim(),
         description: description.trim() || undefined,
         assigneeId: assigneeId || undefined,
-        priority,
+        priority: priority as 'low' | 'medium' | 'high',
         startDate,
         dueDate: calculatedDueDate.toISOString().split('T')[0],
-        estimatedHours: duration * 8 // Convert days to hours (8 hours per day)
+        // Days→hours: dependency-driven uses requiredDays, every other mode uses duration.
+        estimatedHours: (isAutoFromDeps ? requiredDays : duration) * 8
       };
-      
+
       await subtaskAPI.update(id!, subtaskData);
-      
+
+      // Persist scheduleMode if it changed. Switching auto→manual freezes the
+      // forecast; switching manual→auto immediately recomputes from dependencies.
+      if (scheduleMode !== initialScheduleMode) {
+        try {
+          await subtaskAPI.setScheduleMode(id!, scheduleMode);
+        } catch (error) {
+          console.error('Failed to update schedule mode:', error);
+        }
+      }
+
       // Note: Checklist items are managed by SubtaskChecklistCard component
       // No need to update them here as the component handles CRUD operations directly
-      
-      // Update dependencies
+
+      // Update dependencies — only ever sync the diff between the form's local
+      // state and the database. We DO NOT clear dependencies just because the
+      // user switched to manual mode; their `Switch to manual override` toggle
+      // is a UX intent ("freeze schedule"), not a data-deletion intent.
       const existingDependencyIds = new Set(dependencies.filter(dep => dep.id).map(dep => dep.id!));
-      
+
       // Fetch current dependencies to find dependencies to delete
       const currentSubtaskResponse = await subtaskAPI.getById(id!);
       const currentDependencies = currentSubtaskResponse.data?.blockedBy || [];
       const depsToDelete = currentDependencies.filter((dep: any) => !existingDependencyIds.has(dep.id));
-      
-      // Delete removed dependencies
+
+      // Delete only the dependencies the user explicitly removed (× icon).
       for (const dep of depsToDelete) {
         try {
           await subtaskAPI.removeDependency(id!, dep.id);
@@ -247,11 +359,10 @@ const SubtaskEditPage = () => {
           console.error('Failed to remove dependency:', error);
         }
       }
-      
+
       // Add new dependencies
       for (const dep of dependencies) {
         if (!dep.id) {
-          // Create new dependency
           try {
             await subtaskAPI.addDependency(id!, {
               dependsOnId: dep.dependsOnId,
@@ -262,7 +373,7 @@ const SubtaskEditPage = () => {
           }
         }
       }
-      
+
       // Navigate to subtask detail page
       navigate(`/subtasks/${id}`);
     } catch (error: any) {
@@ -431,103 +542,30 @@ const SubtaskEditPage = () => {
             </div>
           </section>
 
-          {/* Schedule & Duration */}
-          <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-            <header className="border-b border-slate-100 px-6 py-4 dark:border-slate-700">
-              <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Schedule & Duration</h2>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                Define when the work starts and how long it will take (in working days)
-              </p>
-            </header>
-            <div className="p-6 space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                    Start Date <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    min={parentTask?.startDate ? parentTask.startDate.split('T')[0] : undefined}
-                    max={parentTask?.dueDate ? parentTask.dueDate.split('T')[0] : undefined}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                    required
-                  />
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                    Duration (working days) <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    value={duration}
-                    onChange={(e) => setDuration(parseFloat(e.target.value) || 0)}
-                    min="0.1"
-                    step="0.1"
-                    placeholder="e.g., 5"
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                    required
-                  />
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Number of working days needed to complete
-                  </p>
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                    Calculated Due Date
-                  </label>
-                  <div className="flex items-center h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50">
-                    <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                      {calculatedDueDate ? format(calculatedDueDate, 'MMM dd, yyyy') : '—'}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Auto-calculated based on working days
-                  </p>
-                </div>
-              </div>
-              
-              {parentTask?.dueDate && calculatedDueDate && calculatedDueDate > new Date(parentTask.dueDate) && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-900/20">
-                  <p className="text-sm text-amber-800 dark:text-amber-200">
-                    ⚠️ Warning: Calculated due date is after parent task due date ({format(new Date(parentTask.dueDate), 'MMM dd, yyyy')})
-                  </p>
-                </div>
-              )}
-            </div>
-          </section>
-
-          {/* Checklist */}
-          <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-            <header className="border-b border-slate-100 px-6 py-4 dark:border-slate-700">
-              <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Checklist</h2>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                Break down the subtask into smaller action items
-              </p>
-            </header>
-            <div className="p-6">
-              <SubtaskChecklistCard
-                subtaskId={id!}
-                canEdit={true}
-                users={users}
-                subtaskCreatorId={subtask?.createdById}
-                onItemsChange={async () => {
-                  // Refresh is handled by the component itself
-                }}
-              />
-            </div>
-          </section>
-
           {/* Dependencies */}
           <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
             <header className="border-b border-slate-100 px-6 py-4 dark:border-slate-700">
-              <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Dependencies</h2>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                Define which subtasks must be completed before this one can start
-              </p>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Planning Dependencies</h2>
+                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                    Use dependency-driven planning for predictable schedule updates
+                  </p>
+                </div>
+                {dependencies.length > 0 && scheduleMode === 'auto' ? (
+                  <span className="rounded-full bg-indigo-100 px-3 py-1 text-xs font-semibold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+                    Auto schedule (dependency-driven)
+                  </span>
+                ) : dependencies.length > 0 && scheduleMode === 'manual' ? (
+                  <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
+                    Manual override · dependencies preserved
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+                    Manual schedule
+                  </span>
+                )}
+              </div>
             </header>
             <div className="p-6 space-y-4">
               {/* Dependencies List */}
@@ -563,6 +601,16 @@ const SubtaskEditPage = () => {
               {/* Add Dependency Form */}
               {availableSubtasks.length > 0 ? (
                 <div className="space-y-3 rounded-lg border-2 border-dashed border-slate-300 dark:border-slate-600 p-4">
+                  {dependencies.length > 0 && scheduleMode === 'auto' && (
+                    <p className="text-xs text-indigo-600 dark:text-indigo-400">
+                      Schedule is auto-driven by the latest effective dependency date across all selected dependencies.
+                    </p>
+                  )}
+                  {dependencies.length > 0 && scheduleMode === 'manual' && (
+                    <p className="text-xs text-amber-700 dark:text-amber-300">
+                      Manual override is on. Dependencies are kept for reporting (delay attribution, critical path) but will not auto-shift this subtask. Switch back to auto to resume cascade.
+                    </p>
+                  )}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <select
                       value={selectedDependencySubtask}
@@ -587,20 +635,193 @@ const SubtaskEditPage = () => {
                     </select>
                   </div>
                   
-                  <button
-                    type="button"
-                    onClick={handleAddDependency}
-                    disabled={!selectedDependencySubtask}
-                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:opacity-50"
-                  >
-                    Add Dependency
-                  </button>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleAddDependency}
+                      disabled={!selectedDependencySubtask}
+                      className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      Add Dependency
+                    </button>
+                    {dependencies.length > 0 && scheduleMode === 'auto' && (
+                      <button
+                        type="button"
+                        onClick={() => setScheduleMode('manual')}
+                        className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-800 transition hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200 dark:hover:bg-amber-900/30"
+                        title="Freeze this subtask's schedule. Dependencies are preserved for delay reporting and critical-path analysis."
+                      >
+                        Switch to manual override
+                      </button>
+                    )}
+                    {dependencies.length > 0 && scheduleMode === 'manual' && (
+                      <button
+                        type="button"
+                        onClick={() => setScheduleMode('auto')}
+                        className="rounded-lg border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-700 dark:bg-indigo-900/20 dark:text-indigo-200 dark:hover:bg-indigo-900/30"
+                        title="Resume auto schedule. Forecast will shift to the latest dependency anchor."
+                      >
+                        Switch back to auto
+                      </button>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <div className="text-center py-8 text-sm text-slate-500 dark:text-slate-400">
                   No other subtasks available yet. Create other subtasks first to add dependencies.
                 </div>
               )}
+            </div>
+          </section>
+
+          {/* Schedule & Duration */}
+          <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
+            <header className="border-b border-slate-100 px-6 py-4 dark:border-slate-700">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Schedule & Duration</h2>
+                <span className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  dependencies.length > 0 && scheduleMode === 'auto'
+                    ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300'
+                    : dependencies.length > 0 && scheduleMode === 'manual'
+                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300'
+                      : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
+                }`}>
+                  {dependencies.length > 0 && scheduleMode === 'auto'
+                    ? 'Auto schedule from dependencies'
+                    : dependencies.length > 0 && scheduleMode === 'manual'
+                      ? 'Manual override (deps preserved)'
+                      : 'Manual schedule'}
+                </span>
+              </div>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                Define when the work starts and how long it will take (in working days)
+              </p>
+            </header>
+            <div className="p-6 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                    Start Date <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    disabled={dependencies.length > 0 && scheduleMode === 'auto'}
+                    min={parentTask?.startDate ? parentTask.startDate.split('T')[0] : undefined}
+                    max={parentTask?.dueDate ? parentTask.dueDate.split('T')[0] : undefined}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:opacity-60"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                    {dependencies.length > 0 && scheduleMode === 'auto' ? 'Required Days' : 'Duration (working days)'} <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    value={dependencies.length > 0 && scheduleMode === 'auto' ? requiredDays : duration}
+                    onChange={(e) => {
+                      const nextVal = parseInt(e.target.value) || 0;
+                      if (dependencies.length > 0 && scheduleMode === 'auto') {
+                        setRequiredDays(nextVal);
+                      } else {
+                        setDuration(nextVal);
+                      }
+                    }}
+                    min="1"
+                    placeholder="e.g., 5"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    required
+                  />
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    {dependencies.length > 0 && scheduleMode === 'auto'
+                      ? 'Used to compute end date from dependency-driven start'
+                      : 'Number of working days needed to complete'}
+                  </p>
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                    Calculated Due Date
+                  </label>
+                  <div className="flex items-center h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50">
+                    <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                      {calculatedDueDate ? format(calculatedDueDate, 'MMM dd, yyyy') : '—'}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Auto-calculated based on working days
+                  </p>
+                </div>
+              </div>
+              
+              {parentDueDate && calculatedDueDate && calculatedDueDate > parentDueDate && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-900/20">
+                  <p className="text-sm text-amber-800 dark:text-amber-200">
+                    ⚠️ Calculated finish exceeds parent due date ({format(parentDueDate, 'MMM dd, yyyy')}) by {daysLate} day{daysLate === 1 ? '' : 's'}.
+                  </p>
+                </div>
+              )}
+
+              {dependencies.length > 0 && scheduleMode === 'auto' && drivingDependencyForPreview && calculatedDueDate && (
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 dark:border-indigo-800 dark:bg-indigo-900/20">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
+                    Dependency Schedule Preview
+                  </p>
+                  <p className="mt-1 text-sm text-indigo-900 dark:text-indigo-100">
+                    Driven by <span className="font-semibold">{drivingSubtaskForPreview?.title || 'Selected predecessor'}</span> (
+                    {drivingDependencyForPreview.type === 'finish_to_start' ? 'FS' : 'SS'}) on{' '}
+                    <span className="font-semibold">{format(drivingDependencyForPreview.anchorDate, 'MMM dd, yyyy')}</span>
+                  </p>
+                  <p className="mt-1 text-sm text-indigo-800 dark:text-indigo-200">
+                    Start: <span className="font-semibold">{startDate ? format(new Date(startDate), 'MMM dd, yyyy') : '—'}</span>
+                    {' '}| Finish: <span className="font-semibold">{format(calculatedDueDate, 'MMM dd, yyyy')}</span>
+                    {' '}| Required Days: <span className="font-semibold">{requiredDays}</span>
+                  </p>
+                </div>
+              )}
+
+              {dependencies.length > 0 && scheduleMode === 'manual' && drivingDependencyForPreview && calculatedDueDate && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-900/20">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-200">
+                    Manual override · reporting view
+                  </p>
+                  <p className="mt-1 text-sm text-amber-900 dark:text-amber-100">
+                    Schedule frozen at the dates you entered. Predecessor{' '}
+                    <span className="font-semibold">{drivingSubtaskForPreview?.title || 'driver'}</span> ({drivingDependencyForPreview.type === 'finish_to_start' ? 'FS' : 'SS'})
+                    is{' '}
+                    <span className="font-semibold">{format(drivingDependencyForPreview.anchorDate, 'MMM dd, yyyy')}</span>{' '}
+                    — variance vs that date will be reflected in delay reports.
+                  </p>
+                  <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">
+                    Manual start: <span className="font-semibold">{startDate ? format(new Date(startDate), 'MMM dd, yyyy') : '—'}</span>
+                    {' '}| Manual finish: <span className="font-semibold">{format(calculatedDueDate, 'MMM dd, yyyy')}</span>
+                  </p>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Checklist */}
+          <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
+            <header className="border-b border-slate-100 px-6 py-4 dark:border-slate-700">
+              <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Checklist</h2>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                Break down the subtask into smaller action items
+              </p>
+            </header>
+            <div className="p-6">
+              <SubtaskChecklistCard
+                subtaskId={id!}
+                canEdit={true}
+                users={users}
+                subtaskCreatorId={subtask?.createdById}
+                onItemsChange={async () => {
+                  // Refresh is handled by the component itself
+                }}
+              />
             </div>
           </section>
         </form>

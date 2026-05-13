@@ -16,7 +16,8 @@ import { SubtaskReviewBadge } from '../components/subtasks/SubtaskReviewBadge';
 import { SubtaskReviewActions } from '../components/subtasks/SubtaskReviewActions';
 import { SubtaskReviewHistory } from '../components/subtasks/SubtaskReviewHistory';
 import { submitSubtaskForReview } from '../services/subtaskReviewApi';
-import { calculateDueDate, DEFAULT_WORKING_DAYS_SETTINGS, OrganizationWorkingDaysSettings } from '../utils/workingDaysCalculator';
+import { DEFAULT_WORKING_DAYS_SETTINGS, OrganizationWorkingDaysSettings } from '../utils/workingDaysCalculator';
+import { buildSubtaskPlanningMetrics, delayAttributionLabel } from '../utils/subtaskPlanningMetrics';
 
 interface Attachment {
   id: string;
@@ -189,6 +190,14 @@ const SubtaskDetailPage: React.FC = () => {
 
   const handleComplete = async () => {
     if (!id || !subtask) return;
+    if (!(subtask.assigneeId === user?.id || user?.role === 'admin')) {
+      showToast('Only assignee or admin can complete this subtask', 'error');
+      return;
+    }
+    const confirmed = window.confirm(
+      `Mark subtask "${subtask.title}" as completed?`
+    );
+    if (!confirmed) return;
     
     setCompleteBusy(true);
     try {
@@ -298,6 +307,11 @@ const SubtaskDetailPage: React.FC = () => {
     );
   }, [subtask, user]);
 
+  const canCompleteSubtask = useMemo(() => {
+    if (!subtask || !user) return false;
+    return subtask.assigneeId === user.id || user.role === 'admin';
+  }, [subtask, user]);
+
   // Build timeline from comments and activities (consistent with TaskDetailNew)
   const timeline = useMemo(() => {
     if (!subtask) return [];
@@ -376,77 +390,10 @@ const SubtaskDetailPage: React.FC = () => {
 
   const planningInsights = useMemo(() => {
     if (!subtask) return null;
-
-    const requiredDays = Math.max(1, Math.round((subtask.estimatedHours || 8) / 8));
-    const baselineStart = subtask.startDate ? new Date(subtask.startDate) : null;
-    const baselineDue = subtask.dueDate ? new Date(subtask.dueDate) : null;
-
-    const dependencyAnchors = (subtask.blockedBy || [])
-      .map((dep: any) => {
-        const anchorRaw = dep.type === 'start_to_start' ? dep.dependsOn?.startDate : dep.dependsOn?.dueDate;
-        if (!anchorRaw) return null;
-        const anchorDate = new Date(anchorRaw);
-        if (Number.isNaN(anchorDate.getTime())) return null;
-        return {
-          dependsOnId: dep.dependsOnId,
-          dependsOnTitle: dep.dependsOn?.title || 'Predecessor',
-          type: dep.type as 'finish_to_start' | 'start_to_start',
-          anchorDate
-        };
-      })
-      .filter(Boolean) as Array<{
-        dependsOnId: string;
-        dependsOnTitle: string;
-        type: 'finish_to_start' | 'start_to_start';
-        anchorDate: Date;
-      }>;
-
-    const drivingDependency = dependencyAnchors.length > 0
-      ? dependencyAnchors.reduce((latest, current) =>
-          current.anchorDate > latest.anchorDate ? current : latest,
-        dependencyAnchors[0])
-      : null;
-
-    const forecastStart = drivingDependency
-      ? drivingDependency.anchorDate
-      : baselineStart;
-
-    const forecastDue = forecastStart
-      ? calculateDueDate(new Date(forecastStart), requiredDays, workingDaysSettings)
-      : baselineDue;
-
-    const actualStartActivity = (subtask.activities || []).find(
-      (a: any) => a.action === 'status_changed' && a.details?.to === 'in_progress'
-    );
-    const actualStart = actualStartActivity?.createdAt
-      ? new Date(actualStartActivity.createdAt)
-      : (subtask.status === 'in_progress' || subtask.status === 'completed') && baselineStart
-        ? baselineStart
-        : null;
-    const actualEnd = subtask.completedAt ? new Date(subtask.completedAt) : null;
-
-    const dependencyDelayDays = baselineStart && forecastStart
-      ? Math.max(0, Math.ceil((forecastStart.getTime() - baselineStart.getTime()) / (1000 * 60 * 60 * 24)))
-      : 0;
-    const scheduleVarianceDays = baselineDue && forecastDue
-      ? Math.ceil((forecastDue.getTime() - baselineDue.getTime()) / (1000 * 60 * 60 * 24))
-      : 0;
-    const executionDelayDays = forecastDue && actualEnd
-      ? Math.max(0, Math.ceil((actualEnd.getTime() - forecastDue.getTime()) / (1000 * 60 * 60 * 24)))
-      : 0;
-
+    const metrics = buildSubtaskPlanningMetrics(subtask as any, workingDaysSettings);
     return {
-      requiredDays,
-      drivingDependency,
-      baselineStart,
-      baselineDue,
-      forecastStart,
-      forecastDue,
-      actualStart,
-      actualEnd,
-      dependencyDelayDays,
-      scheduleVarianceDays,
-      executionDelayDays
+      ...metrics,
+      scheduleVarianceDays: metrics.forecastVarianceDays,
     };
   }, [subtask, workingDaysSettings]);
 
@@ -844,7 +791,31 @@ const SubtaskDetailPage: React.FC = () => {
             </SectionCard>
 
             {/* Planning Visibility */}
-            <SectionCard title="Planning Visibility" subtitle="Baseline vs probable vs actual schedule">
+            <SectionCard title="Planning Visibility" subtitle="Baseline vs forecast vs actual — with today-aware delay">
+              {planningInsights && (
+                <div
+                  className={`mb-3 rounded-xl border p-3 sm:p-4 ${
+                    (planningInsights.currentDelayDays || 0) > 0
+                      ? 'border-rose-200 bg-rose-50 dark:border-rose-800/60 dark:bg-rose-900/20'
+                      : 'border-emerald-200 bg-emerald-50 dark:border-emerald-800/60 dark:bg-emerald-900/20'
+                  }`}
+                >
+                  <p className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">Current Delay</p>
+                  <p className={`mt-1 text-lg font-semibold ${
+                    (planningInsights.currentDelayDays || 0) > 0
+                      ? 'text-rose-700 dark:text-rose-200'
+                      : 'text-emerald-700 dark:text-emerald-200'
+                  }`}>
+                    {(planningInsights.currentDelayDays || 0) > 0
+                      ? `${planningInsights.currentDelayDays}d late`
+                      : 'On track'}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                    {planningInsights.delayHeadline}
+                  </p>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900/50">
                   <p className="text-xs uppercase tracking-wide text-slate-500">Baseline</p>
@@ -877,19 +848,27 @@ const SubtaskDetailPage: React.FC = () => {
 
               <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900/60">
                 <p className="text-xs uppercase tracking-wide text-slate-500">Delay Attribution</p>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3 text-sm">
-                  <p className="text-slate-700 dark:text-slate-200">
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 text-sm">
+                  <p className="text-slate-700 dark:text-slate-200" title="Days today is past baseline finish (only while task is not completed)">
+                    Live slippage: <span className="font-semibold">{planningInsights?.liveSlippageDays || 0}d</span>
+                  </p>
+                  <p className="text-slate-700 dark:text-slate-200" title="Days dependencies pushed the planned start beyond baseline">
                     Dependency delay: <span className="font-semibold">{planningInsights?.dependencyDelayDays || 0}d</span>
                   </p>
-                  <p className="text-slate-700 dark:text-slate-200">
+                  <p className="text-slate-700 dark:text-slate-200" title="Forecast finish vs baseline finish (signed)">
                     Forecast variance: <span className={`font-semibold ${(planningInsights?.scheduleVarianceDays || 0) > 0 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'}`}>
                       {planningInsights?.scheduleVarianceDays && planningInsights.scheduleVarianceDays > 0 ? '+' : ''}{planningInsights?.scheduleVarianceDays || 0}d
                     </span>
                   </p>
-                  <p className="text-slate-700 dark:text-slate-200">
+                  <p className="text-slate-700 dark:text-slate-200" title="Days actual finish overshot forecast finish (only when completed)">
                     Execution delay: <span className="font-semibold">{planningInsights?.executionDelayDays || 0}d</span>
                   </p>
                 </div>
+                {planningInsights && (planningInsights.currentDelayDays || 0) > 0 && (
+                  <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                    Driver: <span className="font-medium">{delayAttributionLabel(planningInsights.delayAttribution)}</span>
+                  </p>
+                )}
                 {planningInsights?.drivingDependency && (
                   <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
                     Driving dependency: <span className="font-medium">{planningInsights.drivingDependency.dependsOnTitle}</span> (
@@ -907,6 +886,7 @@ const SubtaskDetailPage: React.FC = () => {
                 onStart={handleStart}
                 onComplete={handleComplete}
                 onResubmit={handleResubmit}
+                canComplete={canCompleteSubtask}
                 startBusy={startBusy}
                 completeBusy={completeBusy}
                 resubmitBusy={resubmitBusy}

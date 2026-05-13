@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Subtask } from '../../services/subtaskApi';
 import subtaskAPI from '../../services/subtaskApi';
@@ -6,6 +6,7 @@ import SubtaskCard from './SubtaskCard';
 import { useToast } from '../../hooks/useToast';
 import api from '../../services/api';
 import { DEFAULT_WORKING_DAYS_SETTINGS, OrganizationWorkingDaysSettings } from '../../utils/workingDaysCalculator';
+import { buildPlanningMetricsMap } from '../../utils/subtaskPlanningMetrics';
 
 interface SubtaskListProps {
   parentTaskId: string;
@@ -96,6 +97,13 @@ const SubtaskList: React.FC<SubtaskListProps> = ({
       showToast(error.response?.data?.error || 'Failed to delete subtask', 'error');
     }
   };
+
+  // Compute transitive planning metrics so multi-hop dependencies (A → B → C)
+  // resolve C's forecast against B's forecast, not B's stale baseline.
+  const metricsMap = useMemo(
+    () => buildPlanningMetricsMap(subtasks as any, workingDaysSettings),
+    [subtasks, workingDaysSettings]
+  );
 
   const completedCount = subtasks.filter(s => s.status === 'completed').length;
   const totalCount = subtasks.length;
@@ -199,6 +207,7 @@ const SubtaskList: React.FC<SubtaskListProps> = ({
                   key={subtask.id} 
                   subtask={subtask}
                   workingDaysSettings={workingDaysSettings}
+                  precomputedMetrics={metricsMap.get(subtask.id)}
                   onClick={handleSubtaskCreated}
                   onDelete={handleDeleteSubtask}
                   canDelete={canDelete}

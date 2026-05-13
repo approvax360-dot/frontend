@@ -7,6 +7,9 @@ import CommentsPanel from '../components/CommentsPanel';
 import TimelinePanel from '../components/TimelinePanel';
 import { useToast } from '../hooks/useToast';
 import ToastContainer from '../components/ToastContainer';
+import PreReadPanel from '../components/mom/PreReadPanel';
+import VersionHistory from '../components/mom/VersionHistory';
+import MeetingIntelligencePanel from '../components/mom/MeetingIntelligencePanel';
 
 interface DocumentApprover {
   id: string;
@@ -97,6 +100,26 @@ interface Document {
   approvers?: DocumentApprover[];
   participants?: DocumentParticipant[];
   agendaItems?: AgendaItem[];
+
+  // Phase 1 fields
+  meetingType?: string | null;
+  meetingPriority?: string | null;
+  confidentiality?: string | null;
+  chairUserId?: string | null;
+  chair?: { id: string; name: string; email: string } | null;
+  recurrenceType?: string | null;
+  recurrenceRule?: string | null;
+  meetingSeriesId?: string | null;
+  nextMeetingDate?: string | null;
+  parentMeetingId?: string | null;
+  parentMeeting?: {
+    id: string;
+    title: string;
+    sequenceNumber: number;
+    meetingDate?: string | null;
+    status: string;
+  } | null;
+  continuationType?: string | null;
 }
 
 const SectionCard = ({
@@ -850,6 +873,192 @@ const DocumentDetailPage = () => {
             </div>
           )}
 
+          {/* Phase 1: Meeting Identity & Continuation Strip */}
+          {(document.meetingType ||
+            document.meetingPriority ||
+            document.confidentiality ||
+            document.chair ||
+            document.recurrenceType ||
+            document.parentMeeting ||
+            document.continuationType) && (
+            <div className="no-print mb-3">
+              <SectionCard title="Meeting Identity" subtitle="Type, governance, and continuation context">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {document.meetingType && (
+                    <div>
+                      <p className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500">Type</p>
+                      <p className="mt-0.5 text-sm font-medium capitalize text-slate-900 dark:text-slate-100">
+                        {document.meetingType.replace('_', ' ')}
+                      </p>
+                    </div>
+                  )}
+                  {document.meetingPriority && (
+                    <div>
+                      <p className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500">Priority</p>
+                      <p
+                        className={`mt-0.5 text-sm font-medium capitalize ${
+                          document.meetingPriority === 'critical'
+                            ? 'text-red-600 dark:text-red-400'
+                            : document.meetingPriority === 'high'
+                            ? 'text-orange-600 dark:text-orange-400'
+                            : 'text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {document.meetingPriority}
+                      </p>
+                    </div>
+                  )}
+                  {document.confidentiality && (
+                    <div>
+                      <p className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                        Confidentiality
+                      </p>
+                      <p className="mt-0.5 text-sm font-medium capitalize text-slate-700 dark:text-slate-200">
+                        {document.confidentiality}
+                      </p>
+                    </div>
+                  )}
+                  {document.chair?.name && (
+                    <div>
+                      <p className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                        Chair / Owner
+                      </p>
+                      <p className="mt-0.5 text-sm font-medium text-slate-900 dark:text-slate-100">
+                        {document.chair.name}
+                      </p>
+                    </div>
+                  )}
+                  {document.recurrenceType && document.recurrenceType !== 'one_time' && (
+                    <div>
+                      <p className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                        Recurrence
+                      </p>
+                      <p className="mt-0.5 text-sm font-medium capitalize text-slate-700 dark:text-slate-200">
+                        {document.recurrenceType}
+                      </p>
+                    </div>
+                  )}
+                  {document.nextMeetingDate && (
+                    <div>
+                      <p className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                        Next Meeting
+                      </p>
+                      <p className="mt-0.5 text-sm font-medium text-slate-700 dark:text-slate-200">
+                        {format(new Date(document.nextMeetingDate), 'PPP')}
+                      </p>
+                    </div>
+                  )}
+                  {document.parentMeeting && (
+                    <div className="sm:col-span-2 lg:col-span-2">
+                      <p className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                        Continuation From
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/documents/${document.parentMeeting!.id}`)}
+                        className="mt-0.5 text-left text-sm font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
+                      >
+                        #{document.parentMeeting.sequenceNumber} · {document.parentMeeting.title}
+                        {document.parentMeeting.meetingDate && (
+                          <span className="ml-1 text-xs text-slate-500">
+                            ({new Date(document.parentMeeting.meetingDate).toLocaleDateString()})
+                          </span>
+                        )}
+                      </button>
+                      {document.continuationType && (
+                        <p className="text-xs capitalize text-slate-500 dark:text-slate-400">
+                          {document.continuationType.replace('_', ' ')}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {document.meetingSeriesId && (
+                    <div className="sm:col-span-2 lg:col-span-2 flex items-end">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/documents/series/${document.meetingSeriesId}`)}
+                        className="text-sm font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
+                      >
+                        View entire meeting series →
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </SectionCard>
+            </div>
+          )}
+
+          {/* Phase 2.1: Pre-Read context (only when there's a parent meeting or sibling history) */}
+          {(document.parentMeeting || document.meetingSeriesId) && id && (
+            <div className="no-print mb-3">
+              <PreReadPanel documentId={id} />
+            </div>
+          )}
+
+          {/* Phase 2.2: Meeting Intelligence (rule-based today, pluggable to AI later) */}
+          {id && (
+            <div className="no-print mb-3">
+              <MeetingIntelligencePanel
+                documentId={id}
+                onJumpToAgendaItem={(agendaItemId) => {
+                  // The agenda items table only renders top-level rows; for nested action items
+                  // we fall back to scrolling to the parent agenda row.
+                  let targetId = agendaItemId;
+                  const item = (document?.agendaItems || []).find((a) => a.id === agendaItemId);
+                  if (item?.parentAgendaItemId) targetId = item.parentAgendaItemId;
+                  const el = window.document.getElementById(`agenda-item-${targetId}`);
+                  if (el) {
+                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    el.classList.add('ring-2', 'ring-violet-400');
+                    setTimeout(() => el.classList.remove('ring-2', 'ring-violet-400'), 1800);
+                  }
+                }}
+              />
+            </div>
+          )}
+
+          {/* Phase 1: Action item readiness banner (creator-only, when document is editable) */}
+          {isCreator &&
+            (document.status === 'draft' ||
+              document.status === 'changes_requested' ||
+              document.status === 'submitted') &&
+            (() => {
+              const ais = (document.agendaItems || []).filter((a) => a.category === 'action_item');
+              const incomplete = ais.filter(
+                (a) =>
+                  !a.assignedToId ||
+                  !a.dueDate ||
+                  !a.reportToId ||
+                  !a.title?.trim()
+              );
+              if (ais.length === 0 || incomplete.length === 0) return null;
+              return (
+                <div className="no-print mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800/40 dark:bg-amber-900/20">
+                  <div className="flex items-start gap-2">
+                    <svg className="h-5 w-5 flex-shrink-0 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z" />
+                    </svg>
+                    <div className="flex-1">
+                      <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                        {incomplete.length} action item{incomplete.length > 1 ? 's' : ''} cannot create tasks yet
+                      </p>
+                      <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300">
+                        Each action item needs a title, assignee, due date and approver (Report To). Tasks are
+                        auto-created when the first approver approves; missing items will be skipped with a clear reason.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/documents/${id}/edit`)}
+                        className="mt-2 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+                      >
+                        Edit MOM
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
           {/* Status Messages - More Compact */}
           <div className="no-print space-y-3">
             {allApproved && document.status !== 'approved' && (
@@ -1211,7 +1420,12 @@ const DocumentDetailPage = () => {
                       <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black print:border-r print:border-slate-300">Category</th>
                       <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black print:border-r print:border-slate-300">Action Item</th>
                       <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black print:border-r print:border-slate-300">Assignee</th>
-                      <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black print:border-r print:border-slate-300">Report To</th>
+                      <th
+                        className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black print:border-r print:border-slate-300"
+                        title="Approver — the person who validates task completion (also called Report To)"
+                      >
+                        Approver
+                      </th>
                       <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black print:border-r print:border-slate-300">Due Date</th>
                       <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 print:text-black">Priority</th>
                     </tr>
@@ -1232,7 +1446,8 @@ const DocumentDetailPage = () => {
                           <React.Fragment key={item.id}>
                             {/* Main Row */}
                             <tr
-                              className={`border-b border-slate-100 dark:border-slate-700/50 hover:bg-slate-50 dark:hover:bg-slate-800/30 print:border-b print:border-slate-300 print:hover:bg-transparent ${
+                              id={`agenda-item-${item.id}`}
+                              className={`border-b border-slate-100 dark:border-slate-700/50 hover:bg-slate-50 dark:hover:bg-slate-800/30 print:border-b print:border-slate-300 print:hover:bg-transparent transition-shadow ${
                                 hasDescription ? 'cursor-pointer' : ''
                               }`}
                               onClick={hasDescription ? () => toggleItem(item.id) : undefined}
@@ -1412,6 +1627,13 @@ const DocumentDetailPage = () => {
           <div className="no-print">
             <TimelinePanel items={timeline.filter(t => t.type !== 'comment')} />
           </div>
+
+          {/* Phase 2.1: Version History - Hide in print */}
+          {id && (
+            <div className="no-print">
+              <VersionHistory documentId={id} />
+            </div>
+          )}
         </div>
       </main>
 

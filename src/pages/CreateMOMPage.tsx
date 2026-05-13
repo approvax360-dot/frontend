@@ -1,11 +1,17 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { format } from 'date-fns';
 import api from '../services/api';
 import { useProjectStore } from '../stores/projectStore';
 import ModernCalendar from '../components/shared/ModernCalendar';
-import ParticipantInput from '../components/mom/ParticipantInput';
-import AgendaItemsTable from '../components/mom/AgendaItemsTable';
+import DiscussionBlocks, { AgendaItem } from '../components/mom/DiscussionBlocks';
+import MeetingIntelligencePanel from '../components/mom/MeetingIntelligencePanel';
+import MeetingIdentityFields, { MeetingIdentityValue } from '../components/mom/MeetingIdentityFields';
+import ContinuationFromSection, { ContinuationValue } from '../components/mom/ContinuationFromSection';
+import ParticipantRolesInput, { ParticipantRow } from '../components/mom/ParticipantRolesInput';
+import MOMProgressRail from '../components/mom/MOMProgressRail';
+import { useAutosave } from '../hooks/useAutosave';
+import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
 
 interface User {
   id: string;
@@ -19,50 +25,43 @@ interface Department {
   isDiscontinued?: boolean;
 }
 
-interface AgendaItem {
-  id?: string;
-  itemNumber: number | string; // Int in DB, but can be string in frontend
-  displayNumber?: string; // Computed hierarchical display: "1", "1.1", "1.2", etc.
-  title: string;
-  description: string;
-  category: 'discussion' | 'decision' | 'action_item' | 'information';
-  parentAgendaItemId?: string;
-  parentItemNumber?: string; // For frontend reference when creating
-  assignedToId?: string;
-  reportToId?: string;
-  dueDate?: string;
-  priority?: 'low' | 'medium' | 'high' | 'urgent';
-  decision?: string;
-  decisionMakerId?: string;
-  decisionDate?: string;
-  followUpRequired: boolean;
-  followUpDate?: string;
-  taskId?: string; // Linked task ID
+interface DocumentTypeLite {
+  id: string;
+  name: string;
+  displayName?: string;
 }
 
-interface Participant {
-  userId?: string;
-  role: 'attendee' | 'guest' | 'cc';
-  name?: string;
-  email?: string;
-}
+const parseDateValue = (value: string | null | undefined) => {
+  if (!value) return null;
+  if (value.match(/^\d{4}-\d{2}-\d{2}$/)) {
+    const [y, m, d] = value.split('-').map(Number);
+    return new Date(y, m - 1, d, 0, 0, 0, 0);
+  }
+  if (value.includes('T')) {
+    const [y, m, d] = value.split('T')[0].split('-').map(Number);
+    return new Date(y, m - 1, d, 0, 0, 0, 0);
+  }
+  const dt = new Date(value);
+  if (isNaN(dt.getTime())) return null;
+  return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), 0, 0, 0, 0);
+};
 
 const CreateMOMPage = () => {
   const navigate = useNavigate();
   const { id: documentId } = useParams<{ id?: string }>();
   const isEditMode = !!documentId;
   const { projects, selectedProjectId } = useProjectStore();
-  
+
   const [loading, setLoading] = useState(false);
   const [loadingDocument, setLoadingDocument] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
-  const [documentTypes, setDocumentTypes] = useState<any[]>([]);
-  
+  const [documentTypes, setDocumentTypes] = useState<DocumentTypeLite[]>([]);
+
   const [formData, setFormData] = useState({
     projectId: selectedProjectId || '',
     documentTypeId: '',
-    departmentId: '', // Optional department tag
+    departmentId: '',
     title: '',
     meetingDate: '',
     meetingTime: '',
@@ -73,325 +72,410 @@ const CreateMOMPage = () => {
     conclusion: '',
   });
 
-  // Split participants into To and CC
-  const [toParticipants, setToParticipants] = useState<Participant[]>([]);
-  const [ccParticipants, setCcParticipants] = useState<Participant[]>([]);
+  const [identity, setIdentity] = useState<MeetingIdentityValue>({});
+  const [continuation, setContinuation] = useState<ContinuationValue>({});
+  const [participants, setParticipants] = useState<ParticipantRow[]>([]);
   const [agendaItems, setAgendaItems] = useState<AgendaItem[]>([]);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+  const [dirty, setDirty] = useState(false);
 
-  // Parse date value from backend (YYYY-MM-DD string) to Date object at local midnight
-  const parseDateValue = (value: string | null | undefined) => {
-    if (!value) return null;
-    // If it's already YYYY-MM-DD format, create date at local midnight
-    if (value.match(/^\d{4}-\d{2}-\d{2}$/)) {
-      const [year, month, day] = value.split('-').map(Number);
-      return new Date(year, month - 1, day, 0, 0, 0, 0); // Local midnight, no timezone conversion
-    }
-    // If it's an ISO string from backend, extract date part
-    if (value.includes('T')) {
-      const datePart = value.split('T')[0];
-      const [year, month, day] = datePart.split('-').map(Number);
-      return new Date(year, month - 1, day, 0, 0, 0, 0); // Local midnight
-    }
-    // Fallback: try parsing as-is
-    const date = new Date(value);
-    if (isNaN(date.getTime())) return null;
-    // Extract date components and create at local midnight
-    const year = date.getFullYear();
-    const month = date.getMonth();
-    const day = date.getDate();
-    return new Date(year, month, day, 0, 0, 0, 0);
-  };
+  const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
+  // ---------- Boot data ----------
   useEffect(() => {
-    fetchData();
-  }, []);
-
-  // Load document data if editing
-  useEffect(() => {
-    if (isEditMode && documentId) {
-      loadDocumentForEdit(documentId);
-    }
-  }, [documentId, isEditMode]);
-
-  const fetchData = async () => {
-    try {
-      const [usersRes, typesRes, deptsRes] = await Promise.all([
-        api.get('/users'),
-        api.get('/documents/types'),
-        api.get('/departments'),
-      ]);
-      setUsers(usersRes.data.filter((u: User) => u.active !== false));
-      setDocumentTypes(typesRes.data);
-      setDepartments(deptsRes.data);
-      
-      // Auto-select MOM type if available (only if not editing)
-      if (!isEditMode) {
-        const momType = typesRes.data.find((t: any) => t.name === 'MOM');
-        if (momType) {
-          setFormData((prev) => ({ ...prev, documentTypeId: momType.id }));
+    (async () => {
+      try {
+        const [usersRes, typesRes, deptsRes] = await Promise.all([
+          api.get('/users'),
+          api.get('/documents/types'),
+          api.get('/departments'),
+        ]);
+        setUsers((usersRes.data || []).filter((u: any) => u.active !== false));
+        setDocumentTypes(typesRes.data || []);
+        setDepartments(deptsRes.data || []);
+        if (!isEditMode) {
+          const momType = (typesRes.data || []).find((t: any) => t.name === 'MOM');
+          if (momType) setFormData((prev) => ({ ...prev, documentTypeId: momType.id }));
         }
+      } catch {
+        setDocumentTypes([{ id: 'mom', name: 'MOM', displayName: 'Minutes of Meeting' }]);
       }
-    } catch (error) {
-      console.error('Failed to fetch data:', error);
-      // Set default MOM type if API fails
-      setDocumentTypes([{ id: 'mom', name: 'MOM', displayName: 'Minutes of Meeting' }]);
-    }
-  };
+    })();
+  }, [isEditMode]);
 
-  const loadDocumentForEdit = async (id: string) => {
-    try {
+  // ---------- Load existing document for edit ----------
+  useEffect(() => {
+    if (!isEditMode || !documentId) return;
+    let cancelled = false;
+    (async () => {
       setLoadingDocument(true);
-      const response = await api.get(`/documents/${id}`);
-      const doc = response.data;
-      
-      // Check if document can be edited
-      // Allow editing if:
-      // 1. Status is 'draft' or 'changes_requested'
-      // 2. Status is 'submitted' but not all approvers have approved (still in approval process)
-      const canEdit = doc.status === 'draft' || 
-                      doc.status === 'changes_requested' ||
-                      (doc.status === 'submitted' && 
-                       doc.approvers && 
-                       doc.approvers.length > 0 && 
-                       !doc.approvers.every((a: any) => a.status === 'approved'));
-      
-      if (!canEdit) {
-        alert('This document cannot be edited. It may have been fully approved or is in a locked state.');
+      try {
+        const res = await api.get(`/documents/${documentId}`);
+        if (cancelled) return;
+        const doc = res.data;
+
+        const canEdit =
+          doc.status === 'draft' ||
+          doc.status === 'changes_requested' ||
+          (doc.status === 'submitted' &&
+            doc.approvers &&
+            doc.approvers.length > 0 &&
+            !doc.approvers.every((a: any) => a.status === 'approved'));
+        if (!canEdit) {
+          alert('This document cannot be edited. It may already be fully approved.');
+          navigate('/documents');
+          return;
+        }
+
+        setFormData({
+          projectId: doc.projectId || '',
+          documentTypeId: doc.documentTypeId || '',
+          departmentId: doc.departmentId || '',
+          title: doc.title || '',
+          meetingDate: doc.meetingDate
+            ? typeof doc.meetingDate === 'string'
+              ? doc.meetingDate.includes('T')
+                ? doc.meetingDate.split('T')[0]
+                : doc.meetingDate
+              : ''
+            : '',
+          meetingTime: doc.meetingTime || '',
+          meetingLocation: doc.meetingLocation || '',
+          meetingDuration: doc.meetingDuration || '',
+          summary: doc.summary || '',
+          notes: doc.notes || '',
+          conclusion: doc.conclusion || '',
+        });
+
+        setIdentity({
+          meetingType: doc.meetingType || undefined,
+          meetingPriority: doc.meetingPriority || undefined,
+          confidentiality: doc.confidentiality || undefined,
+          chairUserId: doc.chairUserId || undefined,
+          recurrenceType: doc.recurrenceType || undefined,
+          recurrenceRule: doc.recurrenceRule || undefined,
+          nextMeetingDate: doc.nextMeetingDate
+            ? typeof doc.nextMeetingDate === 'string'
+              ? doc.nextMeetingDate.includes('T')
+                ? doc.nextMeetingDate.split('T')[0]
+                : doc.nextMeetingDate
+              : ''
+            : undefined,
+        });
+
+        setContinuation({
+          parentMeetingId: doc.parentMeetingId || undefined,
+          continuationType: doc.continuationType || undefined,
+          carryForwardItems: [], // do not re-import on edit; only on create
+        });
+
+        if (Array.isArray(doc.participants)) {
+          setParticipants(
+            doc.participants.map((p: any) => {
+              // backward-compat: legacy 'attendee' maps to 'required_attendee'
+              const role = (p.role === 'attendee' ? 'required_attendee' : p.role) as ParticipantRow['role'];
+              return {
+                userId: p.userId || undefined,
+                role: ['required_attendee', 'decision_maker', 'contributor', 'cc'].includes(role) ? role : 'required_attendee',
+                name: p.name || undefined,
+                email: p.email || undefined,
+              };
+            })
+          );
+        }
+
+        if (Array.isArray(doc.agendaItems)) {
+          setAgendaItems(
+            doc.agendaItems.map((item: any) => ({
+              id: item.id,
+              itemNumber: item.itemNumber || 0,
+              displayNumber: item.displayNumber || String(item.itemNumber || ''),
+              title: item.title || '',
+              description: item.description || '',
+              category: (item.category as any) || 'discussion',
+              parentAgendaItemId: item.parentAgendaItemId || undefined,
+              parentItemNumber:
+                item.parentAgendaItem?.displayNumber || item.parentAgendaItem?.itemNumber || undefined,
+              assignedToId: item.assignedToId || undefined,
+              reportToId: item.reportToId || undefined,
+              dueDate: item.dueDate
+                ? typeof item.dueDate === 'string'
+                  ? item.dueDate.includes('T')
+                    ? item.dueDate.split('T')[0]
+                    : item.dueDate
+                  : undefined
+                : undefined,
+              priority: item.priority || undefined,
+              decision: item.decision || undefined,
+              decisionMakerId: item.decisionMakerId || undefined,
+              decisionDate: item.decisionDate
+                ? typeof item.decisionDate === 'string'
+                  ? item.decisionDate.includes('T')
+                    ? item.decisionDate.split('T')[0]
+                    : item.decisionDate
+                  : undefined
+                : undefined,
+              followUpRequired: item.followUpRequired || false,
+              followUpDate: item.followUpDate || undefined,
+              taskId: item.taskId || undefined,
+              isCarriedForward: item.isCarriedForward || false,
+              carriedFromAgendaItemId: item.carriedFromAgendaItemId || undefined,
+              carriedFromDocumentId: item.carriedFromDocumentId || undefined,
+            }))
+          );
+        }
+      } catch {
+        alert('Failed to load document.');
         navigate('/documents');
-        return;
+      } finally {
+        if (!cancelled) setLoadingDocument(false);
       }
-      
-      // Populate form with document data
-      setFormData({
-        projectId: doc.projectId || '',
-        documentTypeId: doc.documentTypeId || '',
-        departmentId: doc.departmentId || '',
-        title: doc.title || '',
-        meetingDate: doc.meetingDate ? (() => {
-          // Backend sends dates as ISO strings or Date objects
-          // Extract YYYY-MM-DD part without timezone conversion
-          const dateStr = typeof doc.meetingDate === 'string' 
-            ? doc.meetingDate 
-            : doc.meetingDate instanceof Date 
-            ? doc.meetingDate.toISOString() 
-            : String(doc.meetingDate);
-          
-          // If it's already YYYY-MM-DD, use it
-          if (dateStr.match(/^\d{4}-\d{2}-\d{2}$/)) {
-            return dateStr;
-          }
-          
-          // If it's an ISO string, extract date part
-          if (dateStr.includes('T')) {
-            return dateStr.split('T')[0];
-          }
-          
-          // Parse and extract date components at local timezone
-          const date = new Date(dateStr);
-          if (isNaN(date.getTime())) return '';
-          const year = date.getFullYear();
-          const month = String(date.getMonth() + 1).padStart(2, '0');
-          const day = String(date.getDate()).padStart(2, '0');
-          return `${year}-${month}-${day}`;
-        })() : '',
-        meetingTime: doc.meetingTime || '',
-        meetingLocation: doc.meetingLocation || '',
-        meetingDuration: doc.meetingDuration || '',
-        summary: doc.summary || '',
-        notes: doc.notes || '',
-        conclusion: doc.conclusion || '',
-      });
-      
-      // Load participants - split into To and CC
-      if (doc.participants) {
-        const allParticipants = doc.participants.map((p: any) => ({
-          userId: p.userId || undefined,
-          role: p.role || 'attendee',
-          name: p.name || undefined,
-          email: p.email || undefined,
-        }));
-        setToParticipants(allParticipants.filter((p: Participant) => p.role === 'attendee'));
-        setCcParticipants(allParticipants.filter((p: Participant) => p.role === 'cc'));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isEditMode, documentId, navigate]);
+
+  // ---------- Validation ----------
+  const requiredAttendeeCount = participants.filter((p) => p.role === 'required_attendee').length;
+  const blockCount = agendaItems.filter((i) => !i.parentAgendaItemId && i.category !== 'action_item').length;
+
+  const errors = useMemo(() => {
+    const e: Record<string, string> = {};
+    if (!formData.projectId) e.projectId = 'Project is required.';
+    if (!formData.title.trim()) e.title = 'Meeting title is required.';
+    if (!formData.meetingDate) e.meetingDate = 'Meeting date is required.';
+    if (requiredAttendeeCount === 0) e.participants = 'Add at least one required attendee.';
+    if (blockCount === 0) e.agenda = 'Add at least one discussion block.';
+    return e;
+  }, [formData, requiredAttendeeCount, blockCount]);
+
+  const showError = (key: string) => (submitAttempted || touched[key]) && !!errors[key];
+
+  // ---------- Autosave ----------
+  const autosavePayload = useMemo(
+    () => ({
+      formData,
+      identity,
+      continuation,
+      participants,
+      agendaItems,
+    }),
+    [formData, identity, continuation, participants, agendaItems]
+  );
+
+  useEffect(() => {
+    setDirty(true);
+  }, [autosavePayload]);
+
+  const storageKey = isEditMode ? `mom:edit:${documentId}` : 'mom:create:draft';
+
+  const { clearBackup, restoreFromBackup } = useAutosave({
+    storageKey,
+    value: autosavePayload,
+    enabled: !loadingDocument,
+    debounceMs: 1500,
+    onStatusChange: (s, at) => {
+      setSaveStatus(s);
+      setSavedAt(at);
+    },
+  });
+
+  // Restore from backup once on create-mode mount, if user has a stale draft.
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current) return;
+    if (isEditMode || loadingDocument) return;
+    const cached = restoreFromBackup();
+    if (cached && (cached.formData?.title || (cached.agendaItems || []).length > 0)) {
+      const ok = window.confirm('Restore your previously unsaved MOM draft?');
+      if (ok) {
+        setFormData(cached.formData || formData);
+        setIdentity(cached.identity || {});
+        setContinuation(cached.continuation || {});
+        setParticipants(cached.participants || []);
+        setAgendaItems(cached.agendaItems || []);
+      } else {
+        clearBackup();
       }
-      
-      // Load agenda items (including action items)
-      if (doc.agendaItems) {
-        // #region agent log
-        fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'CreateMOMPage.tsx:208',message:'Loading agenda items from backend response',data:{agendaItemsCount:doc.agendaItems.length,agendaItemsWithTaskId:doc.agendaItems.filter((ai:any)=>ai.taskId).map((ai:any)=>({id:ai.id,title:ai.title,taskId:ai.taskId,category:ai.category})),allAgendaItems:doc.agendaItems.map((ai:any)=>({id:ai.id,title:ai.title,taskId:ai.taskId,category:ai.category}))},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
-        // #endregion
-        setAgendaItems(doc.agendaItems.map((item: any) => ({
-          id: item.id,
-          itemNumber: item.itemNumber || 0,
-          displayNumber: item.displayNumber || String(item.itemNumber || ''),
-          title: item.title || '',
-          description: item.description || '',
-          category: (item.category as any) || 'discussion',
-          parentAgendaItemId: item.parentAgendaItemId || undefined,
-          parentItemNumber: item.parentAgendaItem?.displayNumber || item.parentAgendaItem?.itemNumber || undefined,
-          assignedToId: item.assignedToId || undefined,
-          reportToId: item.reportToId || undefined,
-          dueDate: item.dueDate ? (() => {
-            const dateStr = typeof item.dueDate === 'string' 
-              ? item.dueDate 
-              : item.dueDate instanceof Date 
-              ? item.dueDate.toISOString() 
-              : String(item.dueDate);
-            if (dateStr.match(/^\d{4}-\d{2}-\d{2}$/)) return dateStr;
-            if (dateStr.includes('T')) return dateStr.split('T')[0];
-            const date = new Date(dateStr);
-            if (isNaN(date.getTime())) return undefined;
-            const year = date.getFullYear();
-            const month = String(date.getMonth() + 1).padStart(2, '0');
-            const day = String(date.getDate()).padStart(2, '0');
-            return `${year}-${month}-${day}`;
-          })() : undefined,
-          priority: item.priority || undefined,
-          decision: item.decision || undefined,
-          decisionMakerId: item.decisionMakerId || undefined,
-          decisionDate: item.decisionDate ? (() => {
-            const dateStr = typeof item.decisionDate === 'string' 
-              ? item.decisionDate 
-              : item.decisionDate instanceof Date 
-              ? item.decisionDate.toISOString() 
-              : String(item.decisionDate);
-            if (dateStr.match(/^\d{4}-\d{2}-\d{2}$/)) return dateStr;
-            if (dateStr.includes('T')) return dateStr.split('T')[0];
-            const date = new Date(dateStr);
-            if (isNaN(date.getTime())) return undefined;
-            const year = date.getFullYear();
-            const month = String(date.getMonth() + 1).padStart(2, '0');
-            const day = String(date.getDate()).padStart(2, '0');
-            return `${year}-${month}-${day}`;
-          })() : undefined,
-          followUpRequired: item.followUpRequired || false,
-          followUpDate: item.followUpDate ? (() => {
-            const dateStr = typeof item.followUpDate === 'string' 
-              ? item.followUpDate 
-              : item.followUpDate instanceof Date 
-              ? item.followUpDate.toISOString() 
-              : String(item.followUpDate);
-            if (dateStr.match(/^\d{4}-\d{2}-\d{2}$/)) return dateStr;
-            if (dateStr.includes('T')) return dateStr.split('T')[0];
-            const date = new Date(dateStr);
-            if (isNaN(date.getTime())) return undefined;
-            const year = date.getFullYear();
-            const month = String(date.getMonth() + 1).padStart(2, '0');
-            const day = String(date.getDate()).padStart(2, '0');
-            return `${year}-${month}-${day}`;
-          })() : undefined,
-          taskId: item.taskId || undefined, // Preserve linked task ID
-        })));
-        // #region agent log
-        const mappedItems = doc.agendaItems.map((item: any) => ({
-          id: item.id,
-          taskId: item.taskId || undefined,
-          category: item.category,
-          title: item.title,
-        }));
-        fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'CreateMOMPage.tsx:270',message:'After mapping agenda items to state',data:{mappedItemsCount:mappedItems.length,mappedItemsWithTaskId:mappedItems.filter((ai:any)=>ai.taskId),allMappedItems:mappedItems},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
-        // #endregion
-      }
-    } catch (error) {
-      console.error('Failed to load document:', error);
-      alert('Failed to load document for editing');
-      navigate('/documents');
-    } finally {
-      setLoadingDocument(false);
     }
-  };
+    restoredRef.current = true;
+  }, [isEditMode, loadingDocument, restoreFromBackup, clearBackup, formData]);
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
-    const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
-  };
+  const { safeNavigate } = useUnsavedChangesGuard({ when: dirty && !loading });
 
+  // ---------- Submit ----------
+  const buildPayload = () => ({
+    projectId: formData.projectId,
+    documentTypeId: formData.documentTypeId,
+    departmentId: formData.departmentId || undefined,
+    title: formData.title,
+    meetingDate: formData.meetingDate || undefined,
+    meetingTime: formData.meetingTime || undefined,
+    meetingLocation: formData.meetingLocation || undefined,
+    meetingDuration: formData.meetingDuration || undefined,
+    summary: formData.summary || undefined,
+    notes: formData.notes || undefined,
+    conclusion: formData.conclusion || undefined,
+    // Phase 1 identity
+    meetingType: identity.meetingType || undefined,
+    meetingPriority: identity.meetingPriority || undefined,
+    confidentiality: identity.confidentiality || undefined,
+    chairUserId: identity.chairUserId || undefined,
+    recurrenceType: identity.recurrenceType || undefined,
+    recurrenceRule: identity.recurrenceRule || undefined,
+    nextMeetingDate: identity.nextMeetingDate || undefined,
+    // Continuation
+    parentMeetingId: continuation.parentMeetingId || undefined,
+    continuationType: continuation.continuationType || undefined,
+    carryForwardItems: !isEditMode ? continuation.carryForwardItems || [] : undefined,
+    // Participants — keep backward compat by translating required_attendee -> attendee for backend
+    participants: participants.map((p) => ({
+      userId: p.userId,
+      role: p.role === 'required_attendee' ? 'attendee' : p.role,
+      name: p.name,
+      email: p.email,
+    })),
+    // Agenda items — keep existing wire format
+    agendaItems: agendaItems.map((it) => ({
+      title: it.title,
+      description: it.description,
+      category: it.category,
+      parentItemNumber: it.parentItemNumber || undefined,
+      assignedToId: it.assignedToId || undefined,
+      reportToId: it.reportToId || undefined,
+      dueDate: it.dueDate || undefined,
+      status: 'open',
+      priority: it.priority || undefined,
+      decision: it.decision || undefined,
+      decisionMakerId: it.decisionMakerId || undefined,
+      decisionDate: it.decisionDate || undefined,
+      followUpRequired: it.followUpRequired,
+      followUpDate: it.followUpDate || undefined,
+    })),
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    if (!formData.projectId || !formData.documentTypeId || !formData.title) {
-      alert('Please fill in all required fields (Project, Document Type, and Title)');
-      return;
-    }
-
-    if (toParticipants.length === 0) {
-      alert('Please add at least one participant in the To field');
-      return;
-    }
-
-    if (agendaItems.length === 0) {
-      alert('Please add at least one agenda item');
+    setSubmitAttempted(true);
+    if (Object.keys(errors).length > 0) {
+      // scroll to first errored section
+      const firstKey = Object.keys(errors)[0];
+      const map: Record<string, string> = {
+        projectId: 'identity',
+        title: 'identity',
+        meetingDate: 'identity',
+        participants: 'participants',
+        agenda: 'agenda',
+      };
+      const sectionId = map[firstKey] || 'identity';
+      sectionRefs.current[sectionId]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
 
     setLoading(true);
     try {
-      // Get the MOM document type ID
-      let documentTypeId = formData.documentTypeId;
+      const payload = buildPayload();
+      let documentTypeId = payload.documentTypeId;
       if (!documentTypeId && documentTypes.length > 0) {
-        const momType = documentTypes.find((t: any) => t.name === 'MOM');
-        if (momType) {
-          documentTypeId = momType.id;
-        }
+        const momType = documentTypes.find((t) => t.name === 'MOM');
+        if (momType) documentTypeId = momType.id;
       }
-      
       if (!documentTypeId) {
         alert('MOM document type not found. Please contact administrator.');
         setLoading(false);
         return;
       }
-
-      const payload = {
-        projectId: formData.projectId,
-        documentTypeId,
-        departmentId: formData.departmentId || undefined,
-        title: formData.title,
-        meetingDate: formData.meetingDate || undefined,
-        meetingTime: formData.meetingTime || undefined,
-        meetingLocation: formData.meetingLocation || undefined,
-        meetingDuration: formData.meetingDuration || undefined,
-        summary: formData.summary || undefined,
-        notes: formData.notes || undefined,
-        conclusion: formData.conclusion || undefined,
-        participants: [...toParticipants, ...ccParticipants],
-        agendaItems: (() => {
-          // Combine all items (agenda items + action items)
-          // Action items will have parentItemNumber set
-          return agendaItems.map((item) => ({
-            title: item.title,
-            description: item.description,
-            category: item.category,
-            parentItemNumber: item.parentItemNumber || undefined, // Frontend uses this to link
-            assignedToId: item.assignedToId || undefined,
-            reportToId: item.reportToId || undefined,
-            dueDate: item.dueDate || undefined,
-            status: 'open',
-            priority: item.priority || undefined,
-            decision: item.decision || undefined,
-            decisionMakerId: item.decisionMakerId || undefined,
-            decisionDate: item.decisionDate || undefined,
-            followUpRequired: item.followUpRequired,
-            followUpDate: item.followUpDate || undefined,
-          }));
-        })(),
-      };
+      const finalPayload = { ...payload, documentTypeId };
 
       if (isEditMode && documentId) {
-        // Update existing document
-        await api.put(`/documents/${documentId}`, payload);
-        navigate(`/documents?projectId=${formData.projectId}&typeId=${documentTypeId}`);
+        await api.put(`/documents/${documentId}`, finalPayload);
       } else {
-        // Create new document
-        const response = await api.post('/documents', payload);
-        navigate(`/documents?projectId=${formData.projectId}&typeId=${documentTypeId}`);
+        await api.post('/documents', finalPayload);
       }
-    } catch (error: any) {
-      console.error('Failed to create MOM:', error);
-      alert(error.response?.data?.error || 'Failed to create MOM. Please try again.');
+      clearBackup();
+      setDirty(false);
+      navigate(`/documents?projectId=${formData.projectId}&typeId=${documentTypeId}`);
+    } catch (err: any) {
+      alert(err?.response?.data?.error || 'Failed to save MOM. Please try again.');
     } finally {
       setLoading(false);
     }
   };
+
+  // ---------- Progress rail items ----------
+  const progressItems = useMemo(
+    () => [
+      {
+        key: 'identity',
+        label: 'Meeting Identity',
+        status: errors.projectId || errors.title || errors.meetingDate ? ('warning' as const) : ('done' as const),
+        hint:
+          errors.projectId || errors.title || errors.meetingDate
+            ? 'Project, title, and date required'
+            : 'All set',
+        onClick: () => sectionRefs.current['identity']?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      },
+      {
+        key: 'continuation',
+        label: 'Continuation (optional)',
+        status: continuation.parentMeetingId ? ('done' as const) : ('pending' as const),
+        hint: continuation.parentMeetingId ? 'Linked to previous meeting' : 'Not linked',
+        onClick: () => sectionRefs.current['continuation']?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      },
+      {
+        key: 'participants',
+        label: 'Participants',
+        status: requiredAttendeeCount === 0 ? ('warning' as const) : ('done' as const),
+        hint:
+          requiredAttendeeCount === 0
+            ? 'Add at least one required attendee'
+            : `${requiredAttendeeCount} required attendee${requiredAttendeeCount > 1 ? 's' : ''}`,
+        onClick: () => sectionRefs.current['participants']?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      },
+      {
+        key: 'agenda',
+        label: 'Discussion Blocks',
+        status: blockCount === 0 ? ('warning' as const) : ('done' as const),
+        hint: blockCount === 0 ? 'Add at least one block' : `${blockCount} block${blockCount > 1 ? 's' : ''}`,
+        onClick: () => sectionRefs.current['agenda']?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      },
+      {
+        key: 'summary',
+        label: 'Executive Summary',
+        status: formData.summary.trim() ? ('done' as const) : ('pending' as const),
+        hint: formData.summary.trim() ? 'Provided' : 'Optional',
+        onClick: () => sectionRefs.current['summary']?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      },
+      {
+        key: 'conclusion',
+        label: 'Conclusion',
+        status: formData.conclusion.trim() ? ('done' as const) : ('pending' as const),
+        hint: formData.conclusion.trim() ? 'Provided' : 'Optional',
+        onClick: () => sectionRefs.current['conclusion']?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      },
+    ],
+    [errors, requiredAttendeeCount, blockCount, formData.summary, formData.conclusion, continuation.parentMeetingId]
+  );
+
+  // Action item readiness summary (for banner)
+  const actionItems = agendaItems.filter((i) => i.category === 'action_item');
+  const actionReady = actionItems.filter(
+    (i) => i.assignedToId && i.dueDate && i.reportToId && i.title.trim()
+  ).length;
+  const actionIncomplete = actionItems.length - actionReady;
+
+  // ---------- Render ----------
+  if (loadingDocument) {
+    return (
+      <div className="flex h-full items-center justify-center bg-slate-50 dark:bg-slate-900">
+        <div className="text-slate-600 dark:text-slate-300">Loading document…</div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
@@ -399,17 +483,17 @@ const CreateMOMPage = () => {
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
           <div>
             <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
-              Create Document
+              {isEditMode ? 'Edit MOM' : 'Create MOM'}
             </p>
             <h1 className="mt-0.5 text-xl font-semibold text-slate-900 dark:text-slate-100">
-              Minutes of Meeting
+              {formData.title || 'Minutes of Meeting'}
             </h1>
           </div>
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => navigate(-1)}
-              className="inline-flex items-center rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition-all duration-150 hover:bg-slate-50 hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-400 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:border-slate-600"
+              onClick={() => safeNavigate(-1)}
+              className="inline-flex items-center rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
               disabled={loading}
             >
               Cancel
@@ -417,244 +501,296 @@ const CreateMOMPage = () => {
             <button
               form="mom-create-form"
               type="submit"
-              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-indigo-700 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
               disabled={loading}
+              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading && (
                 <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                 </svg>
               )}
-              {loading ? (isEditMode ? 'Updating…' : 'Creating…') : (isEditMode ? 'Update Draft' : 'Save Draft')}
+              {loading ? (isEditMode ? 'Updating…' : 'Saving…') : isEditMode ? 'Update Draft' : 'Save Draft'}
             </button>
           </div>
         </div>
       </header>
 
-      {loadingDocument ? (
-        <div className="flex items-center justify-center py-12">
-          <div className="text-slate-600 dark:text-slate-400">Loading document...</div>
-        </div>
-      ) : (
-      <form id="mom-create-form" onSubmit={handleSubmit} className="mx-auto w-full max-w-6xl flex-1 overflow-y-auto px-4 py-6 sm:px-6">
-        <div className="space-y-6">
-          {/* Project, Organization & Meeting Information */}
-          <div className="rounded-2xl border border-slate-200/60 bg-white/95 shadow-sm backdrop-blur-sm transition-shadow duration-200 hover:shadow-md dark:border-slate-700/60 dark:bg-slate-800/60 p-6">
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
-              Project & Meeting Information
-            </h2>
-            <div className="space-y-4">
-              {/* Project & Department */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Project *
-                  </label>
-                  <select
-                    name="projectId"
-                    value={formData.projectId}
-                    onChange={handleInputChange}
-                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
-                    required
-                  >
-                    <option value="">Select a project</option>
-                    {projects.filter(p => p.id !== 'all').map((project) => (
-                      <option key={project.id} value={project.id}>
-                        {project.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Department (Optional)
-                  </label>
-                  <select
-                    name="departmentId"
-                    value={formData.departmentId}
-                    onChange={handleInputChange}
-                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
-                  >
-                    <option value="">No department</option>
-                    {departments
-                      .filter((dept) => !dept.isDiscontinued)
-                      .map((dept) => (
-                        <option key={dept.id} value={dept.id}>
-                          {dept.name}
+      <div className="mx-auto w-full max-w-7xl flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+          {/* Main form */}
+          <form id="mom-create-form" onSubmit={handleSubmit} className="space-y-6">
+            {/* SECTION: Identity */}
+            <div
+              ref={(el) => (sectionRefs.current['identity'] = el)}
+              className="rounded-2xl border border-slate-200/60 bg-white/95 p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/60"
+            >
+              <h2 className="mb-4 text-lg font-semibold text-slate-900 dark:text-slate-100">Meeting Identity</h2>
+
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                      Project <span className="text-red-500">*</span>
+                    </label>
+                    <select
+                      value={formData.projectId}
+                      onChange={(e) => {
+                        setFormData((p) => ({ ...p, projectId: e.target.value }));
+                        setTouched((t) => ({ ...t, projectId: true }));
+                      }}
+                      onBlur={() => setTouched((t) => ({ ...t, projectId: true }))}
+                      className={`w-full rounded-md border px-3 py-2 text-sm ${
+                        showError('projectId') ? 'border-red-300' : 'border-slate-300 dark:border-slate-600'
+                      } bg-white text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:bg-slate-800 dark:text-slate-100`}
+                    >
+                      <option value="">Select a project</option>
+                      {projects.filter((p) => p.id !== 'all').map((project) => (
+                        <option key={project.id} value={project.id}>
+                          {project.name}
                         </option>
                       ))}
-                  </select>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Tag this document with a department for filtering</p>
+                    </select>
+                    {showError('projectId') && <p className="mt-1 text-xs text-red-600">{errors.projectId}</p>}
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                      Department (optional)
+                    </label>
+                    <select
+                      value={formData.departmentId}
+                      onChange={(e) => setFormData((p) => ({ ...p, departmentId: e.target.value }))}
+                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                    >
+                      <option value="">No department</option>
+                      {departments
+                        .filter((d) => !d.isDiscontinued)
+                        .map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
                 </div>
-              </div>
 
-              {/* Meeting Title */}
-              <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Meeting Title *
-                </label>
-                <input
-                  type="text"
-                  name="title"
-                  value={formData.title}
-                  onChange={handleInputChange}
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
-                  placeholder="e.g., Weekly Marketing Review"
-                  required
-                />
-              </div>
-
-              {/* Date & Time */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Meeting Date
-                  </label>
-                  <ModernCalendar
-                    value={parseDateValue(formData.meetingDate)}
-                    onChange={(date) => {
-                      if (date) {
-                        const dateStr = format(date, 'yyyy-MM-dd');
-                        setFormData((prev) => ({ ...prev, meetingDate: dateStr }));
-                      } else {
-                        setFormData((prev) => ({ ...prev, meetingDate: '' }));
-                      }
-                    }}
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Meeting Time
-                  </label>
-                  <input
-                    type="time"
-                    name="meetingTime"
-                    value={formData.meetingTime}
-                    onChange={handleInputChange}
-                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
-                  />
-                </div>
-              </div>
-
-              {/* Location & Duration */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Location
+                  <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                    Meeting Title <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="text"
-                    name="meetingLocation"
-                    value={formData.meetingLocation}
-                    onChange={handleInputChange}
-                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
-                    placeholder="e.g., Conference Room A / Virtual"
+                    value={formData.title}
+                    onChange={(e) => {
+                      setFormData((p) => ({ ...p, title: e.target.value }));
+                      setTouched((t) => ({ ...t, title: true }));
+                    }}
+                    onBlur={() => setTouched((t) => ({ ...t, title: true }))}
+                    placeholder="e.g., HVAC site review – Block A"
+                    className={`w-full rounded-md border px-3 py-2 text-sm ${
+                      showError('title') ? 'border-red-300' : 'border-slate-300 dark:border-slate-600'
+                    } bg-white text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:bg-slate-800 dark:text-slate-100`}
                   />
+                  {showError('title') && <p className="mt-1 text-xs text-red-600">{errors.title}</p>}
                 </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Duration (minutes)
-                  </label>
-                  <div className="flex items-center gap-2">
-                  <input
-                      type="number"
-                    name="meetingDuration"
-                    value={formData.meetingDuration}
-                    onChange={handleInputChange}
-                      min="1"
-                      step="1"
-                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
-                      placeholder="e.g., 120"
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                      Meeting Date <span className="text-red-500">*</span>
+                    </label>
+                    <ModernCalendar
+                      value={parseDateValue(formData.meetingDate)}
+                      onChange={(d) => {
+                        setFormData((p) => ({ ...p, meetingDate: d ? format(d, 'yyyy-MM-dd') : '' }));
+                        setTouched((t) => ({ ...t, meetingDate: true }));
+                      }}
                     />
-                    <span className="text-sm text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                      {formData.meetingDuration && !isNaN(Number(formData.meetingDuration)) && Number(formData.meetingDuration) > 0
-                        ? (() => {
-                            const minutes = Number(formData.meetingDuration);
-                            const hours = Math.floor(minutes / 60);
-                            const mins = minutes % 60;
-                            if (hours > 0 && mins > 0) {
-                              return `${hours}h ${mins}m`;
-                            } else if (hours > 0) {
-                              return `${hours}h`;
-                            } else {
-                              return `${mins}m`;
-                            }
-                          })()
-                        : 'minutes'}
-                    </span>
+                    {showError('meetingDate') && <p className="mt-1 text-xs text-red-600">{errors.meetingDate}</p>}
                   </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                      Meeting Time
+                    </label>
+                    <input
+                      type="time"
+                      value={formData.meetingTime}
+                      onChange={(e) => setFormData((p) => ({ ...p, meetingTime: e.target.value }))}
+                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Location</label>
+                    <input
+                      type="text"
+                      value={formData.meetingLocation}
+                      onChange={(e) => setFormData((p) => ({ ...p, meetingLocation: e.target.value }))}
+                      placeholder="e.g., Conference Room A / Virtual"
+                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                      Duration (minutes)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={formData.meetingDuration}
+                      onChange={(e) => setFormData((p) => ({ ...p, meetingDuration: e.target.value }))}
+                      placeholder="e.g., 60"
+                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+
+                {/* Identity extras */}
+                <div className="border-t border-slate-200 pt-4 dark:border-slate-700">
+                  <MeetingIdentityFields value={identity} onChange={setIdentity} users={users} />
                 </div>
               </div>
             </div>
-          </div>
 
-          {/* Participants */}
-          <div className="rounded-2xl border border-slate-200/60 bg-white/95 shadow-sm backdrop-blur-sm transition-shadow duration-200 hover:shadow-md dark:border-slate-700/60 dark:bg-slate-800/60 p-6">
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
-              Participants *
-            </h2>
-            <ParticipantInput
-              toParticipants={toParticipants}
-              ccParticipants={ccParticipants}
-              onToChange={setToParticipants}
-              onCcChange={setCcParticipants}
-              users={users}
-              required
-            />
-          </div>
+            {/* SECTION: Continuation From Previous Meeting */}
+            <div
+              ref={(el) => (sectionRefs.current['continuation'] = el)}
+              className="rounded-2xl border border-slate-200/60 bg-white/95 p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/60"
+            >
+              <div className="mb-4 flex items-baseline justify-between">
+                <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Continuation</h2>
+                <span className="text-xs text-slate-400">
+                  Optional — recommended for review / board meetings
+                </span>
+              </div>
+              <ContinuationFromSection
+                value={continuation}
+                onChange={setContinuation}
+                projectId={formData.projectId}
+                documentTypeId={formData.documentTypeId}
+                disabled={!formData.projectId || !formData.documentTypeId}
+              />
+              {isEditMode && (
+                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                  Carry-forward selection only applies on initial create.
+                </p>
+              )}
+            </div>
 
-          {/* Executive Summary */}
-          <div className="rounded-2xl border border-slate-200/60 bg-white/95 shadow-sm backdrop-blur-sm transition-shadow duration-200 hover:shadow-md dark:border-slate-700/60 dark:bg-slate-800/60 p-6">
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
-              Executive Summary
-            </h2>
-            <textarea
-              name="summary"
-              value={formData.summary}
-              onChange={handleInputChange}
-              rows={4}
-              maxLength={2000}
-              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
-              placeholder="Brief overview of the meeting..."
-            />
-            <p className="mt-1 text-xs text-slate-500">
-              {formData.summary.length}/2000 characters
-            </p>
-          </div>
+            {/* SECTION: Participants */}
+            <div
+              ref={(el) => (sectionRefs.current['participants'] = el)}
+              className="rounded-2xl border border-slate-200/60 bg-white/95 p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/60"
+            >
+              <h2 className="mb-4 text-lg font-semibold text-slate-900 dark:text-slate-100">
+                Participants <span className="text-red-500">*</span>
+              </h2>
+              <ParticipantRolesInput
+                participants={participants}
+                onChange={setParticipants}
+                users={users}
+                requireAtLeastOneRequiredAttendee
+                error={showError('participants') ? errors.participants : null}
+              />
+            </div>
 
-          {/* Agenda Items */}
-          <div className="rounded-2xl border border-slate-200/60 bg-white/95 shadow-sm backdrop-blur-sm transition-shadow duration-200 hover:shadow-md dark:border-slate-700/60 dark:bg-slate-800/60 p-6">
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
-              Agenda Items *
-            </h2>
-            <AgendaItemsTable
-              items={agendaItems}
-              onItemsChange={setAgendaItems}
-              users={users}
-            />
-          </div>
+            {/* SECTION: Discussion Blocks */}
+            <div
+              ref={(el) => (sectionRefs.current['agenda'] = el)}
+              className="rounded-2xl border border-slate-200/60 bg-white/95 p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/60"
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                  Discussion Blocks <span className="text-red-500">*</span>
+                </h2>
+                {actionItems.length > 0 && (
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    Action items: {actionReady} ready · {actionIncomplete} incomplete
+                  </span>
+                )}
+              </div>
 
-          {/* Conclusion & Next Steps */}
-          <div className="rounded-2xl border border-slate-200/60 bg-white/95 shadow-sm backdrop-blur-sm transition-shadow duration-200 hover:shadow-md dark:border-slate-700/60 dark:bg-slate-800/60 p-6">
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
-              Conclusion & Next Steps
-            </h2>
-            <textarea
-              name="conclusion"
-              value={formData.conclusion}
-              onChange={handleInputChange}
-              rows={4}
-              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-500/50 dark:focus:ring-cyan-500/30"
-              placeholder="Meeting conclusion and next steps..."
-            />
-          </div>
+              {showError('agenda') && (
+                <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800/40 dark:bg-red-900/20 dark:text-red-300">
+                  {errors.agenda}
+                </div>
+              )}
+
+              {actionItems.length > 0 && actionIncomplete > 0 && (
+                <div className="mb-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800/40 dark:bg-amber-900/20 dark:text-amber-200">
+                  <svg className="mt-0.5 h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z" />
+                  </svg>
+                  <span>
+                    <strong>{actionIncomplete} action item{actionIncomplete > 1 ? 's' : ''}</strong> are missing
+                    assignee, due date, or approver — they will not create tasks until completed.
+                  </span>
+                </div>
+              )}
+
+              <DiscussionBlocks items={agendaItems} onItemsChange={setAgendaItems} users={users} />
+            </div>
+
+            {/* SECTION: Executive Summary */}
+            <div
+              ref={(el) => (sectionRefs.current['summary'] = el)}
+              className="rounded-2xl border border-slate-200/60 bg-white/95 p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/60"
+            >
+              <h2 className="mb-4 text-lg font-semibold text-slate-900 dark:text-slate-100">Executive Summary</h2>
+              <textarea
+                rows={4}
+                maxLength={2000}
+                value={formData.summary}
+                onChange={(e) => setFormData((p) => ({ ...p, summary: e.target.value }))}
+                placeholder="Brief overview of the meeting…"
+                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+              />
+              <p className="mt-1 text-xs text-slate-500">{formData.summary.length}/2000 characters</p>
+            </div>
+
+            {/* SECTION: Conclusion */}
+            <div
+              ref={(el) => (sectionRefs.current['conclusion'] = el)}
+              className="rounded-2xl border border-slate-200/60 bg-white/95 p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/60"
+            >
+              <h2 className="mb-4 text-lg font-semibold text-slate-900 dark:text-slate-100">Conclusion & Next Steps</h2>
+              <textarea
+                rows={4}
+                value={formData.conclusion}
+                onChange={(e) => setFormData((p) => ({ ...p, conclusion: e.target.value }))}
+                placeholder="Meeting conclusion and next steps…"
+                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+              />
+            </div>
+
+            {/* SECTION: Live Intelligence preview (edit mode only — needs a saved document id) */}
+            {isEditMode && documentId && (
+              <div>
+                <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">
+                  Live preview — auto-detected risks and decisions update each time you save. Fix flagged items before
+                  submitting for approval.
+                </p>
+                <MeetingIntelligencePanel documentId={documentId} defaultCollapsed />
+              </div>
+            )}
+          </form>
+
+          {/* Sticky progress rail */}
+          <aside className="hidden lg:block">
+            <div className="sticky top-24">
+              <MOMProgressRail items={progressItems} saveStatus={saveStatus} savedAt={savedAt} />
+              <p className="mt-3 px-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                Tasks are created automatically after the first approver approves. Action items missing assignee, due
+                date, or approver will be skipped with a clear reason.
+              </p>
+            </div>
+          </aside>
         </div>
-      </form>
-      )}
+      </div>
     </div>
   );
 };
 
 export default CreateMOMPage;
-

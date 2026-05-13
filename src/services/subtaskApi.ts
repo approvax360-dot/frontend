@@ -25,6 +25,11 @@ export interface Subtask {
   };
   dueDate?: string;
   startDate?: string;
+  baselineStartDate?: string;
+  baselineDueDate?: string;
+  forecastStartDate?: string;
+  forecastDueDate?: string;
+  scheduleMode?: 'auto' | 'manual';
   completedAt?: string;
   estimatedHours?: number;
   actualHours?: number;
@@ -92,6 +97,18 @@ export interface SubtaskDependency {
   dependsOn?: Subtask & {
     startDate?: string;
     dueDate?: string;
+    baselineStartDate?: string;
+    baselineDueDate?: string;
+    forecastStartDate?: string;
+    forecastDueDate?: string;
+    completedAt?: string;
+    estimatedHours?: number;
+    activities?: Array<{
+      id?: string;
+      action?: string;
+      createdAt?: string;
+      details?: any;
+    }>;
   };
   subtask?: Subtask;
 }
@@ -304,6 +321,27 @@ const subtaskAPI = {
    */
   deleteAttachment: async (subtaskId: string, attachmentId: string) => {
     return api.delete(`/subtasks/${subtaskId}/attachments/${attachmentId}`);
+  },
+
+  /**
+   * Re-baseline a subtask. Records the previous baseline in audit history and
+   * recomputes the forecast cascade. If startDate/dueDate are omitted, the
+   * current forecast is promoted to baseline.
+   */
+  rebaseline: async (
+    subtaskId: string,
+    data: { startDate?: string; dueDate?: string; reason?: string } = {}
+  ) => {
+    return api.post(`/subtasks/${subtaskId}/rebaseline`, data);
+  },
+
+  /**
+   * Switch a subtask between auto-forecast and manual-schedule modes.
+   * In manual mode the dependency relations are preserved but the subtask's
+   * forecast does not auto-shift.
+   */
+  setScheduleMode: async (subtaskId: string, mode: 'auto' | 'manual') => {
+    return api.post(`/subtasks/${subtaskId}/schedule-mode`, { mode });
   }
 };
 

@@ -8,6 +8,10 @@ import { isEagleEyeUIEnabled } from '../lib/featureFlags';
 import ModernCalendar from '../components/shared/ModernCalendar';
 import PriorityFlagDropdown from '../components/PriorityFlagDropdown';
 import { TaskFlag } from '../types/task';
+import {
+  TaskApprovalWorkflowEdit,
+  type ManualApproverRow,
+} from '../components/tasks/TaskApprovalWorkflowEdit';
 
 interface User {
   id: string;
@@ -30,6 +34,8 @@ interface Task {
   startDate?: string;
   dueDate?: string;
   approvalType: string;
+  approvalTemplateId?: string | null;
+  status?: string;
   projectId?: string;
   folderId?: string;
   creatorId?: string;
@@ -42,6 +48,11 @@ interface Task {
   reminderRule?: string;
   reminderStartDate?: string;
   reminderEndDate?: string;
+  approvers?: Array<{
+    id: string;
+    levelOrder: number;
+    approverUserId: string;
+  }>;
 }
 
 // SectionCard component moved outside to prevent recreation on every render
@@ -112,6 +123,18 @@ const TaskEdit = () => {
     endDate: null as Date | null,
   });
 
+  const [approvalType, setApprovalType] = useState('360');
+  const [approvalTemplateId, setApprovalTemplateId] = useState('');
+  const [manualApprovers, setManualApprovers] = useState<ManualApproverRow[]>([]);
+  const [approvalTemplates, setApprovalTemplates] = useState<
+    Array<{
+      id: string;
+      name: string;
+      isActive?: boolean;
+      stages?: Array<{ levelOrder: number; approverType: string; approverValue: string }>;
+    }>
+  >([]);
+
   const WEEKDAYS = [
     { value: 'MO', label: 'Mon' },
     { value: 'TU', label: 'Tue' },
@@ -157,15 +180,40 @@ const TaskEdit = () => {
 
   const fetchData = async () => {
     try {
-      const [taskRes, usersRes, deptsRes, projectsRes] = await Promise.all([
+      const [taskRes, usersRes, deptsRes, projectsRes, templatesRes] = await Promise.all([
         api.get(`/tasks/${id}`),
         api.get('/users'),
         api.get('/departments'),
         api.get('/projects'),
+        api.get('/admin/templates').catch(() => ({ data: [] })),
       ]);
 
       const taskData = taskRes.data;
       setTask(taskData);
+      const activeTemplates = (templatesRes.data || []).filter((t: { isActive?: boolean }) => t.isActive);
+      setApprovalTemplates(activeTemplates);
+
+      const rowId = () =>
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `row-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+      const at = taskData.approvalType || '360';
+      setApprovalType(at);
+      setApprovalTemplateId(taskData.approvalTemplateId || '');
+      if (at === 'specific') {
+        const rows: ManualApproverRow[] = (taskData.approvers || []).map(
+          (a: { id?: string; approverUserId?: string; levelOrder?: number }) => ({
+            id: a.id || rowId(),
+            approverUserId: a.approverUserId || '',
+            levelOrder: typeof a.levelOrder === 'number' ? a.levelOrder : 1,
+          })
+        );
+        setManualApprovers(
+          rows.length ? rows : [{ id: rowId(), approverUserId: '', levelOrder: 1 }]
+        );
+      } else {
+        setManualApprovers([]);
+      }
       setUsers(usersRes.data);
       setDepartments(deptsRes.data);
       setProjects(projectsRes.data || []);
@@ -319,6 +367,28 @@ const TaskEdit = () => {
     }));
   }, []); // Empty deps array since we use functional setState
 
+  const canEditTaskOwnership = useMemo(() => {
+    if (!task || !user) return false;
+    return user.role === 'admin' || task.creatorId === user.id;
+  }, [task, user]);
+
+  const approvalWorkflowLockedByStatus = useMemo(() => {
+    if (!task?.status) return false;
+    return task.status === 'pending_approval' || task.status === 'completed';
+  }, [task?.status]);
+
+  const canEditApprovalWorkflow = canEditTaskOwnership && !approvalWorkflowLockedByStatus;
+
+  const approvalLockHint = useMemo(() => {
+    if (!canEditTaskOwnership) {
+      return 'Only the task owner or an admin can change the approval workflow.';
+    }
+    if (approvalWorkflowLockedByStatus) {
+      return 'Approval workflow is locked after the task is submitted for approval or completed.';
+    }
+    return undefined;
+  }, [canEditTaskOwnership, approvalWorkflowLockedByStatus]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -364,6 +434,22 @@ const TaskEdit = () => {
         return JSON.stringify(rule);
       };
 
+      if (canEditApprovalWorkflow) {
+        if (approvalType === 'specific') {
+          const valid = manualApprovers.filter((a) => a.approverUserId);
+          if (valid.length === 0) {
+            alert('Add at least one approver for "Specific approvers", or choose another approval type.');
+            setLoading(false);
+            return;
+          }
+        }
+        if (approvalType === 'predefined' && !approvalTemplateId) {
+          alert('Select an approval template, or choose another approval type.');
+          setLoading(false);
+          return;
+        }
+      }
+
       const payload: any = {
         title: formData.title,
         description: formData.description,
@@ -384,10 +470,18 @@ const TaskEdit = () => {
         reminderStartDate: reminder.startDate ? format(reminder.startDate, 'yyyy-MM-dd') : null,
         reminderEndDate: reminder.endDate ? format(reminder.endDate, 'yyyy-MM-dd') : null,
       };
-      // #region agent log
-      fetch('http://127.0.0.1:7242/ingest/cd139110-7ae9-4714-9db3-1a053e28a16f',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'TaskEdit.tsx:386',message:'Frontend sending update payload',data:{taskId:id,payloadProjectId:payload.projectId,payloadFolderId:payload.folderId,formDataProjectId:formData.projectId},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'E'})}).catch(()=>{});
-      // #endregion
 
+      if (canEditApprovalWorkflow) {
+        payload.approvalType = approvalType;
+        if (approvalType === 'specific') {
+          payload.manualApprovers = manualApprovers
+            .filter((a) => a.approverUserId)
+            .map(({ levelOrder, approverUserId }) => ({ levelOrder, approverUserId }));
+        }
+        if (approvalType === 'predefined') {
+          payload.approvalTemplateId = approvalTemplateId;
+        }
+      }
       await api.patch(`/tasks/${id}`, payload);
 
       alert('Task updated successfully!');
@@ -1038,20 +1132,26 @@ const TaskEdit = () => {
               </div>
             </SectionCard>
 
-            <SectionCard title="Important Notes">
-              <div className="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-900/50 dark:bg-blue-900/20">
-                <svg className="mt-0.5 h-5 w-5 flex-shrink-0 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <div className="flex-1">
-                  <p className="text-sm font-medium text-blue-900 dark:text-blue-200">
-                    Approval type cannot be changed after creation
-                  </p>
-                  <p className="mt-1 text-xs text-blue-700 dark:text-blue-300">
-                    You can adjust task details, assignee, department, dates, and budget. The approval workflow remains unchanged.
-                  </p>
-                </div>
-              </div>
+            <SectionCard
+              title="Approval workflow"
+              subtitle={
+                canEditApprovalWorkflow
+                  ? 'Adjust how this task is approved before it is submitted for approval.'
+                  : 'Current approval settings for this task.'
+              }
+            >
+              <TaskApprovalWorkflowEdit
+                locked={!canEditApprovalWorkflow}
+                lockHint={approvalLockHint}
+                users={users}
+                approvalTemplates={approvalTemplates}
+                approvalType={approvalType}
+                approvalTemplateId={approvalTemplateId}
+                manualApprovers={manualApprovers}
+                onApprovalTypeChange={setApprovalType}
+                onApprovalTemplateIdChange={setApprovalTemplateId}
+                onManualApproversChange={setManualApprovers}
+              />
             </SectionCard>
           </div>
 
@@ -1283,11 +1383,20 @@ const TaskEdit = () => {
               />
             </div>
 
-            {/* Info Message */}
-            <div className="bg-blue-50 border border-blue-200 rounded-md p-4">
-              <p className="text-sm text-blue-800">
-                <strong>Note:</strong> You can edit task details, but the approval type cannot be changed after creation.
-              </p>
+            <div className="border-t border-gray-200 pt-6">
+              <h3 className="text-sm font-medium text-gray-900 mb-3">Approval workflow</h3>
+              <TaskApprovalWorkflowEdit
+                locked={!canEditApprovalWorkflow}
+                lockHint={approvalLockHint}
+                users={users}
+                approvalTemplates={approvalTemplates}
+                approvalType={approvalType}
+                approvalTemplateId={approvalTemplateId}
+                manualApprovers={manualApprovers}
+                onApprovalTypeChange={setApprovalType}
+                onApprovalTemplateIdChange={setApprovalTemplateId}
+                onManualApproversChange={setManualApprovers}
+              />
             </div>
 
             {/* Buttons */}

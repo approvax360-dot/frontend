@@ -4,7 +4,8 @@ import { Subtask } from '../../services/subtaskApi';
 import SubtaskBadge from './SubtaskBadge';
 import { SubtaskReviewBadge } from './SubtaskReviewBadge';
 import { format } from 'date-fns';
-import { calculateDueDate, DEFAULT_WORKING_DAYS_SETTINGS, OrganizationWorkingDaysSettings } from '../../utils/workingDaysCalculator';
+import { DEFAULT_WORKING_DAYS_SETTINGS, OrganizationWorkingDaysSettings } from '../../utils/workingDaysCalculator';
+import { buildSubtaskPlanningMetrics, delayAttributionLabel, SubtaskPlanningMetrics } from '../../utils/subtaskPlanningMetrics';
 
 interface SubtaskCardProps {
   subtask: Subtask;
@@ -13,6 +14,11 @@ interface SubtaskCardProps {
   showParentTask?: boolean;
   onDelete?: (subtaskId: string) => void;
   canDelete?: boolean;
+  /**
+   * Optional pre-computed metrics, used when the parent component computes
+   * a transitive forecast map (multi-hop dependency propagation).
+   */
+  precomputedMetrics?: SubtaskPlanningMetrics;
 }
 
 const SubtaskCard: React.FC<SubtaskCardProps> = ({ 
@@ -21,7 +27,8 @@ const SubtaskCard: React.FC<SubtaskCardProps> = ({
   onClick, 
   showParentTask = false,
   onDelete,
-  canDelete = false
+  canDelete = false,
+  precomputedMetrics
 }) => {
   const isOverdue = subtask.dueDate && 
     new Date(subtask.dueDate) < new Date() && 
@@ -48,32 +55,20 @@ const SubtaskCard: React.FC<SubtaskCardProps> = ({
     }
   };
 
-  const requiredDays = Math.max(1, Math.round((subtask.estimatedHours || 8) / 8));
-  const baselineStart = subtask.startDate ? new Date(subtask.startDate) : null;
-  const baselineDue = subtask.dueDate ? new Date(subtask.dueDate) : null;
-
-  const dependencyAnchors = (subtask.blockedBy || [])
-    .map((dep: any) => {
-      const anchorRaw = dep.type === 'start_to_start' ? dep.dependsOn?.startDate : dep.dependsOn?.dueDate;
-      if (!anchorRaw) return null;
-      const anchor = new Date(anchorRaw);
-      if (Number.isNaN(anchor.getTime())) return null;
-      return anchor;
-    })
-    .filter(Boolean) as Date[];
-
-  const forecastStart = dependencyAnchors.length > 0
-    ? dependencyAnchors.reduce((latest, current) => (current > latest ? current : latest), dependencyAnchors[0])
-    : baselineStart;
-  const forecastDue = forecastStart ? calculateDueDate(new Date(forecastStart), requiredDays, workingDaysSettings) : baselineDue;
-  const actualStart = (subtask.status === 'in_progress' || subtask.status === 'completed') ? baselineStart : null;
-  const actualEnd = subtask.completedAt ? new Date(subtask.completedAt) : null;
-  const forecastVarianceDays = baselineDue && forecastDue
-    ? Math.ceil((forecastDue.getTime() - baselineDue.getTime()) / (1000 * 60 * 60 * 24))
-    : 0;
-  const dependencyDelayDays = baselineStart && forecastStart
-    ? Math.max(0, Math.ceil((forecastStart.getTime() - baselineStart.getTime()) / (1000 * 60 * 60 * 24)))
-    : 0;
+  const metrics = precomputedMetrics ?? buildSubtaskPlanningMetrics(subtask as any, workingDaysSettings);
+  const {
+    baselineStart,
+    baselineDue,
+    forecastStart,
+    forecastDue,
+    actualStart,
+    actualEnd,
+    forecastVarianceDays,
+    dependencyDelayDays,
+    currentDelayDays,
+    delayAttribution,
+    delayHeadline,
+  } = metrics;
 
   return (
     <div className="relative group">
@@ -95,6 +90,19 @@ const SubtaskCard: React.FC<SubtaskCardProps> = ({
             {/* Review status badge */}
             {subtask.reviewStatus && subtask.reviewStatus !== 'not_submitted' && (
               <SubtaskReviewBadge reviewStatus={subtask.reviewStatus} />
+            )}
+            {/*
+              Manual-override badge: subtask has dependencies AND scheduleMode is manual.
+              In this state the schedule is frozen but the dependency edges are still
+              kept in the database for delay reporting / critical-path analysis.
+            */}
+            {subtask.scheduleMode === 'manual' && subtask.blockedBy && subtask.blockedBy.length > 0 && (
+              <span
+                className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"
+                title="Manual override: dependencies preserved for reporting, schedule won't auto-shift"
+              >
+                Manual override
+              </span>
             )}
             {isOverdue && (
               <span className="text-xs text-rose-600 dark:text-rose-400 font-medium">
@@ -184,8 +192,21 @@ const SubtaskCard: React.FC<SubtaskCardProps> = ({
                   {actualStart ? format(actualStart, 'dd MMM') : '—'} → {actualEnd ? format(actualEnd, 'dd MMM') : '—'}
                 </p>
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-                <span className={`${forecastVarianceDays > 0 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'} font-semibold`}>
+
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${
+                    currentDelayDays > 0
+                      ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
+                      : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                  }`}
+                  title={delayHeadline}
+                >
+                  {currentDelayDays > 0
+                    ? `Current delay: ${currentDelayDays}d (${delayAttributionLabel(delayAttribution)})`
+                    : 'On track'}
+                </span>
+                <span className={`${forecastVarianceDays > 0 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'} font-medium`}>
                   Forecast variance: {forecastVarianceDays > 0 ? '+' : ''}{forecastVarianceDays}d
                 </span>
                 <span className="text-slate-500 dark:text-slate-400">Dependency delay: {dependencyDelayDays}d</span>

@@ -20,7 +20,8 @@ import CreateSubtaskModal from '../components/subtasks/CreateSubtaskModal';
 import DuplicateTaskModal from '../components/tasks/DuplicateTaskModal';
 import DependencyGraphView from '../components/subtasks/DependencyGraphView';
 import DependencyGanttView from '../components/subtasks/DependencyGanttView';
-import { calculateDueDate, DEFAULT_WORKING_DAYS_SETTINGS, OrganizationWorkingDaysSettings } from '../utils/workingDaysCalculator';
+import { DEFAULT_WORKING_DAYS_SETTINGS, OrganizationWorkingDaysSettings } from '../utils/workingDaysCalculator';
+import { buildSubtaskPlanningMetrics, buildPlanningMetricsMap, delayAttributionLabel } from '../utils/subtaskPlanningMetrics';
 
 interface TaskUser {
   id: string;
@@ -710,39 +711,17 @@ const TaskDetailNew = () => {
       }
     });
 
+    // Use transitive metrics so multi-hop chains (A → B → C) reflect upstream forecasts.
+    const metricsMap = buildPlanningMetricsMap(subtasks as any, workingDaysSettings);
+
     const rows = (subtasks || []).map((s: any) => {
-      const baselineStart = s.startDate ? new Date(s.startDate) : null;
-      const baselineDue = s.dueDate ? new Date(s.dueDate) : null;
-      const requiredDays = Math.max(1, Math.round((s.estimatedHours || 8) / 8));
-
-      const anchors = (s.blockedBy || [])
-        .map((dep: any) => {
-          const anchorRaw = dep.type === 'start_to_start' ? dep.dependsOn?.startDate : dep.dependsOn?.dueDate;
-          if (!anchorRaw) return null;
-          const dt = new Date(anchorRaw);
-          if (Number.isNaN(dt.getTime())) return null;
-          return { anchorDate: dt, type: dep.type, title: dep.dependsOn?.title || 'Predecessor' };
-        })
-        .filter(Boolean) as Array<{ anchorDate: Date; type: string; title: string }>;
-
-      const driving = anchors.length > 0
-        ? anchors.reduce((latest, current) => (current.anchorDate > latest.anchorDate ? current : latest), anchors[0])
-        : null;
-      const forecastStart = driving ? driving.anchorDate : baselineStart;
-      const forecastDue = forecastStart ? calculateDueDate(new Date(forecastStart), requiredDays, workingDaysSettings) : baselineDue;
-
-      const dependencyDelayDays = baselineStart && forecastStart
-        ? Math.max(0, Math.ceil((forecastStart.getTime() - baselineStart.getTime()) / (1000 * 60 * 60 * 24)))
-        : 0;
-      const forecastVarianceDays = baselineDue && forecastDue
-        ? Math.ceil((forecastDue.getTime() - baselineDue.getTime()) / (1000 * 60 * 60 * 24))
-        : 0;
-
+      const metrics = metricsMap.get(s.id) ?? buildSubtaskPlanningMetrics(s, workingDaysSettings);
       const downstreamCount = downstreamCountById.get(s.id) || 0;
       const riskScore =
         (s.status === 'blocked' ? 50 : 0)
-        + Math.max(0, forecastVarianceDays) * 10
-        + dependencyDelayDays * 5
+        + metrics.currentDelayDays * 12
+        + Math.max(0, metrics.forecastVarianceDays) * 10
+        + metrics.dependencyDelayDays * 5
         + downstreamCount * 8;
 
       return {
@@ -750,13 +729,18 @@ const TaskDetailNew = () => {
         title: s.title,
         status: s.status,
         assigneeName: s.assignee?.name || 'Unassigned',
-        baselineDue,
-        forecastDue,
-        dependencyDelayDays,
-        forecastVarianceDays,
+        baselineDue: metrics.baselineDue,
+        forecastDue: metrics.forecastDue,
+        dependencyDelayDays: metrics.dependencyDelayDays,
+        forecastVarianceDays: metrics.forecastVarianceDays,
+        currentDelayDays: metrics.currentDelayDays,
+        delayAttribution: metrics.delayAttribution,
+        delayHeadline: metrics.delayHeadline,
         downstreamCount,
         riskScore,
-        drivingLabel: driving ? `${driving.title} (${driving.type === 'finish_to_start' ? 'FS' : 'SS'})` : 'Manual / no dependency'
+        drivingLabel: metrics.drivingDependency
+          ? `${metrics.drivingDependency.dependsOnTitle} (${metrics.drivingDependency.type === 'finish_to_start' ? 'FS' : 'SS'})`
+          : 'Manual / no dependency'
       };
     });
 
@@ -766,7 +750,7 @@ const TaskDetailNew = () => {
   const riskFilterCounts = useMemo(() => ({
     all: subtaskRiskRows.length,
     blocked: subtaskRiskRows.filter(r => r.status === 'blocked').length,
-    slipping: subtaskRiskRows.filter(r => r.forecastVarianceDays > 3).length,
+    slipping: subtaskRiskRows.filter(r => r.currentDelayDays > 3 || r.forecastVarianceDays > 3).length,
     high_impact: subtaskRiskRows.filter(r => r.downstreamCount >= 2 || r.riskScore >= 50).length,
   }), [subtaskRiskRows]);
 
@@ -775,7 +759,7 @@ const TaskDetailNew = () => {
       case 'blocked':
         return subtaskRiskRows.filter(r => r.status === 'blocked');
       case 'slipping':
-        return subtaskRiskRows.filter(r => r.forecastVarianceDays > 3);
+        return subtaskRiskRows.filter(r => r.currentDelayDays > 3 || r.forecastVarianceDays > 3);
       case 'high_impact':
         return subtaskRiskRows.filter(r => r.downstreamCount >= 2 || r.riskScore >= 50);
       case 'all':
@@ -1768,7 +1752,7 @@ const TaskDetailNew = () => {
           {canViewPlanningCharts && subtasks.length > 0 && (
             <SectionCard
               title="Subtask Planning Charts"
-              subtitle="Visualize dependencies, critical path, and schedule flow across subtasks"
+              subtitle="Dependencies, critical path, and today-aware delay analysis"
               right={(
                 <div className="flex items-center gap-2">
                   <button
@@ -1833,7 +1817,7 @@ const TaskDetailNew = () => {
                           {([
                             { id: 'all', label: 'All', count: riskFilterCounts.all, tone: 'slate' },
                             { id: 'blocked', label: 'Blocked', count: riskFilterCounts.blocked, tone: 'rose' },
-                            { id: 'slipping', label: 'Slipping > 3d', count: riskFilterCounts.slipping, tone: 'amber' },
+                            { id: 'slipping', label: 'Late > 3d', count: riskFilterCounts.slipping, tone: 'amber' },
                             { id: 'high_impact', label: 'High impact', count: riskFilterCounts.high_impact, tone: 'indigo' },
                           ] as const).map(chip => {
                             const active = riskFilter === chip.id;
@@ -1869,52 +1853,71 @@ const TaskDetailNew = () => {
                           </p>
                         ) : (
                           <div className="space-y-3">
-                            {filteredSubtaskRiskRows.map((row, idx) => (
-                              <button
-                                key={row.id}
-                                onClick={() => navigate(`/subtasks/${row.id}`)}
-                                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 p-3 text-left hover:border-indigo-300 dark:hover:border-indigo-600 transition"
-                              >
-                                <div className="flex items-center justify-between gap-3">
-                                  <div className="min-w-0">
-                                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                      #{idx + 1} {row.title}
+                            {filteredSubtaskRiskRows.map((row, idx) => {
+                              const isLate = row.currentDelayDays > 0;
+                              const statusLabel = row.status === 'blocked'
+                                ? 'Blocked'
+                                : isLate
+                                  ? `Late ${row.currentDelayDays}d`
+                                  : row.forecastVarianceDays > 0
+                                    ? 'Slipping'
+                                    : 'On Track';
+                              const statusClass = row.status === 'blocked'
+                                ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
+                                : isLate
+                                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
+                                  : row.forecastVarianceDays > 0
+                                    ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
+                                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300';
+                              return (
+                                <button
+                                  key={row.id}
+                                  onClick={() => navigate(`/subtasks/${row.id}`)}
+                                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 p-3 text-left hover:border-indigo-300 dark:hover:border-indigo-600 transition"
+                                >
+                                  <div className="flex items-center justify-between gap-3">
+                                    <div className="min-w-0">
+                                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                        #{idx + 1} {row.title}
+                                      </p>
+                                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 truncate">
+                                        Driver: {row.drivingLabel} • Assignee: {row.assigneeName}
+                                        {row.downstreamCount > 0 && (
+                                          <> • Blocks {row.downstreamCount} subtask{row.downstreamCount === 1 ? '' : 's'}</>
+                                        )}
+                                      </p>
+                                    </div>
+                                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass}`} title={row.delayHeadline}>
+                                      {statusLabel}
+                                    </span>
+                                  </div>
+                                  <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                                    <p className="text-slate-600 dark:text-slate-300">
+                                      Baseline: <span className="font-semibold">{row.baselineDue ? format(row.baselineDue, 'dd MMM') : '—'}</span>
                                     </p>
-                                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 truncate">
-                                      Driver: {row.drivingLabel} • Assignee: {row.assigneeName}
-                                      {row.downstreamCount > 0 && (
-                                        <> • Blocks {row.downstreamCount} subtask{row.downstreamCount === 1 ? '' : 's'}</>
+                                    <p className="text-slate-600 dark:text-slate-300">
+                                      Forecast: <span className="font-semibold">{row.forecastDue ? format(row.forecastDue, 'dd MMM') : '—'}</span>
+                                    </p>
+                                    <p className="text-slate-600 dark:text-slate-300">
+                                      Current delay: <span className={`font-semibold ${isLate ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'}`}>
+                                        {isLate ? `${row.currentDelayDays}d` : '0d'}
+                                      </span>
+                                      {isLate && (
+                                        <span className="ml-1 text-slate-400">({delayAttributionLabel(row.delayAttribution)})</span>
                                       )}
                                     </p>
+                                    <p className="text-slate-600 dark:text-slate-300">
+                                      Forecast variance: <span className={`font-semibold ${row.forecastVarianceDays > 0 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'}`}>
+                                        {row.forecastVarianceDays > 0 ? '+' : ''}{row.forecastVarianceDays}d
+                                      </span>
+                                    </p>
+                                    <p className="text-slate-600 dark:text-slate-300">
+                                      Dep. delay: <span className="font-semibold">{row.dependencyDelayDays}d</span>
+                                    </p>
                                   </div>
-                                  <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                                    row.status === 'blocked'
-                                      ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
-                                      : row.forecastVarianceDays > 0
-                                        ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
-                                        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
-                                  }`}>
-                                    {row.status === 'blocked' ? 'Blocked' : row.forecastVarianceDays > 0 ? 'Slipping' : 'On Track'}
-                                  </span>
-                                </div>
-                                <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                                  <p className="text-slate-600 dark:text-slate-300">
-                                    Baseline: <span className="font-semibold">{row.baselineDue ? format(row.baselineDue, 'dd MMM') : '—'}</span>
-                                  </p>
-                                  <p className="text-slate-600 dark:text-slate-300">
-                                    Forecast: <span className="font-semibold">{row.forecastDue ? format(row.forecastDue, 'dd MMM') : '—'}</span>
-                                  </p>
-                                  <p className="text-slate-600 dark:text-slate-300">
-                                    Slip: <span className={`font-semibold ${row.forecastVarianceDays > 0 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'}`}>
-                                      {row.forecastVarianceDays > 0 ? '+' : ''}{row.forecastVarianceDays}d
-                                    </span>
-                                  </p>
-                                  <p className="text-slate-600 dark:text-slate-300">
-                                    Dependency delay: <span className="font-semibold">{row.dependencyDelayDays}d</span>
-                                  </p>
-                                </div>
-                              </button>
-                            ))}
+                                </button>
+                              );
+                            })}
                           </div>
                         )}
                       </>

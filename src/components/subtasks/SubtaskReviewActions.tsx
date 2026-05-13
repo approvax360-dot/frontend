@@ -20,6 +20,11 @@ export const SubtaskReviewActions: React.FC<SubtaskReviewActionsProps> = ({
   const [error, setError] = useState('');
 
   const handleApprove = async (withComments = false) => {
+    const confirmed = window.confirm(
+      `Approve subtask "${subtaskTitle}"? This will finalize the review decision.`
+    );
+    if (!confirmed) return;
+
     try {
       setLoading(true);
       setError('');

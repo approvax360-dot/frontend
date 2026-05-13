@@ -45,13 +45,16 @@ export const sidebarConfig = {
     },
     {
       id: 'documents',
-      name: 'Documents',
+      name: 'Meetings & Documents',
       icon: '📄',
       defaultPath: '/documents',
       defaultExpanded: false,
       items: [
-        { name: 'All Documents', path: '/documents' },
-        { name: 'Drafts', path: '/documents?status=draft' },
+        { name: 'All Documents', path: '/documents', icon: '📄' },
+        { name: 'Drafts', path: '/documents?status=draft', icon: '✏️' },
+        { name: 'Submitted for Approval', path: '/documents?status=submitted', icon: '📤' },
+        { name: 'Changes Requested', path: '/documents?status=changes_requested', icon: '↩️' },
+        { name: 'Approved', path: '/documents?status=approved', icon: '✅' },
       ],
     },
     {
