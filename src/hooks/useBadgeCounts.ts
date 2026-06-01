@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
 
 interface BadgeCounts {
@@ -9,6 +10,7 @@ interface BadgeCounts {
 }
 
 export const useBadgeCounts = () => {
+  const { user, isAuthenticated } = useAuth();
   const [counts, setCounts] = useState<BadgeCounts>({
     approvalBucket: 0,
     waitingOn: 0,
@@ -17,34 +19,34 @@ export const useBadgeCounts = () => {
   });
   const [loading, setLoading] = useState(true);
 
+  const fetchCounts = useCallback(async () => {
+    if (!isAuthenticated || !user?.id) return;
+    try {
+      setLoading(true);
+      const response = await api.get('/tasks/counts');
+      setCounts({
+        approvalBucket: response.data?.approvalBucket ?? 0,
+        waitingOn: response.data?.waitingOn ?? 0,
+        resubmission: response.data?.resubmission ?? 0,
+        reminders: response.data?.reminders ?? 0,
+      });
+    } catch (error: unknown) {
+      console.error('[Badge Counts] Failed to fetch:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, [isAuthenticated, user?.id]);
+
   useEffect(() => {
-    const fetchCounts = async () => {
-      try {
-        setLoading(true);
-        const response = await api.get('/tasks/counts');
-        setCounts({
-          approvalBucket: response.data?.approvalBucket || 0,
-          waitingOn: response.data?.waitingOn || 0,
-          resubmission: response.data?.resubmission || 0,
-          reminders: response.data?.reminders || 0,
-        });
-      } catch (error: any) {
-        console.error('[Badge Counts] Failed to fetch:', error);
-        console.error('[Badge Counts] Error response:', error.response?.data);
-        // Keep existing counts on error (don't reset to 0)
-      } finally {
-        setLoading(false);
-      }
-    };
-
     fetchCounts();
-
-    // Refresh counts every 30 seconds
     const interval = setInterval(fetchCounts, 30000);
+    const onFocus = () => fetchCounts();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [fetchCounts]);
 
-    return () => clearInterval(interval);
-  }, []);
-
-  return { counts, loading };
+  return { counts, loading, refresh: fetchCounts };
 };
-
