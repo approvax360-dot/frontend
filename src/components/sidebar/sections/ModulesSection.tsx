@@ -37,6 +37,8 @@ const ModulesSection = () => {
           return counts.resubmission > 0 ? counts.resubmission : undefined;
         case 'reminders':
           return counts.reminders > 0 ? counts.reminders : undefined;
+        case 'meetingInvites':
+          return counts.meetingInvites > 0 ? counts.meetingInvites : undefined;
         default:
           return undefined;
       }
@@ -74,6 +76,11 @@ const ModulesSection = () => {
                 // Special handling for InfoDesk: highlight "Inbox" when on any InfoDesk route
                 if (item.path === '/infodesk' && location.pathname.startsWith('/infodesk')) {
                   isActive = true;
+                }
+
+                // Meeting Invites: exact path only (not /documents/:id/invitation)
+                if (item.path === '/documents/invitations') {
+                  isActive = location.pathname === '/documents/invitations';
                 }
                 
                 return (

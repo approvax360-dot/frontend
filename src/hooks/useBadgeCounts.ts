@@ -7,6 +7,7 @@ interface BadgeCounts {
   waitingOn: number;
   resubmission: number;
   reminders: number;
+  meetingInvites: number;
 }
 
 export const useBadgeCounts = () => {
@@ -16,6 +17,7 @@ export const useBadgeCounts = () => {
     waitingOn: 0,
     resubmission: 0,
     reminders: 0,
+    meetingInvites: 0,
   });
   const [loading, setLoading] = useState(true);
 
@@ -23,12 +25,16 @@ export const useBadgeCounts = () => {
     if (!isAuthenticated || !user?.id) return;
     try {
       setLoading(true);
-      const response = await api.get('/tasks/counts');
+      const [tasksResponse, invitesResponse] = await Promise.all([
+        api.get('/tasks/counts'),
+        api.get('/documents/invitations', { params: { status: 'pending' } }),
+      ]);
       setCounts({
-        approvalBucket: response.data?.approvalBucket ?? 0,
-        waitingOn: response.data?.waitingOn ?? 0,
-        resubmission: response.data?.resubmission ?? 0,
-        reminders: response.data?.reminders ?? 0,
+        approvalBucket: tasksResponse.data?.approvalBucket ?? 0,
+        waitingOn: tasksResponse.data?.waitingOn ?? 0,
+        resubmission: tasksResponse.data?.resubmission ?? 0,
+        reminders: tasksResponse.data?.reminders ?? 0,
+        meetingInvites: invitesResponse.data?.summary?.pendingCount ?? 0,
       });
     } catch (error: unknown) {
       console.error('[Badge Counts] Failed to fetch:', error);

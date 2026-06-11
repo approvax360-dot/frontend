@@ -35,6 +35,7 @@ import CreateMOMPage from '../pages/CreateMOMPage';
 import MeetingSessionPage from '../pages/MeetingSessionPage';
 import DocumentDetailPage from '../pages/DocumentDetailPage';
 import MeetingInvitationPage from '../pages/MeetingInvitationPage';
+import MeetingInvitationsPage from '../pages/MeetingInvitationsPage';
 import MeetingSeriesPage from '../pages/MeetingSeriesPage';
 import InfoDeskInbox from '../pages/InfoDesk/InfoDeskInbox';
 import InfoDeskDetail from '../pages/InfoDesk/InfoDeskDetail';
@@ -288,6 +289,7 @@ const EagleEyeApp = () => {
           <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/documents/folder/:folderId" element={<DocumentsPage />} />
           <Route path="/documents/series/:seriesId" element={<MeetingSeriesPage />} />
+          <Route path="/documents/invitations" element={<MeetingInvitationsPage />} />
           <Route path="/documents/:documentId/invitation" element={<MeetingInvitationPage />} />
           <Route path="/documents/:id" element={<DocumentDetailPage />} />
           <Route path="/documents/:id/session" element={<MeetingSessionPage />} />

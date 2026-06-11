@@ -51,6 +51,7 @@ export const sidebarConfig = {
       defaultExpanded: false,
       items: [
         { name: 'All Documents', path: '/documents', icon: '📄' },
+        { name: 'Meeting Invites', path: '/documents/invitations', icon: '📨', badge: 'meetingInvites' },
         { name: 'Drafts', path: '/documents?status=draft', icon: '✏️' },
         { name: 'Submitted for Approval', path: '/documents?status=submitted', icon: '📤' },
         { name: 'Changes Requested', path: '/documents?status=changes_requested', icon: '↩️' },
