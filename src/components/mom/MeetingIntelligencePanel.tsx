@@ -72,6 +72,8 @@ interface IntelligenceResponse {
 interface Props {
   documentId: string;
   defaultCollapsed?: boolean;
+  /** Carry-forward suggestions are prep for the NEXT meeting — only meaningful once finalized. */
+  showCarryForwardSuggestions?: boolean;
   /** Called when the user clicks an item that has an agendaItemId (e.g., to scroll). */
   onJumpToAgendaItem?: (agendaItemId: string) => void;
 }
@@ -144,6 +146,7 @@ const Card = ({
 export default function MeetingIntelligencePanel({
   documentId,
   defaultCollapsed = false,
+  showCarryForwardSuggestions = true,
   onJumpToAgendaItem,
 }: Props) {
   const [data, setData] = useState<IntelligenceResponse | null>(null);
@@ -364,6 +367,7 @@ export default function MeetingIntelligencePanel({
           </div>
 
           {/* === CARRY-FORWARD === */}
+          {showCarryForwardSuggestions && (
           <div className="lg:col-span-2">
             <Card
               title="Carry-Forward Suggestions"
@@ -403,6 +407,7 @@ export default function MeetingIntelligencePanel({
               )}
             </Card>
           </div>
+          )}
         </div>
       )}
     </div>

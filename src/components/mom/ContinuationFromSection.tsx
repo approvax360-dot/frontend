@@ -11,14 +11,24 @@ interface PreviousMeetingOption {
 
 interface CarryForwardCandidate {
   id: string;
+  candidateType?: 'action' | 'topic';
   title: string;
   description?: string | null;
   displayNumber?: string;
+  documentId: string;
+  taskId?: string | null;
   assignedTo?: { id: string; name: string; email: string } | null;
   reportTo?: { id: string; name: string; email: string } | null;
   dueDate?: string | null;
   priority?: string | null;
   parentAgendaItem?: { title: string } | null;
+  sourceDocument?: {
+    id: string;
+    title: string;
+    sequenceNumber: number;
+    meetingDate?: string | null;
+  };
+  isCarriedForward?: boolean;
 }
 
 export interface ContinuationValue {
@@ -35,6 +45,8 @@ interface Props {
   projectId?: string;
   /** MOM document type id (so we only show MOMs as candidates) */
   documentTypeId?: string;
+  /** When editing, exclude the current document from the picker */
+  excludeDocumentId?: string;
   /** Optional: hide the section entirely (e.g. when meeting type isn't review/board) */
   visible?: boolean;
   /** Disable while loading parent context */
@@ -53,26 +65,36 @@ export default function ContinuationFromSection({
   onChange,
   projectId,
   documentTypeId,
+  excludeDocumentId,
   visible = true,
   disabled = false,
 }: Props) {
   const [previousMeetings, setPreviousMeetings] = useState<PreviousMeetingOption[]>([]);
   const [loadingPrev, setLoadingPrev] = useState(false);
+  const [prevLoadError, setPrevLoadError] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<CarryForwardCandidate[]>([]);
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [parentSummary, setParentSummary] = useState<{ title: string; date?: string | null } | null>(null);
 
+  const validProjectId = projectId && projectId !== 'all' ? projectId : '';
+
   // Load previous meetings (same project + same document type) once we have those.
   useEffect(() => {
-    if (!visible || !projectId || !documentTypeId) {
+    if (!visible || !validProjectId || !documentTypeId) {
       setPreviousMeetings([]);
+      setPrevLoadError(null);
       return;
     }
     let cancelled = false;
     (async () => {
       setLoadingPrev(true);
+      setPrevLoadError(null);
       try {
-        const res = await api.get(`/documents/project/${projectId}/type/${documentTypeId}`);
+        const params = new URLSearchParams({ purpose: 'continuation' });
+        if (excludeDocumentId) params.set('excludeDocumentId', excludeDocumentId);
+        const res = await api.get(
+          `/documents/project/${validProjectId}/type/${documentTypeId}?${params.toString()}`
+        );
         if (cancelled) return;
         const list = (Array.isArray(res.data) ? res.data : []).map((d: any) => ({
           id: d.id,
@@ -82,8 +104,12 @@ export default function ContinuationFromSection({
           status: d.status,
         }));
         setPreviousMeetings(list);
-      } catch (err) {
-        // non-fatal
+      } catch (err: unknown) {
+        if (cancelled) return;
+        const message =
+          (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+          'Could not load previous meetings';
+        setPrevLoadError(message);
         setPreviousMeetings([]);
       } finally {
         if (!cancelled) setLoadingPrev(false);
@@ -92,7 +118,7 @@ export default function ContinuationFromSection({
     return () => {
       cancelled = true;
     };
-  }, [visible, projectId, documentTypeId]);
+  }, [visible, validProjectId, documentTypeId, excludeDocumentId]);
 
   // Load carry-forward candidates whenever parent changes
   useEffect(() => {
@@ -105,14 +131,29 @@ export default function ContinuationFromSection({
     (async () => {
       setLoadingCandidates(true);
       try {
-        const res = await api.get(`/documents/${value.parentMeetingId}/carry-forward-candidates`);
+        const res = await api.get(
+          `/documents/${value.parentMeetingId}/carry-forward-candidates?scope=series`
+        );
         if (cancelled) return;
         const items = (res.data?.candidates || []) as CarryForwardCandidate[];
+        const pending = (res.data?.pendingCarryForwardItems || []) as Array<{
+          agendaItemId: string;
+          documentId: string;
+        }>;
         setCandidates(items);
         setParentSummary({
           title: res.data?.sourceDocument?.title || '',
           date: res.data?.sourceDocument?.meetingDate || null,
         });
+        if (pending.length > 0 && !(value.carryForwardItems?.length)) {
+          onChange({
+            ...value,
+            carryForwardItems: pending.map((p) => ({
+              agendaItemId: p.agendaItemId,
+              documentId: p.documentId,
+            })),
+          });
+        }
       } catch {
         setCandidates([]);
       } finally {
@@ -128,12 +169,15 @@ export default function ContinuationFromSection({
 
   const selectedIds = new Set((value.carryForwardItems || []).map((c) => c.agendaItemId));
 
-  const toggleCandidate = (id: string) => {
+  const toggleCandidate = (candidate: CarryForwardCandidate) => {
     if (!value.parentMeetingId) return;
-    const exists = selectedIds.has(id);
+    const exists = selectedIds.has(candidate.id);
     const next = exists
-      ? (value.carryForwardItems || []).filter((c) => c.agendaItemId !== id)
-      : [...(value.carryForwardItems || []), { agendaItemId: id, documentId: value.parentMeetingId }];
+      ? (value.carryForwardItems || []).filter((c) => c.agendaItemId !== candidate.id)
+      : [
+          ...(value.carryForwardItems || []),
+          { agendaItemId: candidate.id, documentId: candidate.documentId },
+        ];
     onChange({ ...value, carryForwardItems: next });
   };
 
@@ -141,7 +185,10 @@ export default function ContinuationFromSection({
     if (!value.parentMeetingId || candidates.length === 0) return;
     onChange({
       ...value,
-      carryForwardItems: candidates.map((c) => ({ agendaItemId: c.id, documentId: value.parentMeetingId! })),
+      carryForwardItems: candidates.map((c) => ({
+        agendaItemId: c.id,
+        documentId: c.documentId,
+      })),
     });
   };
 
@@ -169,6 +216,20 @@ export default function ContinuationFromSection({
             ))}
           </select>
           {loadingPrev && <p className="mt-1 text-xs text-slate-500">Loading previous meetings…</p>}
+          {!loadingPrev && !validProjectId && (
+            <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+              Select a project above to see previous meetings in that project.
+            </p>
+          )}
+          {!loadingPrev && validProjectId && !documentTypeId && (
+            <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+              Meeting type is still loading…
+            </p>
+          )}
+          {!loadingPrev && validProjectId && documentTypeId && previousMeetings.length === 0 && !prevLoadError && (
+            <p className="mt-1 text-xs text-slate-500">No earlier meetings in this project yet.</p>
+          )}
+          {prevLoadError && <p className="mt-1 text-xs text-red-600">{prevLoadError}</p>}
         </div>
         <div>
           <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Continuation Type</label>
@@ -192,12 +253,13 @@ export default function ContinuationFromSection({
           <div className="mb-3 flex items-center justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Carry forward open items{parentSummary?.title ? ` from “${parentSummary.title}”` : ''}
+                Open items from this meeting series
+                {parentSummary?.title ? ` (via “${parentSummary.title}”)` : ''}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {loadingCandidates
-                  ? 'Loading open action items…'
-                  : `${candidates.length} open item${candidates.length === 1 ? '' : 's'} available`}
+                  ? 'Loading open loops…'
+                  : `${candidates.length} open loop${candidates.length === 1 ? '' : 's'} (actions + undiscussed topics)`}
                 {selectedIds.size > 0 ? ` · ${selectedIds.size} selected` : ''}
               </p>
             </div>
@@ -233,10 +295,24 @@ export default function ContinuationFromSection({
                     type="checkbox"
                     className="mt-1 h-4 w-4 cursor-pointer rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                     checked={selectedIds.has(c.id)}
-                    onChange={() => toggleCandidate(c.id)}
+                    onChange={() => toggleCandidate(c)}
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 text-sm text-slate-900 dark:text-slate-100">
+                      {c.sourceDocument && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+                          M{c.sourceDocument.sequenceNumber}
+                        </span>
+                      )}
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                          c.candidateType === 'topic'
+                            ? 'bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200'
+                            : 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-200'
+                        }`}
+                      >
+                        {c.candidateType === 'topic' ? 'Topic' : 'Action'}
+                      </span>
                       {c.displayNumber && (
                         <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
                           {c.displayNumber}

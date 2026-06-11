@@ -59,7 +59,7 @@ const CreateMOMPage = () => {
   const [documentTypes, setDocumentTypes] = useState<DocumentTypeLite[]>([]);
 
   const [formData, setFormData] = useState({
-    projectId: selectedProjectId || '',
+    projectId: selectedProjectId && selectedProjectId !== 'all' ? selectedProjectId : '',
     documentTypeId: '',
     departmentId: '',
     title: '',
@@ -101,7 +101,11 @@ const CreateMOMPage = () => {
           if (momType) setFormData((prev) => ({ ...prev, documentTypeId: momType.id }));
         }
       } catch {
-        setDocumentTypes([{ id: 'mom', name: 'MOM', displayName: 'Minutes of Meeting' }]);
+        const fallbackType = { id: 'mom', name: 'MOM', displayName: 'Minutes of Meeting' };
+        setDocumentTypes([fallbackType]);
+        if (!isEditMode) {
+          setFormData((prev) => ({ ...prev, documentTypeId: prev.documentTypeId || fallbackType.id }));
+        }
       }
     })();
   }, [isEditMode]);
@@ -670,7 +674,12 @@ const CreateMOMPage = () => {
                 onChange={setContinuation}
                 projectId={formData.projectId}
                 documentTypeId={formData.documentTypeId}
-                disabled={!formData.projectId || !formData.documentTypeId}
+                excludeDocumentId={isEditMode ? documentId : undefined}
+                disabled={
+                  !formData.projectId ||
+                  formData.projectId === 'all' ||
+                  !formData.documentTypeId
+                }
               />
               {isEditMode && (
                 <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">

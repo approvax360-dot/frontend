@@ -10,6 +10,11 @@ import ToastContainer from '../components/ToastContainer';
 import PreReadPanel from '../components/mom/PreReadPanel';
 import VersionHistory from '../components/mom/VersionHistory';
 import MeetingIntelligencePanel from '../components/mom/MeetingIntelligencePanel';
+import MeetingRsvpStrip from '../components/mom/MeetingRsvpStrip';
+import CarriedForwardSection, {
+  getCarriedItems,
+  isCarriedOrContainer,
+} from '../components/mom/CarriedForwardSection';
 
 interface DocumentApprover {
   id: string;
@@ -32,6 +37,7 @@ interface DocumentParticipant {
   name?: string | null;
   email?: string | null;
   role: string;
+  invitationStatus?: string;
   user?: {
     id: string;
     name: string;
@@ -54,6 +60,9 @@ interface AgendaItem {
   status: string;
   priority?: string | null;
   taskId?: string | null;
+  isCarriedForward?: boolean;
+  discussedAt?: string | null;
+  discussionNotes?: string | null;
   assignedTo?: {
     id: string;
     name: string;
@@ -70,6 +79,7 @@ interface Document {
   id: string;
   title: string;
   status: string;
+  meetingPhase?: string;
   sequenceNumber: number;
   version: number;
   meetingDate?: string | null;
@@ -320,6 +330,23 @@ const DocumentDetailPage = () => {
   const isCreator = useMemo(() => {
     return document?.createdById === user?.id;
   }, [document, user]);
+
+  const canRunMeeting = useMemo(() => {
+    if (!document || !user) return false;
+    const isChair = document.chairUserId === user.id;
+    const isAdmin = user.role === 'admin';
+    return isCreator || isChair || isAdmin;
+  }, [document, user, isCreator]);
+
+  const handleStartMeeting = async () => {
+    if (!id) return;
+    try {
+      await api.patch(`/documents/${id}/meeting-phase`, { meetingPhase: 'live' });
+      navigate(`/documents/${id}/session`);
+    } catch (error: any) {
+      showToast(error.response?.data?.error || 'Could not start meeting', 'error');
+    }
+  };
 
   const handleApprove = async () => {
     if (!id || !user || approveBusy) return;
@@ -702,6 +729,18 @@ const DocumentDetailPage = () => {
                 {submitBusy ? 'Submitting...' : 'Submit for Approval'}
               </button>
             )}
+            {canRunMeeting && document.status === 'draft' && document.meetingPhase !== 'finalized' && (
+              <button
+                onClick={() =>
+                  document.meetingPhase === 'live'
+                    ? navigate(`/documents/${id}/session`)
+                    : handleStartMeeting()
+                }
+                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700"
+              >
+                {document.meetingPhase === 'live' ? 'Continue session' : 'Start meeting'}
+              </button>
+            )}
             {isCreator && canEdit && (
               <button
                 onClick={() => navigate(`/documents/${id}/edit`)}
@@ -988,10 +1027,18 @@ const DocumentDetailPage = () => {
             </div>
           )}
 
+          {/* RSVP + Pre-Read */}
+          {document.participants && document.participants.length > 0 && (
+            <div className="no-print mb-3">
+              <MeetingRsvpStrip participants={document.participants} />
+            </div>
+          )}
+
           {/* Phase 2.1: Pre-Read context (only when there's a parent meeting or sibling history) */}
           {(document.parentMeeting || document.meetingSeriesId) && id && (
             <div className="no-print mb-3">
-              <PreReadPanel documentId={id} />
+              {/* Pre-read is prep material: collapse it once the meeting is finished */}
+              <PreReadPanel documentId={id} defaultCollapsed={document.meetingPhase === 'finalized'} />
             </div>
           )}
 
@@ -1000,6 +1047,8 @@ const DocumentDetailPage = () => {
             <div className="no-print mb-3">
               <MeetingIntelligencePanel
                 documentId={id}
+                defaultCollapsed={document.meetingPhase !== 'finalized'}
+                showCarryForwardSuggestions={document.meetingPhase === 'finalized'}
                 onJumpToAgendaItem={(agendaItemId) => {
                   // The agenda items table only renders top-level rows; for nested action items
                   // we fall back to scrolling to the parent agenda row.
@@ -1348,11 +1397,21 @@ const DocumentDetailPage = () => {
             </SectionCard>
           )}
 
+          {/* Carried Forward — separate from the main agenda */}
+          {document.agendaItems && getCarriedItems(document.agendaItems).length > 0 && (
+            <div className="mb-3">
+              <CarriedForwardSection items={getCarriedItems(document.agendaItems)} variant="detail" />
+            </div>
+          )}
+
           {/* Agenda Items - Table Format */}
-          {document.agendaItems && document.agendaItems.length > 0 && (
+          {document.agendaItems && document.agendaItems.some((i) => !isCarriedOrContainer(i)) && (
             <SectionCard 
               title="Agenda Items" 
-              subtitle={`${document.agendaItems.length} ${document.agendaItems.length === 1 ? 'item' : 'items'} discussed`}
+              subtitle={(() => {
+                const n = document.agendaItems.filter((i) => !isCarriedOrContainer(i)).length;
+                return `${n} ${n === 1 ? 'item' : 'items'} discussed`;
+              })()}
               className="section-card"
             >
               {(() => {
@@ -1432,7 +1491,13 @@ const DocumentDetailPage = () => {
                   </thead>
                   <tbody>
                     {document.agendaItems
-                      .filter((item) => item.category !== 'action_item' && !item.parentAgendaItemId) // Only main agenda items
+                      // Only this meeting's own main agenda items (carried items render in their own section)
+                      .filter(
+                        (item) =>
+                          item.category !== 'action_item' &&
+                          !item.parentAgendaItemId &&
+                          !isCarriedOrContainer(item)
+                      )
                       .map((item) => {
                         const isExpanded = expandedItems.has(item.id);
                         const hasDescription = !!item.description && item.category !== 'action_item';
