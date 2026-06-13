@@ -260,7 +260,13 @@ const parseRecurrenceSummary = (type?: string | null, rule?: string | null) => {
       const days = (parsed.weekdays || [])
         .map((day: string) => day.slice(0, 2))
         .join(', ');
-      return `Every ${interval} week${interval > 1 ? 's' : ''}` + (days ? ` on ${days}` : '');
+      const dayCount = (parsed.weekdays || []).length;
+      const base = `Every ${interval} week${interval > 1 ? 's' : ''}`;
+      if (!days) return base;
+      if (dayCount > 1) {
+        return `${base} on ${days} (${dayCount}× per week)`;
+      }
+      return `${base} on ${days}`;
     }
     if (type === 'monthly') {
       const day = parsed.monthlyDay || 1;

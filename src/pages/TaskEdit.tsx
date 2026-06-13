@@ -931,6 +931,9 @@ const TaskEdit = () => {
                         <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
                           On weekdays
                         </label>
+                        <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">
+                          One day = once per week. Multiple days = one instance on each selected day every week.
+                        </p>
                         <div className="flex flex-wrap gap-2">
                           {WEEKDAYS.map((day) => {
                             const active = recurrence.weekdays.includes(day.value);

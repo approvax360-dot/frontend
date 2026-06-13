@@ -970,7 +970,10 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                         {recurrence.type === 'weekly' && (
                           <div>
                             <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
-                              On
+                              On weekdays
+                            </p>
+                            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                              One day = once per week. Multiple days = one instance on each selected day every week (e.g. Mon + Wed + Fri → 3 per week).
                             </p>
                             <div className="mt-2 flex flex-wrap gap-2">
                               {WEEKDAYS.map((day) => {
