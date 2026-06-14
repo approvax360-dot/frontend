@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import BrandLogo from '../components/BrandLogo';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 
 const Login = () => {
   const [email, setEmail] = useState('');
@@ -9,9 +10,39 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { login } = useAuth();
+  const { login, loginWithGoogle } = useAuth();
   const [cooldown, setCooldown] = useState(0);
   const navigate = useNavigate();
+
+  const handleGoogleSuccess = useCallback(async (credential: string) => {
+    setError('');
+    setLoading(true);
+    try {
+      await loginWithGoogle(credential);
+      navigate('/dashboard');
+    } catch (err: any) {
+      console.error('Google login failed:', err);
+      const message =
+        err.response?.data?.message ||
+        err.response?.data?.error ||
+        err.message ||
+        'Google sign-in failed. Please try again.';
+      setError(message);
+    } finally {
+      setLoading(false);
+    }
+  }, [loginWithGoogle, navigate]);
+
+  const handleGoogleError = useCallback((message: string) => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
+    if (/origin is not allowed|403/i.test(message)) {
+      setError(
+        `Google blocked this site. In Google Cloud Console → Credentials → your OAuth client, add this Authorized JavaScript origin: ${origin}`
+      );
+      return;
+    }
+    setError(message);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -127,6 +158,27 @@ const Login = () => {
               {loading ? 'Signing in...' : cooldown > 0 ? `Please wait ${cooldown}s` : 'Sign in'}
             </button>
           </div>
+          <div className="relative my-2">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-gray-300 dark:border-slate-600" />
+            </div>
+            <div className="relative flex justify-center text-sm">
+              <span className="px-2 bg-white dark:bg-slate-800 text-gray-500 dark:text-slate-400">
+                Or continue with
+              </span>
+            </div>
+          </div>
+          <GoogleSignInButton
+            onSuccess={handleGoogleSuccess}
+            onError={handleGoogleError}
+            disabled={loading || cooldown > 0}
+          />
+          <p className="text-xs text-center text-gray-500 dark:text-slate-400">
+            Google Cloud must allow origin:{' '}
+            <span className="font-mono text-indigo-600 dark:text-indigo-400">
+              {typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173'}
+            </span>
+          </p>
         </form>
       </div>
     </div>
