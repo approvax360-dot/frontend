@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import api from '../services/api';
 
 declare global {
   interface Window {
@@ -28,9 +29,14 @@ declare global {
   }
 }
 
-const GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim();
+const ENV_GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim();
 
-let gsiInitialized = false;
+let gsiInitializedForClientId: string | null = null;
+
+const isValidGoogleClientId = (value: string | undefined | null): value is string =>
+  typeof value === 'string' &&
+  value.length > 0 &&
+  value.endsWith('.apps.googleusercontent.com');
 
 const loadGsiScript = (): Promise<void> => {
   if (window.google?.accounts?.id) {
@@ -63,12 +69,26 @@ const loadGsiScript = (): Promise<void> => {
   });
 };
 
-const ensureGsiInitialized = (onCredential: (credential: string) => void) => {
-  if (!GOOGLE_CLIENT_ID || !window.google?.accounts?.id) return;
+const resolveGoogleClientId = async (): Promise<string | null> => {
+  if (isValidGoogleClientId(ENV_GOOGLE_CLIENT_ID)) {
+    return ENV_GOOGLE_CLIENT_ID;
+  }
 
-  if (!gsiInitialized) {
+  try {
+    const response = await api.get('/auth/google-config');
+    const clientId = response.data?.clientId;
+    return isValidGoogleClientId(clientId) ? clientId : null;
+  } catch {
+    return null;
+  }
+};
+
+const ensureGsiInitialized = (clientId: string, onCredential: (credential: string) => void) => {
+  if (!window.google?.accounts?.id) return;
+
+  if (gsiInitializedForClientId !== clientId) {
     window.google.accounts.id.initialize({
-      client_id: GOOGLE_CLIENT_ID,
+      client_id: clientId,
       callback: (response) => {
         if (response.credential) {
           onCredential(response.credential);
@@ -78,7 +98,7 @@ const ensureGsiInitialized = (onCredential: (credential: string) => void) => {
       cancel_on_tap_outside: true,
       use_fedcm_for_prompt: false,
     });
-    gsiInitialized = true;
+    gsiInitializedForClientId = clientId;
   }
 };
 
@@ -92,12 +112,40 @@ const GoogleSignInButton = ({ onSuccess, onError, disabled }: GoogleSignInButton
   const containerRef = useRef<HTMLDivElement>(null);
   const onSuccessRef = useRef(onSuccess);
   const onErrorRef = useRef(onError);
+  const [clientId, setClientId] = useState<string | null>(
+    isValidGoogleClientId(ENV_GOOGLE_CLIENT_ID) ? ENV_GOOGLE_CLIENT_ID : null
+  );
+  const [configLoading, setConfigLoading] = useState(!isValidGoogleClientId(ENV_GOOGLE_CLIENT_ID));
 
   onSuccessRef.current = onSuccess;
   onErrorRef.current = onError;
 
   useEffect(() => {
-    if (!GOOGLE_CLIENT_ID || disabled) return;
+    if (clientId) return;
+
+    let cancelled = false;
+
+    const loadConfig = async () => {
+      const resolved = await resolveGoogleClientId();
+      if (cancelled) return;
+      setClientId(resolved);
+      setConfigLoading(false);
+      if (!resolved) {
+        onErrorRef.current?.(
+          'Google sign-in is not configured on the server. Set GOOGLE_CLIENT_ID on the backend.'
+        );
+      }
+    };
+
+    void loadConfig();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId]);
+
+  useEffect(() => {
+    if (!clientId || disabled) return;
 
     let cancelled = false;
 
@@ -106,7 +154,7 @@ const GoogleSignInButton = ({ onSuccess, onError, disabled }: GoogleSignInButton
         await loadGsiScript();
         if (cancelled || !containerRef.current) return;
 
-        ensureGsiInitialized((credential) => onSuccessRef.current(credential));
+        ensureGsiInitialized(clientId, (credential) => onSuccessRef.current(credential));
 
         containerRef.current.innerHTML = '';
         window.google!.accounts.id.renderButton(containerRef.current, {
@@ -126,9 +174,17 @@ const GoogleSignInButton = ({ onSuccess, onError, disabled }: GoogleSignInButton
     return () => {
       cancelled = true;
     };
-  }, [disabled]);
+  }, [clientId, disabled]);
 
-  if (!GOOGLE_CLIENT_ID) {
+  if (configLoading) {
+    return (
+      <div className="flex justify-center py-2 text-sm text-gray-500 dark:text-slate-400">
+        Loading Google sign-in...
+      </div>
+    );
+  }
+
+  if (!clientId) {
     return (
       <div className={disabled ? 'pointer-events-none opacity-50' : undefined}>
         <button
@@ -136,7 +192,7 @@ const GoogleSignInButton = ({ onSuccess, onError, disabled }: GoogleSignInButton
           disabled={disabled}
           onClick={() =>
             onErrorRef.current?.(
-              'Google sign-in is not configured yet. Add VITE_GOOGLE_CLIENT_ID to your environment.'
+              'Google sign-in is not configured. Set GOOGLE_CLIENT_ID on the backend (or VITE_GOOGLE_CLIENT_ID for the frontend build).'
             )
           }
           className="w-full flex items-center justify-center gap-3 rounded-md border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 px-4 py-2.5 text-sm font-medium text-gray-700 dark:text-slate-200 shadow-sm hover:bg-gray-50 dark:hover:bg-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:focus:ring-offset-slate-800 disabled:cursor-not-allowed"
@@ -156,8 +212,6 @@ const GoogleSignInButton = ({ onSuccess, onError, disabled }: GoogleSignInButton
 };
 
 export default GoogleSignInButton;
-export const isGoogleSignInEnabled = (): boolean =>
-  typeof GOOGLE_CLIENT_ID === 'string' && GOOGLE_CLIENT_ID.length > 0;
 
 const GoogleIcon = () => (
   <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
