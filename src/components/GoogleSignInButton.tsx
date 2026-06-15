@@ -131,9 +131,7 @@ const GoogleSignInButton = ({ onSuccess, onError, disabled }: GoogleSignInButton
       setClientId(resolved);
       setConfigLoading(false);
       if (!resolved) {
-        onErrorRef.current?.(
-          'Google sign-in is not configured on the server. Set GOOGLE_CLIENT_ID on the backend.'
-        );
+        onErrorRef.current?.('Google sign-in is temporarily unavailable.');
       }
     };
 
@@ -162,7 +160,7 @@ const GoogleSignInButton = ({ onSuccess, onError, disabled }: GoogleSignInButton
           theme: 'outline',
           size: 'large',
           text: 'signin_with',
-          width: 360,
+          width: Math.min(containerRef.current.offsetWidth || 400, 400),
         });
       } catch {
         onErrorRef.current?.('Failed to load Google sign-in');
@@ -191,9 +189,7 @@ const GoogleSignInButton = ({ onSuccess, onError, disabled }: GoogleSignInButton
           type="button"
           disabled={disabled}
           onClick={() =>
-            onErrorRef.current?.(
-              'Google sign-in is not configured. Set GOOGLE_CLIENT_ID on the backend (or VITE_GOOGLE_CLIENT_ID for the frontend build).'
-            )
+            onErrorRef.current?.('Google sign-in is temporarily unavailable.')
           }
           className="w-full flex items-center justify-center gap-3 rounded-md border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 px-4 py-2.5 text-sm font-medium text-gray-700 dark:text-slate-200 shadow-sm hover:bg-gray-50 dark:hover:bg-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:focus:ring-offset-slate-800 disabled:cursor-not-allowed"
         >
@@ -206,7 +202,7 @@ const GoogleSignInButton = ({ onSuccess, onError, disabled }: GoogleSignInButton
 
   return (
     <div className={disabled ? 'pointer-events-none opacity-50' : undefined}>
-      <div ref={containerRef} className="flex justify-center" />
+      <div ref={containerRef} className="flex w-full justify-center [&>div]:!w-full" />
     </div>
   );
 };

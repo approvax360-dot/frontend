@@ -1,7 +1,24 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 
-const BrandLogo = () => {
+type BrandLogoProps = {
+  /** Force light-theme colors (e.g. login page always on white). */
+  lightOnly?: boolean;
+  /** Hide tagline — used on login form to match minimal branding. */
+  compact?: boolean;
+};
+
+const BrandLogo = ({ lightOnly = false, compact = false }: BrandLogoProps) => {
+  const iconWrap = lightOnly
+    ? 'rounded-md p-1 bg-gradient-to-br from-slate-100 to-slate-50 text-cyan-500'
+    : 'rounded-md p-1 bg-gradient-to-br from-slate-800/40 to-slate-700/30 dark:from-slate-700/40 dark:to-slate-800/30 text-cyan-400';
+  const titleClass = lightOnly
+    ? 'text-base font-semibold tracking-tight text-slate-900'
+    : 'text-base font-semibold tracking-tight text-slate-900 dark:text-white';
+  const taglineClass = lightOnly
+    ? 'text-xs text-slate-500'
+    : 'text-xs text-slate-600 dark:text-slate-300';
+
   return (
     <Link
       to="/"
@@ -9,7 +26,7 @@ const BrandLogo = () => {
       className="flex items-center gap-3 hover:translate-y-[-1px] hover:scale-[1.01] transition-transform duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-cyan-400"
       role="link"
     >
-      <div className="rounded-md p-1 bg-gradient-to-br from-slate-800/40 to-slate-700/30 dark:from-slate-700/40 dark:to-slate-800/30 text-cyan-400">
+      <div className={iconWrap}>
         <svg
           className="w-6 h-6 flex-shrink-0"
           viewBox="0 0 24 24"
@@ -28,10 +45,8 @@ const BrandLogo = () => {
         </svg>
       </div>
       <div className="leading-tight">
-        <div className="text-base font-semibold tracking-tight text-slate-900 dark:text-white">
-          ApprovaX360
-        </div>
-        <div className="text-xs text-slate-600 dark:text-slate-300">workFlow inteligence</div>
+        <div className={titleClass}>ApprovaX360</div>
+        {!compact && <div className={taglineClass}>workFlow intelligence</div>}
       </div>
     </Link>
   );

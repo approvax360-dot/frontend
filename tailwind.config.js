@@ -7,6 +7,11 @@ export default {
   darkMode: 'class',
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+        lora: ['Lora', 'Georgia', 'Times New Roman', 'serif'],
+        playfair: ['"Playfair Display"', 'Georgia', 'Times New Roman', 'serif'],
+      },
       backgroundImage: {
         'gradient-brand': 'linear-gradient(90deg, #6C3BFF 0%, #00C6FF 100%)',
         'gradient-brand-vertical': 'linear-gradient(180deg, #6C3BFF 0%, #00C6FF 100%)',
