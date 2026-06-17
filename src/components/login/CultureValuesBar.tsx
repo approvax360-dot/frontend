@@ -44,16 +44,16 @@ const VALUES = [
 
 const CultureValuesBar = () => {
   return (
-    <div className="relative z-10 flex border-t border-white/[0.08] bg-slate-900/80 backdrop-blur-md">
+    <div className="relative z-10 flex bg-slate-900">
       {VALUES.map((item, index) => (
         <div
           key={item.label}
           className={`flex flex-1 flex-col items-center justify-center gap-1.5 px-3 py-3 sm:flex-row sm:gap-2 sm:py-3.5 ${
-            index > 0 ? 'border-l border-white/[0.08]' : ''
+            index > 0 ? 'border-l border-slate-700/80' : ''
           }`}
         >
           <svg
-            className="h-3.5 w-3.5 flex-shrink-0 text-cyan-400/80"
+            className="h-3.5 w-3.5 flex-shrink-0 text-indigo-300"
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -61,7 +61,7 @@ const CultureValuesBar = () => {
           >
             {item.icon}
           </svg>
-          <span className="font-sans text-[11px] font-normal tracking-wide text-white/80">
+          <span className="font-sans text-[11px] font-normal tracking-wide text-indigo-200">
             {item.label}
           </span>
         </div>

@@ -12,7 +12,10 @@ declare global {
             auto_select?: boolean;
             cancel_on_tap_outside?: boolean;
             use_fedcm_for_prompt?: boolean;
+            ux_mode?: 'popup' | 'redirect';
+            context?: 'signin' | 'signup' | 'use';
           }) => void;
+          disableAutoSelect: () => void;
           renderButton: (
             parent: HTMLElement,
             options: {
@@ -97,10 +100,16 @@ const ensureGsiInitialized = (clientId: string, onCredential: (credential: strin
       auto_select: false,
       cancel_on_tap_outside: true,
       use_fedcm_for_prompt: false,
+      ux_mode: 'popup',
+      context: 'signin',
     });
+    window.google.accounts.id.disableAutoSelect?.();
     gsiInitializedForClientId = clientId;
   }
 };
+
+const CUSTOM_BUTTON_CLASS =
+  'flex h-11 w-full items-center justify-center gap-3 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 shadow-sm';
 
 type GoogleSignInButtonProps = {
   onSuccess: (credential: string) => void;
@@ -109,13 +118,14 @@ type GoogleSignInButtonProps = {
 };
 
 const GoogleSignInButton = ({ onSuccess, onError, disabled }: GoogleSignInButtonProps) => {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const gsiContainerRef = useRef<HTMLDivElement>(null);
   const onSuccessRef = useRef(onSuccess);
   const onErrorRef = useRef(onError);
   const [clientId, setClientId] = useState<string | null>(
     isValidGoogleClientId(ENV_GOOGLE_CLIENT_ID) ? ENV_GOOGLE_CLIENT_ID : null
   );
   const [configLoading, setConfigLoading] = useState(!isValidGoogleClientId(ENV_GOOGLE_CLIENT_ID));
+  const [gsiReady, setGsiReady] = useState(false);
 
   onSuccessRef.current = onSuccess;
   onErrorRef.current = onError;
@@ -147,62 +157,76 @@ const GoogleSignInButton = ({ onSuccess, onError, disabled }: GoogleSignInButton
 
     let cancelled = false;
 
-    const renderButton = async () => {
+    const mountGsiButton = async () => {
       try {
         await loadGsiScript();
-        if (cancelled || !containerRef.current) return;
+        if (cancelled || !gsiContainerRef.current) return;
 
         ensureGsiInitialized(clientId, (credential) => onSuccessRef.current(credential));
 
-        containerRef.current.innerHTML = '';
-        window.google!.accounts.id.renderButton(containerRef.current, {
+        gsiContainerRef.current.innerHTML = '';
+        window.google!.accounts.id.renderButton(gsiContainerRef.current, {
           type: 'standard',
           theme: 'outline',
           size: 'large',
           text: 'signin_with',
-          width: Math.min(containerRef.current.offsetWidth || 400, 400),
+          width: gsiContainerRef.current.offsetWidth || 400,
         });
+        setGsiReady(true);
       } catch {
         onErrorRef.current?.('Failed to load Google sign-in');
       }
     };
 
-    void renderButton();
+    void mountGsiButton();
 
     return () => {
       cancelled = true;
+      setGsiReady(false);
     };
   }, [clientId, disabled]);
 
+  const handleUnavailableClick = () => {
+    onErrorRef.current?.('Google sign-in is temporarily unavailable.');
+  };
+
   if (configLoading) {
     return (
-      <div className="flex justify-center py-2 text-sm text-gray-500 dark:text-slate-400">
-        Loading Google sign-in...
+      <div className={`${CUSTOM_BUTTON_CLASS} text-slate-400`} aria-busy="true">
+        <GoogleIcon />
+        Sign in with Google
       </div>
     );
   }
 
   if (!clientId) {
     return (
-      <div className={disabled ? 'pointer-events-none opacity-50' : undefined}>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() =>
-            onErrorRef.current?.('Google sign-in is temporarily unavailable.')
-          }
-          className="w-full flex items-center justify-center gap-3 rounded-md border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 px-4 py-2.5 text-sm font-medium text-gray-700 dark:text-slate-200 shadow-sm hover:bg-gray-50 dark:hover:bg-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:focus:ring-offset-slate-800 disabled:cursor-not-allowed"
-        >
-          <GoogleIcon />
-          Sign in with Google
-        </button>
-      </div>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={handleUnavailableClick}
+        className={`${CUSTOM_BUTTON_CLASS} hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50`}
+      >
+        <GoogleIcon />
+        Sign in with Google
+      </button>
     );
   }
 
   return (
-    <div className={disabled ? 'pointer-events-none opacity-50' : undefined}>
-      <div ref={containerRef} className="flex w-full justify-center [&>div]:!w-full" />
+    <div className={`relative h-11 w-full ${disabled ? 'pointer-events-none opacity-50' : ''}`}>
+      {/* Visible conventional button */}
+      <div className={`${CUSTOM_BUTTON_CLASS} pointer-events-none`} aria-hidden="true">
+        <GoogleIcon />
+        Sign in with Google
+      </div>
+
+      {/* Invisible GIS button captures clicks without showing account personalization */}
+      <div
+        ref={gsiContainerRef}
+        className={`absolute inset-0 z-10 overflow-hidden opacity-[0.01] ${gsiReady ? '' : 'pointer-events-none'}`}
+        aria-label="Sign in with Google"
+      />
     </div>
   );
 };

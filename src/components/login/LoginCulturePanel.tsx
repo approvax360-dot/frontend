@@ -17,11 +17,11 @@ const LoginCulturePanel = ({ reflection, className = '' }: LoginCulturePanelProp
   }, [reflection.imageUrl]);
 
   return (
-    <div className={`relative flex min-h-screen flex-col overflow-hidden bg-slate-800 ${className}`}>
+    <div className={`relative flex min-h-screen flex-col overflow-hidden bg-slate-900 ${className}`}>
       <img
         src={imageSrc}
         alt=""
-        className="absolute inset-0 h-full w-full object-cover object-[center_40%] grayscale-[0.15] saturate-[0.85] brightness-[0.9] contrast-[0.95]"
+        className="absolute inset-0 z-0 h-full w-full object-cover object-[center_40%] grayscale-[0.3] saturate-[0.8] brightness-[0.92] contrast-[0.95]"
         loading="eager"
         fetchpriority="high"
         onError={() => {
@@ -31,11 +31,13 @@ const LoginCulturePanel = ({ reflection, className = '' }: LoginCulturePanelProp
         }}
       />
 
-      {/* Soft atmosphere — calm, legible overlay */}
-      <div className="pointer-events-none absolute inset-0 bg-indigo-950/15" />
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-900/35 via-slate-900/10 to-transparent" />
+      {/* Behind card + bar — solid slate at bottom merges into values bar */}
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-[55%] min-h-[300px] bg-gradient-to-t from-slate-900 from-[3.5rem] via-slate-900/80 via-[38%] to-transparent"
+        aria-hidden="true"
+      />
 
-      <div className="relative z-10 flex flex-1 flex-col justify-end p-8 pb-5 xl:p-10 xl:pb-6">
+      <div className="relative z-10 flex flex-1 flex-col justify-end p-8 pb-6 xl:p-10 xl:pb-8">
         <ReflectionCard reflection={reflection} />
       </div>
 
