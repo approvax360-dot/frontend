@@ -1,10 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { format } from 'date-fns';
+import { useQueryClient } from 'react-query';
 import Timeline from '../components/Timeline';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useChatStore } from '../stores/chatStore';
+import { useTaskWorkspaceQuery } from '../hooks/useTaskWorkspaceQuery';
+import {
+  isTaskWorkspaceV2Enabled,
+  mapWorkspaceToTask,
+  scrollAppToTop,
+} from '../utils/taskWorkspace';
+import { formatDueDateDisplay } from '../utils/taskSummary';
 import Badge from '../components/Badge';
 import ActionButtons from '../components/ActionButtons';
 import CommentsPanel from '../components/CommentsPanel';
@@ -345,6 +353,10 @@ const TaskDetailNew = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const useWorkspaceV2 = isTaskWorkspaceV2Enabled();
+  const workspaceQuery = useTaskWorkspaceQuery(id, { enabled: useWorkspaceV2 });
+  const workspaceData = workspaceQuery.data;
 
   const [task, setTask] = useState<Task | null>(null);
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
@@ -435,18 +447,70 @@ const TaskDetailNew = () => {
   // Computed values (need to be declared before useEffects that use them)
   const isAdmin = user?.role === 'admin';
 
+  // Scroll to top when navigating between tasks
+  useEffect(() => {
+    scrollAppToTop();
+    if (useWorkspaceV2) {
+      setTask(null);
+      setIsLoading(true);
+    }
+  }, [id, useWorkspaceV2]);
+
+  // P0 — hydrate task from workspace DTO
+  useEffect(() => {
+    if (!useWorkspaceV2 || !workspaceData) return;
+    setTask(mapWorkspaceToTask(workspaceData) as Task);
+    setHasBeenForwarded(workspaceData.flags.hasBeenForwarded);
+    setIsLoading(false);
+  }, [useWorkspaceV2, workspaceData]);
+
+  useEffect(() => {
+    if (!useWorkspaceV2) return;
+    if (workspaceQuery.isLoading) {
+      setIsLoading(true);
+    } else if (workspaceQuery.isError) {
+      setIsLoading(false);
+    }
+  }, [useWorkspaceV2, workspaceQuery.isLoading, workspaceQuery.isError]);
+
   useEffect(() => {
     const loadInitial = async () => {
+      if (useWorkspaceV2) {
+        // P1 — background context; page is already interactive from workspace P0
+        try {
+          await Promise.all([
+            fetchTimeline(),
+            fetchAttachments(),
+            fetchUsers(),
+            fetchApprovers(),
+            fetchDueDateChangeRequests(),
+            fetchWorkingDaysSettings(),
+          ]);
+        } catch {
+          // Non-blocking — sections show their own empty/loading states
+        }
+        return;
+      }
+
       try {
         setIsLoading(true);
-        // Subtasks intentionally excluded here — loaded lazily on section visibility.
-        await Promise.all([fetchTask(), fetchTimeline(), fetchAttachments(), fetchUsers(), fetchApprovers(), fetchApprovalBucket(), fetchChecklistItems(), fetchDueDateChangeRequests(), fetchWorkingDaysSettings()]);
+        await Promise.all([
+          fetchTask(),
+          fetchTimeline(),
+          fetchAttachments(),
+          fetchUsers(),
+          fetchApprovers(),
+          fetchApprovalBucket(),
+          fetchChecklistItems(),
+          fetchDueDateChangeRequests(),
+          fetchWorkingDaysSettings(),
+        ]);
       } finally {
         setIsLoading(false);
       }
     };
     loadInitial();
-  }, [id]);
+  }, [id, useWorkspaceV2]);
 
   // Reset subtask section state when navigating to a different task.
   useEffect(() => {
@@ -558,6 +622,10 @@ const TaskDetailNew = () => {
 
   const fetchTask = async () => {
     if (!id) return;
+    if (useWorkspaceV2) {
+      await queryClient.invalidateQueries(['task-workspace', id]);
+      return;
+    }
     // Overview view: task header + bounded relations only. Comments, attachments
     // and checklist are loaded lazily via their own endpoints below, so we skip
     // the unbounded arrays here to keep this first paint fast.
@@ -735,12 +803,13 @@ const TaskDetailNew = () => {
 
   const fetchApprovalBucket = async () => {
     try {
-      const response = await api.get('/tasks/approval/bucket?all=true');
-      const approvals = Array.isArray(response.data) ? response.data : [];
-      // Extract task IDs that are pending for current user
-      const pendingTaskIds = approvals
-        .filter((approval: any) => approval.status === 'pending' && approval.task?.id)
-        .map((approval: any) => approval.task.id);
+      const response = await api.get('/approvals/pending', {
+        params: { limit: 100, types: 'task' },
+      });
+      const items = response.data?.items ?? [];
+      const pendingTaskIds = items
+        .filter((item: { status: string; targetId: string }) => item.status === 'pending')
+        .map((item: { targetId: string }) => item.targetId);
       setApprovalBucketTaskIds(new Set(pendingTaskIds));
     } catch (error) {
       console.error('Failed to fetch approval bucket:', error);
@@ -1265,27 +1334,45 @@ const TaskDetailNew = () => {
     }
   };
 
-  // Check if current user can approve (they are in pending approvers AND task is in approval bucket)
+  // Check if current user can approve
   const canApprove = useMemo(() => {
     if (!user || !task) return false;
-    
-    // Check if task is in approval bucket with pending status
+    if (useWorkspaceV2 && workspaceData) {
+      return workspaceData.actions.canApprove;
+    }
+
     const isInApprovalBucket = approvalBucketTaskIds.has(task.id);
-    
-    // Also check if user is in pending approvers list
+
     if (approvers && approvers.length > 0) {
       const pendingApprover = approvers.find(
-        (a: any) => a.status === 'pending' && a.approverUserId === user.id
+        (a: any) => a.status === 'pending' && a.approverUserId === user.id,
       );
-      // Task must be in approval bucket AND user must be a pending approver
       return isInApprovalBucket && !!pendingApprover;
     }
-    
-    // If no approvers list, just check approval bucket
+
     return isInApprovalBucket;
-  }, [user, approvers, task, approvalBucketTaskIds]);
+  }, [user, approvers, task, approvalBucketTaskIds, useWorkspaceV2, workspaceData]);
 
   const isPendingApproval = task?.status === 'pending_approval';
+
+  if (useWorkspaceV2 && workspaceQuery.isError) {
+    return (
+      <div className="flex h-full items-center justify-center bg-slate-50 dark:bg-slate-900">
+        <div className="flex flex-col items-center gap-3 px-4 text-center">
+          <p className="text-sm text-red-600 dark:text-red-400">
+            {workspaceQuery.error?.message || 'Failed to load task workspace'}
+          </p>
+          <button
+            type="button"
+            onClick={() => workspaceQuery.refetch()}
+            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (isLoading || !task) {
     return (
@@ -1470,6 +1557,60 @@ const TaskDetailNew = () => {
                 )}
               </div>
             )}
+            {useWorkspaceV2 && workspaceData && workspaceData.workflow.steps.length > 0 && (
+              <div className="mb-3 flex flex-wrap items-center gap-1">
+                {workspaceData.workflow.steps.map((step, index) => (
+                  <div key={step.id} className="flex items-center gap-1">
+                    {index > 0 && (
+                      <span className="text-slate-300 dark:text-slate-600" aria-hidden>
+                        ↓
+                      </span>
+                    )}
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium ${
+                        step.state === 'current'
+                          ? 'border-indigo-400/60 bg-indigo-50 text-indigo-700 dark:border-indigo-500/50 dark:bg-indigo-950/40 dark:text-indigo-300'
+                          : step.state === 'done'
+                            ? 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-400'
+                            : 'border-slate-200 bg-white text-slate-400 dark:border-slate-700 dark:bg-slate-900/30 dark:text-slate-500'
+                      }`}
+                      title={step.holder?.name}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          step.state === 'current'
+                            ? 'bg-indigo-500'
+                            : step.state === 'done'
+                              ? 'bg-emerald-500'
+                              : 'bg-slate-300 dark:bg-slate-600'
+                        }`}
+                        aria-hidden
+                      />
+                      {step.holder?.name ?? step.label}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {useWorkspaceV2 && workspaceData && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                {workspaceData.counts.attachments > 0 && (
+                  <span className="rounded-md border border-slate-200 px-2 py-0.5 dark:border-slate-700">
+                    {workspaceData.counts.attachments} attachment{workspaceData.counts.attachments === 1 ? '' : 's'}
+                  </span>
+                )}
+                {workspaceData.checklist.total > 0 && (
+                  <span className="rounded-md border border-slate-200 px-2 py-0.5 dark:border-slate-700">
+                    Checklist {workspaceData.checklist.completed}/{workspaceData.checklist.total}
+                  </span>
+                )}
+                {workspaceData.latestComment && (
+                  <span className="min-w-0 truncate rounded-md border border-slate-200 px-2 py-0.5 dark:border-slate-700">
+                    Latest: {workspaceData.latestComment.content}
+                  </span>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3 sm:gap-4">
               <div>
                 <p className="text-xs uppercase tracking-wide text-slate-400">Owner</p>
@@ -1516,9 +1657,17 @@ const TaskDetailNew = () => {
               <div>
                 <p className="text-xs uppercase tracking-wide text-slate-400">Due Date</p>
                 <div className="mt-1 flex items-center gap-2">
-                  <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                    {formatDate(task.dueDate)}
-                  </p>
+                  {useWorkspaceV2 && workspaceData ? (
+                    <span
+                      className={`text-sm font-medium ${formatDueDateDisplay(workspaceData.dueDate, workspaceData.dueDateLabel, workspaceData.dueDateUrgency).className}`}
+                    >
+                      {formatDueDateDisplay(workspaceData.dueDate, workspaceData.dueDateLabel, workspaceData.dueDateUrgency).label}
+                    </span>
+                  ) : (
+                    <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                      {formatDate(task.dueDate)}
+                    </p>
+                  )}
                   {canRequestDueDateChange && !isTaskOverdue(task) && (
                     <button
                       type="button"

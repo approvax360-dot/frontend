@@ -8,6 +8,7 @@ import NotificationBell from '../notifications/NotificationBell';
 import FloatingChatButton from '../chat/FloatingChatButton';
 import ChatPanel from '../chat/ChatPanel';
 import BroadcastBanner from '../BroadcastBanner';
+import GlobalTaskSearch from './GlobalTaskSearch';
 
 interface AppShellProps {
   header?: ReactNode;
@@ -40,8 +41,8 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
     <div className="min-h-screen bg-slate-100 text-slate-900 dark:bg-slate-900 dark:text-slate-100 transition-colors">
       {/* Global Header (full width) */}
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/80 backdrop-blur supports-[backdrop-filter]:bg-white/60 dark:border-slate-700 dark:bg-slate-900/80">
-        <div className="flex w-full items-center justify-between px-4 py-3">
-          <div className="flex items-center gap-2">
+        <div className="flex w-full items-center gap-2 px-3 py-2 sm:px-4 sm:py-3">
+          <div className="flex shrink-0 items-center gap-2">
             {/* Mobile menu button */}
             <button
               className="inline-flex items-center justify-center rounded-md p-2 text-slate-600 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden"
@@ -55,11 +56,15 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
             {header ?? <BrandLogo />}
           </div>
 
-          {/* Broadcast Ticker - Between logo and notifications */}
-          <BroadcastBanner />
+          <GlobalTaskSearch />
+
+          {/* Broadcast Ticker — hidden on narrow screens when search is shown */}
+          <div className="hidden min-w-0 max-w-xs shrink xl:block">
+            <BroadcastBanner />
+          </div>
 
           {/* User Profile Section */}
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             <NotificationBell />
             <ThemeToggle />
             <div className="relative">

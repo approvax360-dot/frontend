@@ -56,6 +56,10 @@ interface TasksQueryParams {
   showParentRecurringOnly?: boolean;
   showChildTasksOnly?: boolean;
   showPendingRemindersOnly?: boolean;
+  showNeedsAttentionOnly?: boolean;
+  showCompletedThisMonthOnly?: boolean;
+  dueDateFrom?: string | null;
+  dueDateTo?: string | null;
   search?: string;
   meMode?: boolean;
 }
@@ -99,6 +103,10 @@ export const useTasksQuery = (
     showParentRecurringOnly = false,
     showChildTasksOnly = false,
     showPendingRemindersOnly = false,
+    showNeedsAttentionOnly = false,
+    showCompletedThisMonthOnly = false,
+    dueDateFrom,
+    dueDateTo,
     search,
     meMode = false,
   } = params;
@@ -124,6 +132,10 @@ export const useTasksQuery = (
       showParentRecurringOnly,
       showChildTasksOnly,
       showPendingRemindersOnly,
+      showNeedsAttentionOnly,
+      showCompletedThisMonthOnly,
+      dueDateFrom: dueDateFrom || null,
+      dueDateTo: dueDateTo || null,
       search: search || null,
       meMode,
     },
@@ -170,6 +182,22 @@ export const useTasksQuery = (
 
       if (showPendingRemindersOnly) {
         queryParams.showPendingRemindersOnly = 'true';
+      }
+
+      if (showNeedsAttentionOnly) {
+        queryParams.showNeedsAttentionOnly = 'true';
+      }
+
+      if (showCompletedThisMonthOnly) {
+        queryParams.showCompletedThisMonthOnly = 'true';
+      }
+
+      if (dueDateFrom) {
+        queryParams.dueDateFrom = dueDateFrom;
+      }
+
+      if (dueDateTo) {
+        queryParams.dueDateTo = dueDateTo;
       }
 
       if (search && search.trim().length > 0) {

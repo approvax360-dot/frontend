@@ -24,13 +24,13 @@ export const useBadgeCounts = () => {
   const fetchCounts = useCallback(async () => {
     if (!isAuthenticated || !user?.id) return;
     try {
-      setLoading(true);
-      const [tasksResponse, invitesResponse] = await Promise.all([
+      const [approvalCountRes, tasksResponse, invitesResponse] = await Promise.all([
+        api.get('/approvals/count'),
         api.get('/tasks/counts'),
         api.get('/documents/invitations', { params: { status: 'pending' } }),
       ]);
       setCounts({
-        approvalBucket: tasksResponse.data?.approvalBucket ?? 0,
+        approvalBucket: approvalCountRes.data?.count ?? tasksResponse.data?.approvalBucket ?? 0,
         waitingOn: tasksResponse.data?.waitingOn ?? 0,
         resubmission: tasksResponse.data?.resubmission ?? 0,
         reminders: tasksResponse.data?.reminders ?? 0,

@@ -1,0 +1,33 @@
+import type { DueDateUrgency } from '../types/taskSummary';
+
+const URGENCY_CLASSES: Record<DueDateUrgency, string> = {
+  overdue:
+    'font-semibold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 px-2 py-0.5 rounded-md',
+  today:
+    'font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-md',
+  tomorrow:
+    'font-medium text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-950/30 px-2 py-0.5 rounded-md',
+  upcoming: 'text-slate-600 dark:text-slate-400',
+  none: 'text-slate-400 dark:text-slate-500',
+};
+
+export function dueDateUrgencyClass(urgency: DueDateUrgency): string {
+  return URGENCY_CLASSES[urgency] ?? URGENCY_CLASSES.upcoming;
+}
+
+export function formatDueDateDisplay(
+  dueDate: string | null | undefined,
+  dueDateLabel: string | undefined,
+  dueDateUrgency: DueDateUrgency | undefined,
+): { label: string; className: string } {
+  const urgency = dueDateUrgency ?? 'none';
+  if (!dueDate && urgency === 'none') {
+    return { label: '—', className: URGENCY_CLASSES.none };
+  }
+  const label = dueDateLabel ?? '—';
+  return { label, className: dueDateUrgencyClass(urgency) };
+}
+
+export function isTaskSummaryV2Enabled(): boolean {
+  return import.meta.env.VITE_TASK_SUMMARY_V2 === 'true';
+}

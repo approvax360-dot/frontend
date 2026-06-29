@@ -17,9 +17,10 @@ import { useColumnStore } from '../../stores/columnStore';
 import { useFilterStore } from '../../stores/filterStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useAuth } from '../../contexts/AuthContext';
-import TasksToolbar from './TasksToolbar';
 import StickyHorizontalScrollbar from './StickyHorizontalScrollbar';
-import { useTasksQuery, useUsersQuery } from '../../hooks/useTasksQuery';
+import { useWorkspaceTasksQuery, useUsersQuery } from '../../hooks/useWorkspaceTasksQuery';
+import { isTaskSummaryV2Enabled, formatDueDateDisplay } from '../../utils/taskSummary';
+import { mapTaskSummaryToRow } from '../../utils/mapTaskSummaryToRow';
 import api from '../../services/api';
 import subtaskAPI from '../../services/subtaskApi';
 import type { TaskFlag } from '../../types/task';
@@ -80,6 +81,8 @@ type TaskRow = {
   flag?: TaskFlag | null;
   startDate?: string | null;
   dueDate?: string | null;
+  dueDateUrgency?: 'overdue' | 'today' | 'tomorrow' | 'upcoming' | 'none';
+  dueDateLabel?: string;
   recurrenceType?: string | null;
   recurrenceRule?: string | null;
   parentTaskId?: string | null;
@@ -662,9 +665,16 @@ const DueDateCell = ({ task, canEdit, busy, justSaved, onChange }: DueDateCellPr
   const overdue = isTaskOverdue(task);
   const isCreator = task.creatorId === user?.id;
   const canEditDueDate = canEdit && isCreator;
+  const dueDisplay = formatDueDateDisplay(task.dueDate, task.dueDateLabel, task.dueDateUrgency);
   
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-col gap-1">
+      {task.dueDateLabel && (
+        <span className={cn('inline-flex w-fit text-xs', dueDisplay.className)}>
+          {dueDisplay.label}
+        </span>
+      )}
+      <div className="flex items-center gap-2">
       <div className={cn('flex-1', (!canEditDueDate || busy) && 'pointer-events-none opacity-60')}>
         <ModernCalendar
           id={`dueDate-${task.id}`}
@@ -691,13 +701,14 @@ const DueDateCell = ({ task, canEdit, busy, justSaved, onChange }: DueDateCellPr
           excludeHolidays={true}
         />
       </div>
-      {overdue && (
+      {overdue && !task.dueDateLabel && (
         <span className="inline-flex items-center rounded-full bg-red-100 dark:bg-red-900/30 px-2 py-0.5 text-xs font-semibold text-red-700 dark:text-red-300">
           Overdue
         </span>
       )}
       {busy && <SpinnerMini />}
       {!busy && justSaved && <CheckMini />}
+      </div>
     </div>
   );
 };
@@ -765,11 +776,32 @@ const TasksTableView = () => {
   const setCurrentPage = useFilterStore((s) => s.setCurrentPage);
   const [pageSize] = useState(50); // Load 50 tasks at a time for better initial experience
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
-  const [meMode, setMeMode] = useState(() => {
-    const saved = localStorage.getItem('taskflow-me-mode');
-    return saved === 'true';
-  });
+  const [subtasksByTaskId, setSubtasksByTaskId] = useState<Record<string, TaskRow['subtasks']>>({});
+  const [subtasksLoadingIds, setSubtasksLoadingIds] = useState<Set<string>>(new Set());
+  const taskSummaryV2 = isTaskSummaryV2Enabled();
+  const meMode = useFilterStore((s) => s.meMode);
+  const toggleMeModeStore = useFilterStore((s) => s.toggleMeMode);
   const lastScrollY = useRef(0);
+
+  const loadSubtasksForTask = useCallback(async (taskId: string) => {
+    if (subtasksByTaskId[taskId] || subtasksLoadingIds.has(taskId)) return;
+    setSubtasksLoadingIds((prev) => new Set(prev).add(taskId));
+    try {
+      const response = await subtaskAPI.getByParent(taskId);
+      setSubtasksByTaskId((prev) => ({
+        ...prev,
+        [taskId]: response.data || [],
+      }));
+    } catch (err) {
+      console.error('[TasksTableView] Failed to load subtasks:', err);
+    } finally {
+      setSubtasksLoadingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(taskId);
+        return next;
+      });
+    }
+  }, [subtasksByTaskId, subtasksLoadingIds]);
 
   const toggleRowExpansion = useCallback((taskId: string) => {
     setExpandedRows((prev) => {
@@ -778,10 +810,13 @@ const TasksTableView = () => {
         newSet.delete(taskId);
       } else {
         newSet.add(taskId);
+        if (taskSummaryV2) {
+          void loadSubtasksForTask(taskId);
+        }
       }
       return newSet;
     });
-  }, []);
+  }, [loadSubtasksForTask, taskSummaryV2]);
 
   const {
     columns: storedColumns,
@@ -803,7 +838,7 @@ const TasksTableView = () => {
     isLoading: loading,
     isFetching: loadingMore,
     error: tasksError,
-  } = useTasksQuery(
+  } = useWorkspaceTasksQuery(
     {
       page: currentPage,
       pageSize,
@@ -816,8 +851,12 @@ const TasksTableView = () => {
       showParentRecurringOnly: filterStore.showParentRecurringOnly,
       showChildTasksOnly: filterStore.showChildTasksOnly,
       showPendingRemindersOnly: filterStore.showPendingRemindersOnly,
+      showNeedsAttentionOnly: filterStore.showNeedsAttentionOnly,
+      showCompletedThisMonthOnly: filterStore.showCompletedThisMonthOnly,
+      dueDateFrom: filterStore.dueDateFrom,
+      dueDateTo: filterStore.dueDateTo,
       search: filterStore.searchQuery && filterStore.searchQuery.trim().length > 0 ? filterStore.searchQuery.trim() : undefined,
-      meMode: meMode,
+      meMode: meMode || filterStore.forceMeMode,
     },
     {
       staleTime: 30 * 1000, // 30 seconds
@@ -867,11 +906,19 @@ const TasksTableView = () => {
   // Transform tasks to TaskRow format
   const tasks = useMemo(() => {
     return rawTasks.map((task: any) => {
-      // Transform flag object to flag name if it's an object
+      if (taskSummaryV2) {
+        const row = mapTaskSummaryToRow(task, {
+          canEdit:
+            user?.role === 'admin' ||
+            (task.assignee && task.assignee.id === user?.id),
+        });
+        return row as TaskRow;
+      }
+
+      // Legacy GET /tasks shape
       let flagValue: TaskFlag | null = null;
       if (task.flag) {
         if (typeof task.flag === 'object' && task.flag.name) {
-          // Map flag name to TaskFlag enum
           const flagName = task.flag.name;
           const flagKey = Object.keys(FLAG_LABELS).find(
             (key) => FLAG_LABELS[key as TaskFlag].toLowerCase() === flagName.toLowerCase()
@@ -881,7 +928,7 @@ const TasksTableView = () => {
           flagValue = task.flag as TaskFlag;
         }
       }
-      
+
       return {
         ...task,
         flag: flagValue,
@@ -890,7 +937,7 @@ const TasksTableView = () => {
           (task.assignee && task.assignee.id === user?.id),
       };
     });
-  }, [rawTasks, user]);
+  }, [rawTasks, user, taskSummaryV2]);
 
   const subtaskRows = useMemo(() => {
     return (mySubtasks || []).map((subtask: any) => ({
@@ -990,15 +1037,15 @@ const TasksTableView = () => {
   // Manual refresh function (for refresh button)
   const refreshTasks = useCallback(() => {
     queryClient.invalidateQueries(['tasks']);
+    queryClient.invalidateQueries(['task-summary']);
+    queryClient.invalidateQueries(['workspace-focus']);
     queryClient.invalidateQueries(['users']);
   }, [queryClient]);
 
   // Toggle Me Mode
   const toggleMeMode = useCallback(() => {
-    const newMode = !meMode;
-    setMeMode(newMode);
-    localStorage.setItem('taskflow-me-mode', String(newMode));
-  }, [meMode]);
+    toggleMeModeStore();
+  }, [toggleMeModeStore]);
 
   // Reset to page 1 when filters or project/folder selection changes
   // Skip the initial mount so persisted page is preserved when navigating back
@@ -1688,7 +1735,7 @@ const TasksTableView = () => {
   const rowVirtualizer = useVirtualizer({
     count: table.getRowModel().rows.length,
     getScrollElement: () => tableContainerRef.current,
-    estimateSize: () => 64,
+    estimateSize: () => 40,
     overscan: 12,
   });
 
@@ -1742,12 +1789,7 @@ const TasksTableView = () => {
   if (isMobile) {
     return (
       <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
-        <div className={`transition-transform duration-300 ${
-          toolbarVisible ? 'translate-y-0' : '-translate-y-full'
-        }`}>
-          <TasksToolbar users={users} />
-        </div>
-        <div className="flex-1 space-y-3 overflow-y-auto px-4 pb-6 pt-4">
+        <div className="flex-1 space-y-2 overflow-y-auto px-3 pb-4 pt-2">
           {filteredTasks.map((task) => (
             <div
               key={task.id}
@@ -1832,34 +1874,19 @@ const TasksTableView = () => {
   }
 
   return (
-    <div className="flex h-full flex-col bg-slate-50 dark:bg-gradient-to-br dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
-      <div className={`sticky top-0 z-20 border-b border-slate-200 dark:border-cyan-500/20 bg-white/80 dark:bg-slate-950/80 backdrop-blur-xl transition-transform duration-300 ${
-        toolbarVisible ? 'translate-y-0' : '-translate-y-full'
-      }`}>
-        <TasksToolbar 
-          users={users} 
-          meMode={meMode}
-          onToggleMeMode={toggleMeMode}
-          onRefresh={refreshTasks}
-          visibleCount={filteredTasks.length}
-          totalCount={totalTasks}
-          loadedCount={tasks.length}
-          hasMore={hasMore}
-        />
-      </div>
-
-      <div className="flex-1 overflow-hidden bg-gradient-to-br from-slate-50 via-white to-slate-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+    <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-950">
+      <div className="flex-1 overflow-hidden">
         <div
           ref={tableContainerRef}
           className="h-full overflow-x-auto overflow-y-auto hide-horizontal-scrollbar"
-          style={{ 
+          style={{
             contain: 'paint',
-            paddingBottom: totalTasks > 0 ? '50px' : '0'
+            paddingBottom: totalTasks > 0 ? '40px' : '0',
           }}
         >
-          <div className="min-w-[1400px] rounded-3xl border border-slate-200 dark:border-cyan-500/20 bg-white dark:bg-slate-900/70 shadow-lg dark:shadow-[0_0_40px_rgba(8,145,178,0.35)] backdrop-blur-xl">
-            <table className="w-full text-sm text-slate-900 dark:text-slate-200 border-collapse" style={{ tableLayout: 'auto' }}>
-              <thead className="sticky top-0 z-10 border-b border-slate-200 dark:border-cyan-500/30 bg-white dark:bg-slate-950/80 backdrop-blur-xl">
+          <div className="min-w-[1200px] border-t border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+            <table className="w-full border-separate border-spacing-0 text-xs text-slate-900 dark:text-slate-200" style={{ tableLayout: 'auto' }}>
+              <thead className="sticky top-0 z-20 border-b border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr key={headerGroup.id}>
                   {headerGroup.headers.map((header) => {
@@ -1891,7 +1918,7 @@ const TasksTableView = () => {
                         onDragOver={(event) => event.preventDefault()}
                         onDrop={() => handleHeaderDrop(columnId)}
                         className={cn(
-                          'group relative select-none border-r border-slate-200 dark:border-[#1E2A38] last:border-r-0 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-cyan-300/90 transition',
+                          'group relative select-none border-r border-slate-200 dark:border-slate-700 last:border-r-0 px-3 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:text-cyan-400/90 transition',
                           dragColumnId === columnId && 'bg-slate-100 dark:bg-slate-800/80',
                           isProjectColumn && 'sticky left-0 z-10 bg-white dark:bg-[#0F1A2A]'
                         )}
@@ -1981,6 +2008,9 @@ const TasksTableView = () => {
                 const task = row.original;
                 const isExpanded = expandedRows.has(task.id);
                 const hasSubtasks = task._count?.subtasks && task._count.subtasks > 0;
+                const expandedSubtasks =
+                  (taskSummaryV2 ? subtasksByTaskId[task.id] : task.subtasks) ?? [];
+                const subtasksLoading = subtasksLoadingIds.has(task.id);
                 
                 return (
                   <React.Fragment key={row.id}>
@@ -1996,7 +2026,7 @@ const TasksTableView = () => {
                           <td 
                             key={cell.id} 
                             className={cn(
-                              'px-4 py-3 align-middle border-r border-slate-200 dark:border-[#1E2A38] last:border-r-0',
+                              'px-3 py-1.5 align-middle border-r border-slate-200 dark:border-slate-700 last:border-r-0 text-xs',
                               isProjectColumn && 'sticky left-0 z-10 bg-white dark:bg-[#0F1A2A]'
                             )}
                             style={{ 
@@ -2016,7 +2046,14 @@ const TasksTableView = () => {
                     </tr>
                     
                     {/* Subtask Rows (shown when expanded) */}
-                    {isExpanded && hasSubtasks && task.subtasks?.map((subtask, index) => {
+                    {isExpanded && hasSubtasks && subtasksLoading && (
+                      <tr>
+                        <td colSpan={table.getAllColumns().length} className="px-4 py-2 text-sm text-slate-500">
+                          Loading subtasks…
+                        </td>
+                      </tr>
+                    )}
+                    {isExpanded && hasSubtasks && !subtasksLoading && expandedSubtasks.map((subtask, index) => {
                       const allColumns = table.getAllColumns();
                       return (
                         <tr
@@ -2037,7 +2074,7 @@ const TasksTableView = () => {
                                   <div className="flex items-center">
                                     <div className={cn(
                                       "w-5 h-0.5 bg-slate-300 dark:bg-slate-700",
-                                      index === (task.subtasks?.length ?? 0) - 1 ? "rounded-r" : ""
+                                      index === (expandedSubtasks.length ?? 0) - 1 ? "rounded-r" : ""
                                     )} />
                                     <svg className="w-4 h-4 text-indigo-500 dark:text-indigo-400 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />

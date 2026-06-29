@@ -5,10 +5,11 @@ import { useColumnStore } from '../../stores/columnStore';
 import { useFilterStore } from '../../stores/filterStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useAuth } from '../../contexts/AuthContext';
-import TasksToolbar from './TasksToolbar';
 import TaskRow from './TaskRow';
 import StickyHorizontalScrollbar from './StickyHorizontalScrollbar';
-import { useTasksQuery, useUsersQuery } from '../../hooks/useTasksQuery';
+import { useWorkspaceTasksQuery } from '../../hooks/useWorkspaceTasksQuery';
+import { isTaskSummaryV2Enabled, formatDueDateDisplay } from '../../utils/taskSummary';
+import { mapTaskSummaryToRow } from '../../utils/mapTaskSummaryToRow';
 import subtaskAPI from '../../services/subtaskApi';
 
 const cn = (...classes: Array<string | false | null | undefined>) =>
@@ -66,6 +67,8 @@ interface Task {
   flag?: string;
   startDate?: string;
   dueDate?: string;
+  dueDateUrgency?: 'overdue' | 'today' | 'tomorrow' | 'upcoming' | 'none';
+  dueDateLabel?: string;
   recurrenceType?: string | null;
   recurrenceRule?: string | null;
   parentTaskId?: string | null;
@@ -154,8 +157,31 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   const [pageSize] = useState(50); // Load 50 tasks at a time for better initial experience
   const [toolbarVisible, setToolbarVisible] = useState(true);
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
+  const [subtasksByTaskId, setSubtasksByTaskId] = useState<Record<string, Task['subtasks']>>({});
+  const [subtasksLoadingIds, setSubtasksLoadingIds] = useState<Set<string>>(new Set());
+  const taskSummaryV2 = isTaskSummaryV2Enabled();
   const listContainerRef = useRef<HTMLDivElement>(null);
   const lastScrollY = useRef(0);
+
+  const loadSubtasksForTask = useCallback(async (taskId: string) => {
+    if (subtasksByTaskId[taskId] || subtasksLoadingIds.has(taskId)) return;
+    setSubtasksLoadingIds((prev) => new Set(prev).add(taskId));
+    try {
+      const response = await subtaskAPI.getByParent(taskId);
+      setSubtasksByTaskId((prev) => ({
+        ...prev,
+        [taskId]: response.data || [],
+      }));
+    } catch (err) {
+      console.error('[TasksListView] Failed to load subtasks:', err);
+    } finally {
+      setSubtasksLoadingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(taskId);
+        return next;
+      });
+    }
+  }, [subtasksByTaskId, subtasksLoadingIds]);
 
   const toggleRowExpansion = useCallback((taskId: string) => {
     setExpandedRows((prev) => {
@@ -164,23 +190,21 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
         newSet.delete(taskId);
       } else {
         newSet.add(taskId);
+        if (taskSummaryV2) {
+          void loadSubtasksForTask(taskId);
+        }
       }
       return newSet;
     });
-  }, []);
+  }, [loadSubtasksForTask, taskSummaryV2]);
 
   const { columns } = useColumnStore();
   const filters = useFilterStore();
+  const meMode = useFilterStore((s) => s.meMode);
   const { selectedProjectId, selectedFolderId } = useProjectStore();
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const [meMode, setMeMode] = useState(() => {
-    const saved = localStorage.getItem('taskflow-me-mode');
-    return saved === 'true';
-  });
   const navigate = useNavigate();
-
-  // Build query parameters
   const statusFilter = useMemo(() => {
     return filters.selectedStatuses.filter(s => s !== 'overdue');
   }, [filters.selectedStatuses]);
@@ -191,7 +215,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     isLoading: loading,
     isFetching: loadingMore,
     error: tasksError,
-  } = useTasksQuery(
+  } = useWorkspaceTasksQuery(
     {
       page: currentPage,
       pageSize,
@@ -204,8 +228,12 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       showParentRecurringOnly: filters.showParentRecurringOnly,
       showChildTasksOnly: filters.showChildTasksOnly,
       showPendingRemindersOnly: filters.showPendingRemindersOnly,
+      showNeedsAttentionOnly: filters.showNeedsAttentionOnly,
+      showCompletedThisMonthOnly: filters.showCompletedThisMonthOnly,
+      dueDateFrom: filters.dueDateFrom,
+      dueDateTo: filters.dueDateTo,
       search: filters.searchQuery && filters.searchQuery.trim().length > 0 ? filters.searchQuery.trim() : undefined,
-      meMode: meMode,
+      meMode: meMode || filters.forceMeMode,
     },
     {
       staleTime: 30 * 1000, // 30 seconds
@@ -213,14 +241,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     }
   );
 
-  // Use React Query for users (cached longer)
-  const {
-    data: users = [],
-    isLoading: usersLoading,
-  } = useUsersQuery({
-    staleTime: 5 * 60 * 1000, // 5 minutes
-    cacheTime: 10 * 60 * 1000, // 10 minutes
-  });
+  // Use React Query for users (cached longer) — removed; assignee data comes from task rows
 
   const { data: mySubtasks = [] } = useQuery(
     ['my-subtasks', user?.id],
@@ -237,7 +258,11 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   );
 
   // Extract tasks and pagination from query result
-  const tasks = useMemo(() => tasksData?.tasks || [], [tasksData?.tasks]);
+  const tasks = useMemo(() => {
+    const raw = tasksData?.tasks || [];
+    if (!taskSummaryV2) return raw as Task[];
+    return raw.map((item: any) => mapTaskSummaryToRow(item) as Task);
+  }, [tasksData?.tasks, taskSummaryV2]);
   const pagination = tasksData?.pagination;
   const totalTasks = pagination?.total || 0;
   const totalPages = pagination?.totalPages || Math.ceil(totalTasks / pageSize);
@@ -317,6 +342,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   // Manual refresh function (for refresh button)
   const refreshTasks = useCallback(() => {
     queryClient.invalidateQueries(['tasks']);
+    queryClient.invalidateQueries(['task-summary']);
     queryClient.invalidateQueries(['users']);
   }, [queryClient]);
 
@@ -479,42 +505,16 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     );
   }
 
-  const toggleMeMode = () => {
-    const newMode = !meMode;
-    setMeMode(newMode);
-    localStorage.setItem('taskflow-me-mode', String(newMode));
-  };
-
   return (
-    <div className="flex h-full flex-col bg-slate-50 dark:bg-gradient-to-br dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
-      {/* On mobile, use fixed positioning to match header and search bar */}
-      <div className={`fixed top-[168px] sm:sticky sm:top-0 z-20 left-0 right-0 border-b border-slate-200 dark:border-cyan-500/20 bg-white/80 dark:bg-slate-950/80 backdrop-blur-xl transition-transform duration-300 ${
-        toolbarVisible ? 'translate-y-0' : '-translate-y-full sm:translate-y-0'
-      }`}>
-        <TasksToolbar
-          users={users}
-          showColumnsButton={showColumnsButton}
-          meMode={meMode}
-          onToggleMeMode={toggleMeMode}
-          onRefresh={refreshTasks}
-          isLoading={loading || loadingMore}
-          visibleCount={filteredTasks.length}
-          totalCount={totalTasks}
-          loadedCount={tasks.length}
-          hasMore={hasMore}
-        />
-      </div>
-
-      {/* Scrollable content area - add top padding on mobile to account for fixed toolbar */}
-      <div className="flex-1 overflow-hidden bg-transparent pt-[220px] sm:pt-0">
+    <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-950">
+      <div className="flex-1 overflow-hidden bg-transparent">
         {/* Desktop/Tablet: Single scrollable container for header and body */}
       <div className="hidden flex-1 flex-col sm:flex overflow-hidden">
         <div ref={listContainerRef} className="flex-1 overflow-x-auto overflow-y-auto hide-horizontal-scrollbar" style={{ paddingBottom: totalTasks > 0 ? '50px' : '0' }}>
           {/* Container with min-width for horizontal scrolling */}
-          <div className="min-w-full w-fit rounded-3xl border border-slate-200 dark:border-cyan-500/20 bg-white dark:bg-slate-900/70 shadow-lg dark:shadow-[0_0_40px_rgba(8,145,178,0.35)] backdrop-blur-xl">
-            {/* Header - sticky vertically, scrolls horizontally with content */}
-            <div className="sticky top-0 z-10 border-b border-slate-200 dark:border-cyan-500/30 bg-white dark:bg-slate-950/80 backdrop-blur-xl">
-              <div className="flex items-center px-4 py-3">
+          <div className="min-w-full w-fit border-t border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+            <div className="sticky top-0 z-10 border-b border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+              <div className="flex items-center px-3 py-1.5">
                 {visibleColumns.map((column, index) => {
                   // Use listWidth if available, otherwise fall back to width
                   const columnWidth = column.listWidth ?? column.width;
@@ -576,6 +576,9 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
                 {filteredTasks.map((task) => {
                   const isExpanded = expandedRows.has(task.id);
                   const hasSubtasks = task._count?.subtasks && task._count.subtasks > 0;
+                  const expandedSubtasks =
+                    (taskSummaryV2 ? subtasksByTaskId[task.id] : task.subtasks) ?? [];
+                  const subtasksLoading = subtasksLoadingIds.has(task.id);
                   
                   return (
                     <div key={task.id}>
@@ -589,7 +592,10 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
                       />
                       
                       {/* Subtask Rows (shown when expanded) */}
-                      {isExpanded && hasSubtasks && task.subtasks?.map((subtask) => {
+                      {isExpanded && hasSubtasks && subtasksLoading && (
+                        <div className="px-4 py-2 text-sm text-slate-500">Loading subtasks…</div>
+                      )}
+                      {isExpanded && hasSubtasks && !subtasksLoading && expandedSubtasks.map((subtask) => {
                         // Transform subtask to include parent task's project and latest comment
                         const subtaskWithProject = {
                           ...subtask,
@@ -677,14 +683,27 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
                     <div className="text-right">
                       <span className="text-slate-400">Due</span>
                       <div className="font-medium">
-                        {task.dueDate ? (() => {
+                        {(() => {
+                          const dueDisplay = formatDueDateDisplay(
+                            task.dueDate,
+                            task.dueDateLabel,
+                            task.dueDateUrgency,
+                          );
+                          if (task.dueDateLabel) {
+                            return (
+                              <span className={cn('inline-flex text-xs', dueDisplay.className)}>
+                                {dueDisplay.label}
+                              </span>
+                            );
+                          }
+                          if (!task.dueDate) return '—';
                           try {
                             const date = new Date(task.dueDate);
                             return isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
                           } catch {
                             return '—';
                           }
-                        })() : '—'}
+                        })()}
                       </div>
                     </div>
                     {task.flag && task.flag !== 'NONE' && (
