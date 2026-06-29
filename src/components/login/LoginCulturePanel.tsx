@@ -19,9 +19,10 @@ const LoginCulturePanel = ({ reflection, className = '' }: LoginCulturePanelProp
   return (
     <div className={`relative flex min-h-screen flex-col overflow-hidden bg-slate-900 ${className}`}>
       <img
+        key={reflection.imageUrl}
         src={imageSrc}
         alt=""
-        className="absolute inset-0 z-0 h-full w-full object-cover object-[center_40%] grayscale-[0.3] saturate-[0.8] brightness-[0.92] contrast-[0.95]"
+        className="absolute inset-0 z-0 h-full w-full object-cover object-[center_35%] grayscale-[0.35] saturate-[0.75] brightness-[0.93] contrast-[0.92] transition-opacity duration-500"
         loading="eager"
         fetchpriority="high"
         onError={() => {

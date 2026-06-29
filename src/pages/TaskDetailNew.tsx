@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { format } from 'date-fns';
 import Timeline from '../components/Timeline';
@@ -57,6 +57,7 @@ interface Task {
   subtasksReviewedByUser?: TaskUser | null;
   createdAt: string;
   updatedAt: string;
+  creatorId: string;
   creator: TaskUser;
   assignee?: TaskUser | null;
   department?: TaskDepartment | null;
@@ -71,6 +72,7 @@ interface Task {
   reminderAcknowledgedAt?: string | null;
   lastReminderSentAt?: string | null;
   reminderCount?: number;
+  _count?: { subtasks?: number };
 }
 
 interface TimelineItem {
@@ -377,8 +379,17 @@ const TaskDetailNew = () => {
   const [refreshSubtasks, setRefreshSubtasks] = useState(0);
   const [reviewSubtasksBusy, setReviewSubtasksBusy] = useState(false);
   const [subtasks, setSubtasks] = useState<any[]>([]);
-  const [subtasksLoading, setSubtasksLoading] = useState(false);
+  // Starts true so the lazy-mounted list shows a spinner (not an empty state)
+  // during the brief window between becoming visible and the first fetch resolving.
+  const [subtasksLoading, setSubtasksLoading] = useState(true);
+  // Subtasks are a P1/P2 section (often below the fold): defer loading until the
+  // section scrolls into view so opening a task with a large subtask tree stays fast.
+  const [subtasksVisible, setSubtasksVisible] = useState(false);
+  const subtasksSectionRef = useRef<HTMLDivElement | null>(null);
   const [subtaskPlanningView, setSubtaskPlanningView] = useState<'graph' | 'gantt' | 'risk'>('graph');
+  // Planning charts are a heavy, secondary view: collapsed by default and only
+  // rendered (charts mounted) once the user expands it.
+  const [planningChartsExpanded, setPlanningChartsExpanded] = useState(false);
   const [riskFilter, setRiskFilter] = useState<'all' | 'blocked' | 'slipping' | 'high_impact'>('all');
   const [workingDaysSettings, setWorkingDaysSettings] = useState<OrganizationWorkingDaysSettings>(DEFAULT_WORKING_DAYS_SETTINGS);
   const [dueDateRequestReason, setDueDateRequestReason] = useState('');
@@ -428,7 +439,8 @@ const TaskDetailNew = () => {
     const loadInitial = async () => {
       try {
         setIsLoading(true);
-        await Promise.all([fetchTask(), fetchTimeline(), fetchAttachments(), fetchUsers(), fetchApprovers(), fetchApprovalBucket(), fetchChecklistItems(), fetchDueDateChangeRequests(), fetchSubtasks(), fetchWorkingDaysSettings()]);
+        // Subtasks intentionally excluded here — loaded lazily on section visibility.
+        await Promise.all([fetchTask(), fetchTimeline(), fetchAttachments(), fetchUsers(), fetchApprovers(), fetchApprovalBucket(), fetchChecklistItems(), fetchDueDateChangeRequests(), fetchWorkingDaysSettings()]);
       } finally {
         setIsLoading(false);
       }
@@ -436,12 +448,51 @@ const TaskDetailNew = () => {
     loadInitial();
   }, [id]);
 
-  // Refetch subtasks when refreshSubtasks changes
+  // Reset subtask section state when navigating to a different task.
   useEffect(() => {
-    if (id) {
+    setSubtasksVisible(false);
+    setSubtasks([]);
+    setSubtasksLoading(true);
+  }, [id]);
+
+  // Mark the subtasks section visible once it scrolls near the viewport.
+  // Must wait until the main layout is rendered (isLoading=false); otherwise the
+  // ref is not mounted when task arrives and the observer never attaches.
+  useLayoutEffect(() => {
+    if (subtasksVisible || isLoading || !task) return;
+    const el = subtasksSectionRef.current;
+    if (!el) return;
+
+    const reveal = () => setSubtasksVisible(true);
+
+    // Synchronous check — handles sections already on screen when the page paints.
+    const rect = el.getBoundingClientRect();
+    const margin = 300;
+    if (rect.top < window.innerHeight + margin && rect.bottom > -margin) {
+      reveal();
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          reveal();
+          observer.disconnect();
+        }
+      },
+      { rootMargin: `${margin}px` }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [subtasksVisible, task, isLoading]);
+
+  // Load subtasks only after the section becomes visible; also refetch on demand
+  // (after create/review/delete) but only once the section is in play.
+  useEffect(() => {
+    if (id && subtasksVisible) {
       fetchSubtasks();
     }
-  }, [refreshSubtasks, id]);
+  }, [refreshSubtasks, id, subtasksVisible]);
 
   // Check for action parameter to open Add Approvers modal
   useEffect(() => {
@@ -507,7 +558,10 @@ const TaskDetailNew = () => {
 
   const fetchTask = async () => {
     if (!id) return;
-    const response = await api.get(`/tasks/${id}`);
+    // Overview view: task header + bounded relations only. Comments, attachments
+    // and checklist are loaded lazily via their own endpoints below, so we skip
+    // the unbounded arrays here to keep this first paint fast.
+    const response = await api.get(`/tasks/${id}?view=overview`);
     setTask(response.data);
   };
 
@@ -1745,14 +1799,37 @@ const TaskDetailNew = () => {
             onItemsChange={fetchChecklistItems}
           />
 
-          <SubtaskList
-            parentTaskId={task.id}
-            canManage={canEdit || isAssignee}
-            onSubtaskCreated={() => setRefreshSubtasks(prev => prev + 1)}
-            taskCreatorId={task.creatorId}
-            currentUserId={user?.userId}
-            isAdmin={isAdmin}
-          />
+          <div ref={subtasksSectionRef}>
+            {subtasksVisible ? (
+              <SubtaskList
+                parentTaskId={task.id}
+                canManage={canEdit || isAssignee}
+                onSubtaskCreated={() => setRefreshSubtasks(prev => prev + 1)}
+                taskCreatorId={task.creatorId}
+                currentUserId={user?.userId}
+                isAdmin={isAdmin}
+                subtasks={subtasks}
+                loading={subtasksLoading}
+                workingDaysSettings={workingDaysSettings}
+                onChanged={() => setRefreshSubtasks(prev => prev + 1)}
+              />
+            ) : (
+              <SectionCard
+                title="Subtasks"
+                subtitle={
+                  (task._count?.subtasks ?? 0) > 0
+                    ? `${task._count?.subtasks} subtask${task._count?.subtasks === 1 ? '' : 's'}`
+                    : 'No subtasks'
+                }
+              >
+                <div className="flex items-center justify-center py-6 text-sm text-slate-400 dark:text-slate-500">
+                  {(task._count?.subtasks ?? 0) > 0
+                    ? 'Subtasks load when this section is in view'
+                    : 'No subtasks yet'}
+                </div>
+              </SectionCard>
+            )}
+          </div>
 
           {/* Subtask Planning Charts - for task owners/admin */}
           {canViewPlanningCharts && subtasks.length > 0 && (
@@ -1761,39 +1838,66 @@ const TaskDetailNew = () => {
               subtitle="Dependencies, critical path, and today-aware delay analysis"
               right={(
                 <div className="flex items-center gap-2">
+                  {planningChartsExpanded && (
+                    <>
+                      <button
+                        onClick={() => setSubtaskPlanningView('graph')}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                          subtaskPlanningView === 'graph'
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        Graph
+                      </button>
+                      <button
+                        onClick={() => setSubtaskPlanningView('gantt')}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                          subtaskPlanningView === 'gantt'
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        Gantt
+                      </button>
+                      <button
+                        onClick={() => setSubtaskPlanningView('risk')}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                          subtaskPlanningView === 'risk'
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        Risk
+                      </button>
+                    </>
+                  )}
                   <button
-                    onClick={() => setSubtaskPlanningView('graph')}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                      subtaskPlanningView === 'graph'
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
-                    }`}
+                    onClick={() => setPlanningChartsExpanded((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                    aria-expanded={planningChartsExpanded}
                   >
-                    Graph
-                  </button>
-                  <button
-                    onClick={() => setSubtaskPlanningView('gantt')}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                      subtaskPlanningView === 'gantt'
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
-                    }`}
-                  >
-                    Gantt
-                  </button>
-                  <button
-                    onClick={() => setSubtaskPlanningView('risk')}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                      subtaskPlanningView === 'risk'
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
-                    }`}
-                  >
-                    Risk
+                    <svg
+                      className={`h-4 w-4 transition-transform ${planningChartsExpanded ? 'rotate-180' : ''}`}
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    </svg>
+                    {planningChartsExpanded ? 'Hide' : 'Show'}
                   </button>
                 </div>
               )}
             >
+              {!planningChartsExpanded ? (
+                <button
+                  onClick={() => setPlanningChartsExpanded(true)}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 py-6 text-sm font-medium text-slate-500 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-400 dark:hover:border-indigo-600 dark:hover:text-indigo-300"
+                >
+                  Show planning charts
+                </button>
+              ) : (
               <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-x-auto">
                 {subtaskPlanningView === 'graph' ? (
                   <DependencyGraphView
@@ -1931,6 +2035,7 @@ const TaskDetailNew = () => {
                   </div>
                 )}
               </div>
+              )}
             </SectionCard>
           )}
 

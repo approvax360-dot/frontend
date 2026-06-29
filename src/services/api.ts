@@ -121,8 +121,9 @@ const api = {
     requestQueue.add(() => axiosInstance.request<T>(config)),
   
   // Export tasks to Excel
-  exportTasks: async (): Promise<Blob> => {
+  exportTasks: async (params?: Record<string, unknown>): Promise<Blob> => {
     const response = await axiosInstance.get('/tasks/export', {
+      params,
       responseType: 'blob',
     });
     return response.data;

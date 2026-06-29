@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { useSnackbar } from 'notistack';
 import { useFilterStore } from '../../stores/filterStore';
+import { useProjectStore } from '../../stores/projectStore';
 import { TASK_FLAGS } from '../../types/task';
 import type { TaskFlag } from '../../types/task';
 import ModernCalendar from '../shared/ModernCalendar';
@@ -153,7 +155,80 @@ const TasksToolbar = ({
   const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
   const [departmentsLoading, setDepartmentsLoading] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const { enqueueSnackbar } = useSnackbar();
+  const { selectedProjectId, selectedFolderId } = useProjectStore();
+
+  const buildExportParams = useCallback(() => {
+    const params: Record<string, unknown> = {};
+
+    if (selectedFolderId) {
+      params.folderId = selectedFolderId;
+    } else if (selectedProjectId && selectedProjectId !== 'all') {
+      params.projectId = selectedProjectId;
+    }
+
+    if (selectedStatuses.length > 0) {
+      params.status = selectedStatuses;
+    }
+
+    if (selectedAssignees.length > 0) {
+      params.assigneeId = selectedAssignees;
+    }
+
+    if (selectedDepartments.length > 0) {
+      params.departmentId = selectedDepartments;
+    }
+
+    if (showOverdueOnly) params.showOverdueOnly = 'true';
+    if (showParentRecurringOnly) params.showParentRecurringOnly = 'true';
+    if (showChildTasksOnly) params.showChildTasksOnly = 'true';
+    if (showPendingRemindersOnly) params.showPendingRemindersOnly = 'true';
+
+    if (searchQuery.trim().length > 0) {
+      params.search = searchQuery.trim();
+    }
+
+    if (meMode) {
+      params.meMode = 'true';
+    }
+
+    return params;
+  }, [
+    selectedProjectId,
+    selectedFolderId,
+    selectedStatuses,
+    selectedAssignees,
+    selectedDepartments,
+    showOverdueOnly,
+    showParentRecurringOnly,
+    showChildTasksOnly,
+    showPendingRemindersOnly,
+    searchQuery,
+    meMode,
+  ]);
+
+  const handleExport = useCallback(async () => {
+    try {
+      setIsExporting(true);
+      const blob = await api.exportTasks(buildExportParams());
+      const url = window.URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `ApprovaX360_Tasks_${new Date().toISOString().split('T')[0]}.xlsx`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(anchor);
+      enqueueSnackbar('Tasks exported successfully', { variant: 'success' });
+    } catch (error: any) {
+      console.error('Export error:', error);
+      enqueueSnackbar(error.response?.data?.error || 'Failed to export tasks', { variant: 'error' });
+    } finally {
+      setIsExporting(false);
+    }
+  }, [buildExportParams, enqueueSnackbar]);
 
   // Detect mobile
   useEffect(() => {
@@ -742,6 +817,27 @@ const TasksToolbar = ({
                 </svg>
               </button>
             )}
+            <button
+              type="button"
+              onClick={handleExport}
+              disabled={isExporting}
+              title="Export tasks to Excel"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-3 text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
+            >
+              <svg
+                className={`h-5 w-5 ${isExporting ? 'animate-pulse' : ''}`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+                />
+              </svg>
+            </button>
           </div>
 
           {/* Filter Chips */}
@@ -1314,6 +1410,27 @@ const TasksToolbar = ({
               </svg>
             </button>
           )}
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={isExporting}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
+            title="Export tasks to Excel"
+          >
+            <svg
+              className={`h-4 w-4 ${isExporting ? 'animate-pulse' : ''}`}
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+              />
+            </svg>
+          </button>
           {showColumnsButton && (
             <button
               type="button"

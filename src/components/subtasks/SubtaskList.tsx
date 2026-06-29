@@ -15,6 +15,17 @@ interface SubtaskListProps {
   taskCreatorId?: string;
   currentUserId?: string;
   isAdmin?: boolean;
+  /**
+   * Controlled mode: when `subtasks` is provided, the parent owns the data and
+   * this component renders from props instead of fetching its own copy. This
+   * avoids the duplicate subtasks + working-days requests that happened when
+   * both the page and this list fetched independently. Mutations call
+   * `onChanged` so the parent can refetch.
+   */
+  subtasks?: Subtask[];
+  loading?: boolean;
+  workingDaysSettings?: OrganizationWorkingDaysSettings;
+  onChanged?: () => void;
 }
 
 const SubtaskList: React.FC<SubtaskListProps> = ({ 
@@ -23,22 +34,44 @@ const SubtaskList: React.FC<SubtaskListProps> = ({
   onSubtaskCreated,
   taskCreatorId,
   currentUserId,
-  isAdmin = false
+  isAdmin = false,
+  subtasks: providedSubtasks,
+  loading: providedLoading,
+  workingDaysSettings: providedWorkingDaysSettings,
+  onChanged,
 }) => {
   const navigate = useNavigate();
-  const [subtasks, setSubtasks] = useState<Subtask[]>([]);
-  const [loading, setLoading] = useState(true);
+  const isControlled = providedSubtasks !== undefined;
+  const [internalSubtasks, setInternalSubtasks] = useState<Subtask[]>([]);
+  const [internalLoading, setInternalLoading] = useState(true);
   const [expanded, setExpanded] = useState(true);
-  const [workingDaysSettings, setWorkingDaysSettings] = useState<OrganizationWorkingDaysSettings>(DEFAULT_WORKING_DAYS_SETTINGS);
+  const [internalWorkingDaysSettings, setInternalWorkingDaysSettings] = useState<OrganizationWorkingDaysSettings>(DEFAULT_WORKING_DAYS_SETTINGS);
   const { showToast } = useToast();
-  
+
+  const subtasks = isControlled ? (providedSubtasks as Subtask[]) : internalSubtasks;
+  const loading = isControlled ? (providedLoading ?? false) : internalLoading;
+  const workingDaysSettings = isControlled
+    ? (providedWorkingDaysSettings ?? DEFAULT_WORKING_DAYS_SETTINGS)
+    : internalWorkingDaysSettings;
+
+  // In controlled mode, refreshing is the parent's job.
+  const refresh = () => {
+    if (isControlled) {
+      onChanged?.();
+    } else {
+      loadSubtasks();
+    }
+  };
+
   // Check if user can delete subtasks (admin or task creator only)
   const canDelete = isAdmin || (currentUserId === taskCreatorId);
 
   useEffect(() => {
+    // Controlled mode pulls data from props; skip the self-fetch entirely.
+    if (isControlled) return;
     loadSubtasks();
     loadWorkingDaysSettings();
-  }, [parentTaskId]);
+  }, [parentTaskId, isControlled]);
 
   const resolveWorkingDays = (saturdayWorking: 'none' | 'all' | 'alternate' | '2nd_4th'): number[] => {
     if (saturdayWorking === 'none') return [1, 2, 3, 4, 5, 6];
@@ -54,31 +87,31 @@ const SubtaskList: React.FC<SubtaskListProps> = ({
       const holidayDates = (holidaysResponse.data || []).map((h: any) => h.date).filter(Boolean);
       const saturdayWorking = (saturdayConfigResponse.data?.saturdayWorking || 'all') as
         'none' | 'all' | 'alternate' | '2nd_4th';
-      setWorkingDaysSettings({
+      setInternalWorkingDaysSettings({
         workingDays: resolveWorkingDays(saturdayWorking),
         holidays: holidayDates
       });
     } catch (error) {
       console.error('Failed to load working days settings:', error);
-      setWorkingDaysSettings(DEFAULT_WORKING_DAYS_SETTINGS);
+      setInternalWorkingDaysSettings(DEFAULT_WORKING_DAYS_SETTINGS);
     }
   };
 
   const loadSubtasks = async () => {
     try {
-      setLoading(true);
+      setInternalLoading(true);
       const response = await subtaskAPI.getByParent(parentTaskId);
-      setSubtasks(response.data);
+      setInternalSubtasks(response.data);
     } catch (error: any) {
       console.error('Failed to load subtasks:', error);
       showToast(error.response?.data?.error || 'Failed to load subtasks', 'error');
     } finally {
-      setLoading(false);
+      setInternalLoading(false);
     }
   };
 
   const handleSubtaskCreated = () => {
-    loadSubtasks();
+    refresh();
     if (onSubtaskCreated) {
       onSubtaskCreated();
     }
@@ -88,7 +121,7 @@ const SubtaskList: React.FC<SubtaskListProps> = ({
     try {
       await subtaskAPI.delete(subtaskId);
       showToast('Subtask deleted', 'success');
-      loadSubtasks();
+      refresh();
       if (onSubtaskCreated) {
         onSubtaskCreated(); // Refresh parent task data
       }

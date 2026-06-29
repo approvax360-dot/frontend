@@ -41,12 +41,18 @@ const ApprovalBucket = () => {
   const [allApprovals, setAllApprovals] = useState<ApprovalItem[]>([]);
   const [filteredApprovals, setFilteredApprovals] = useState<ApprovalItem[]>([]);
   const [loading, setLoading] = useState(true);
+  // Background refresh after an action: never blanks the page (see fetchApprovals).
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<FilterStatus>('pending');
   const [showRejectionModal, setShowRejectionModal] = useState(false);
   const [showSuggestChangesModal, setShowSuggestChangesModal] = useState(false);
-  const [selectedItem, setSelectedItem] = useState<{ id: string; type: 'task' | 'document' | 'due_date_change'; requestId?: string } | null>(null);
+  const [showApproveModal, setShowApproveModal] = useState(false);
+  const [selectedItem, setSelectedItem] = useState<{ id: string; type: 'task' | 'document' | 'due_date_change'; requestId?: string; title?: string } | null>(null);
   const [rejectBusy, setRejectBusy] = useState(false);
+  const [approveBusy, setApproveBusy] = useState(false);
+  // Per-approval busy flag so only the acted-on card shows a spinner.
+  const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [suggestChangesText, setSuggestChangesText] = useState('');
   
   // Section expansion state

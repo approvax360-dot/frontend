@@ -11,8 +11,13 @@ interface QueuedRequest {
 class RequestQueue {
   private queue: QueuedRequest[] = [];
   private activeRequests = 0;
-  private maxConcurrent = 3; // Max 3 concurrent requests
-  private minDelay = 200; // Minimum 200ms between requests
+  // Browsers already cap concurrent connections per host (~6). A higher ceiling
+  // here lets dashboards fire their ~13 calls in parallel instead of serially.
+  private maxConcurrent = 8;
+  // No artificial inter-request delay: it added ~2.5s of dead time to dashboards
+  // while masking (not fixing) backend latency. Backpressure now comes from the
+  // server (rate limiter) and the browser's own connection pool.
+  private minDelay = 0;
   private lastRequestTime = 0;
 
   async add<T>(fn: () => Promise<T>): Promise<T> {
