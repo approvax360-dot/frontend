@@ -28,6 +28,7 @@ export function formatDueDateDisplay(
   return { label, className: dueDateUrgencyClass(urgency) };
 }
 
+/** Gate 2 — on by default; set VITE_TASK_SUMMARY_V2=false to roll back. */
 export function isTaskSummaryV2Enabled(): boolean {
-  return import.meta.env.VITE_TASK_SUMMARY_V2 === 'true';
+  return import.meta.env.VITE_TASK_SUMMARY_V2 !== 'false';
 }

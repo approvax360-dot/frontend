@@ -1,7 +1,8 @@
 import type { TaskWorkspaceP0Dto } from '../types/taskWorkspace';
 
+/** Gate 2B — on by default; set VITE_TASK_WORKSPACE_V2=false to roll back. */
 export function isTaskWorkspaceV2Enabled(): boolean {
-  return import.meta.env.VITE_TASK_WORKSPACE_V2 === 'true';
+  return import.meta.env.VITE_TASK_WORKSPACE_V2 !== 'false';
 }
 
 /** Scroll window and AppShell main scroll container to top. */
