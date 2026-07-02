@@ -11,6 +11,8 @@ import { useWorkspaceTasksQuery } from '../../hooks/useWorkspaceTasksQuery';
 import { isTaskSummaryV2Enabled, formatDueDateDisplay } from '../../utils/taskSummary';
 import { mapTaskSummaryToRow } from '../../utils/mapTaskSummaryToRow';
 import subtaskAPI from '../../services/subtaskApi';
+import { isDateOnOrAfter, isDateOnOrBefore } from '../../lib/dates';
+import { isTaskOverdueByDueDate } from '../../lib/taskOverdue';
 
 const cn = (...classes: Array<string | false | null | undefined>) =>
   classes.filter(Boolean).join(' ');
@@ -233,7 +235,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       dueDateFrom: filters.dueDateFrom,
       dueDateTo: filters.dueDateTo,
       search: filters.searchQuery && filters.searchQuery.trim().length > 0 ? filters.searchQuery.trim() : undefined,
-      meMode: meMode || filters.forceMeMode,
+      meMode: meMode,
     },
     {
       staleTime: 30 * 1000, // 30 seconds
@@ -292,8 +294,29 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     }));
   }, [mySubtasks]);
 
+  // See TasksTableView.tsx for rationale: only merge unconditionally-fetched "my
+  // subtasks" into the default, unfiltered view — otherwise unrelated rows break the
+  // "N of N" count shown for an active focus preset/filter.
+  const hasActiveFilterOrPreset =
+    filters.focusPreset !== 'none' ||
+    filters.selectedStatuses.length > 0 ||
+    filters.selectedAssignees.length > 0 ||
+    filters.selectedFlags.length > 0 ||
+    filters.selectedDepartments.length > 0 ||
+    filters.showOverdueOnly ||
+    filters.showParentRecurringOnly ||
+    filters.showChildTasksOnly ||
+    filters.showPendingRemindersOnly ||
+    filters.showNeedsAttentionOnly ||
+    filters.showCompletedThisMonthOnly ||
+    Boolean(filters.startDateFrom) ||
+    Boolean(filters.startDateTo) ||
+    Boolean(filters.dueDateFrom) ||
+    Boolean(filters.dueDateTo) ||
+    Boolean(filters.searchQuery && filters.searchQuery.trim().length > 0);
+
   const combinedTasks = useMemo(() => {
-    if (subtaskRows.length === 0) return tasks;
+    if (subtaskRows.length === 0 || hasActiveFilterOrPreset) return tasks;
 
     const taskIds = new Set(tasks.map((task) => task.id));
     const subtasksByParent = new Map<string, Task[]>();
@@ -324,7 +347,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     }
 
     return merged;
-  }, [tasks, subtaskRows]);
+  }, [tasks, subtaskRows, hasActiveFilterOrPreset]);
 
   // Refetch when filters or project/folder selection changes
   // Skip the initial mount so persisted page is preserved when navigating back
@@ -381,19 +404,8 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   }, []);
 
   // Helper function to check if task is overdue
-  const isTaskOverdue = (task: Task): boolean => {
-    // If task already has overdue status, it's overdue
-    if (task.status === 'overdue') return true;
-    
-    // Otherwise check if due date has passed (and task is not completed)
-    if (!task.dueDate || task.status === 'completed') return false;
-    
-    const dueDate = new Date(task.dueDate);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    dueDate.setHours(0, 0, 0, 0);
-    return dueDate < today;
-  };
+  const isTaskOverdue = (task: Task): boolean =>
+    isTaskOverdueByDueDate(task.dueDate, task.status);
 
   // Apply filters
   const filteredTasks = useMemo(() => {
@@ -405,11 +417,14 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     // Search filter is now handled on the backend, so we don't need to filter here
     // The backend search already filters by title, description, and assignee name
 
-    // Hide completed tasks by default (unless explicitly selected in filter)
+    // Hide completed tasks by default (unless explicitly selected in filter, or the
+    // active focus preset is specifically asking for completed work, e.g. "This month")
     result = result.filter((task) => {
       if (task.status === 'completed') {
-        // Show completed tasks only if explicitly selected in filter
-        return filters.selectedStatuses.length > 0 && filters.selectedStatuses.includes('completed');
+        return (
+          (filters.selectedStatuses.length > 0 && filters.selectedStatuses.includes('completed')) ||
+          filters.showCompletedThisMonthOnly
+        );
       }
       return true;
     });
@@ -455,24 +470,16 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
 
     // Date filters
     if (filters.startDateFrom) {
-      result = result.filter(
-        (task) => task.startDate && task.startDate >= filters.startDateFrom!
-      );
+      result = result.filter((task) => isDateOnOrAfter(task.startDate, filters.startDateFrom));
     }
     if (filters.startDateTo) {
-      result = result.filter(
-        (task) => task.startDate && task.startDate <= filters.startDateTo!
-      );
+      result = result.filter((task) => isDateOnOrBefore(task.startDate, filters.startDateTo));
     }
     if (filters.dueDateFrom) {
-      result = result.filter(
-        (task) => task.dueDate && task.dueDate >= filters.dueDateFrom!
-      );
+      result = result.filter((task) => isDateOnOrAfter(task.dueDate, filters.dueDateFrom));
     }
     if (filters.dueDateTo) {
-      result = result.filter(
-        (task) => task.dueDate && task.dueDate <= filters.dueDateTo!
-      );
+      result = result.filter((task) => isDateOnOrBefore(task.dueDate, filters.dueDateTo));
     }
 
     // When showOverdueOnly: filter to overdue tasks and subtasks (including subtasks overdue by due date)
@@ -498,7 +505,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     return (
       <div className="flex h-full items-center justify-center">
         <div className="text-center">
-          <div className="mb-4 h-12 w-12 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent mx-auto" />
+          <div className="mb-4 h-12 w-12 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
           <p className="text-slate-600 dark:text-slate-400">Loading tasks...</p>
         </div>
       </div>
@@ -506,15 +513,15 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   }
 
   return (
-    <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-950">
+      <div className="flex h-full flex-col bg-surface dark:bg-slate-950">
       <div className="flex-1 overflow-hidden bg-transparent">
         {/* Desktop/Tablet: Single scrollable container for header and body */}
       <div className="hidden flex-1 flex-col sm:flex overflow-hidden">
         <div ref={listContainerRef} className="flex-1 overflow-x-auto overflow-y-auto hide-horizontal-scrollbar" style={{ paddingBottom: totalTasks > 0 ? '50px' : '0' }}>
           {/* Container with min-width for horizontal scrolling */}
-          <div className="min-w-full w-fit border-t border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
-            <div className="sticky top-0 z-10 border-b border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
-              <div className="flex items-center px-3 py-1.5">
+          <div className="min-w-full w-fit border-t border-border-subtle bg-surface-raised dark:bg-slate-900">
+            <div className="sticky top-0 z-10 border-b border-border-subtle bg-surface-raised dark:bg-slate-900">
+              <div className="flex items-center px-4 py-3">
                 {visibleColumns.map((column, index) => {
                   // Use listWidth if available, otherwise fall back to width
                   const columnWidth = column.listWidth ?? column.width;
@@ -534,7 +541,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
                         } : {})
                       }}
                       className={cn(
-                        'px-3 text-left text-xs font-semibold text-slate-700 dark:text-cyan-300/90 uppercase tracking-wider flex-shrink-0',
+                        'px-4 text-left text-caption font-medium text-ink-secondary flex-shrink-0',
                         !isLast && 'border-r border-slate-200 dark:border-[#1E2A38]',
                         isProjectColumn && 'sticky left-0 z-10 bg-white dark:bg-[#0F1A2A]'
                       )}
@@ -643,11 +650,11 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
                 <button
                   key={task.id}
                   onClick={() => navigate(task.isSubtask ? `/subtasks/${task.id}` : `/tasks/${task.id}`)}
-                  className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700/60"
+                  className="w-full rounded-lg border border-border-subtle bg-surface-raised p-4 text-left transition-colors duration-fast hover:bg-surface dark:bg-slate-800"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">
+                      <h3 className="text-title text-ink-primary line-clamp-2">
                         {task.title}
                       </h3>
                       <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 line-clamp-2">

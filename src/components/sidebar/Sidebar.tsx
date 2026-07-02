@@ -21,16 +21,13 @@ const Sidebar = () => {
 
   return (
     <div
-      className={`flex h-full flex-col border-r border-slate-200 bg-white transition-all duration-300 dark:border-slate-700 dark:bg-slate-900 ${
+      className={`flex h-full flex-col border-r border-border-subtle bg-surface-raised transition-all duration-fast dark:bg-slate-900 ${
         isCollapsed ? 'w-16' : 'w-64'
       }`}
     >
-      {/* Header with collapse button */}
-      <div className="flex items-center justify-between border-b border-slate-200 p-4 dark:border-slate-700">
+      <div className="flex items-center justify-between border-b border-border-subtle p-4">
         {!isCollapsed && (
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate pr-2">
-            {organizationName}
-          </h2>
+          <h2 className="truncate pr-2 text-section text-ink-primary">{organizationName}</h2>
         )}
         <button
           onClick={toggleCollapse}

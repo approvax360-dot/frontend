@@ -2,6 +2,22 @@ import { useMemo } from 'react';
 import { useFilterStore } from '../stores/filterStore';
 import { useProjectStore } from '../stores/projectStore';
 
+/** Scope for focus-card bucket counts — project/folder + user Me Mode only (no preset filters). */
+export function useWorkspaceFocusScopeParams() {
+  const filterStore = useFilterStore();
+  const { selectedProjectId, selectedFolderId } = useProjectStore();
+
+  return useMemo(
+    () => ({
+      projectId:
+        selectedProjectId && selectedProjectId !== 'all' ? selectedProjectId : null,
+      folderId: selectedFolderId || null,
+      meMode: filterStore.meMode,
+    }),
+    [selectedProjectId, selectedFolderId, filterStore.meMode],
+  );
+}
+
 /** Shared workspace list/focus filter params. */
 export function useWorkspaceFilterParams() {
   const filterStore = useFilterStore();
@@ -9,7 +25,6 @@ export function useWorkspaceFilterParams() {
 
   return useMemo(() => {
     const statusFilter = filterStore.selectedStatuses.filter((s) => s !== 'overdue');
-    const effectiveMeMode = filterStore.meMode || filterStore.forceMeMode;
 
     return {
       projectId:
@@ -34,7 +49,7 @@ export function useWorkspaceFilterParams() {
         filterStore.searchQuery && filterStore.searchQuery.trim().length > 0
           ? filterStore.searchQuery.trim()
           : undefined,
-      meMode: effectiveMeMode,
+      meMode: filterStore.meMode,
     };
   }, [
     selectedProjectId,
@@ -50,7 +65,6 @@ export function useWorkspaceFilterParams() {
     filterStore.dueDateTo,
     filterStore.searchQuery,
     filterStore.meMode,
-    filterStore.forceMeMode,
   ]);
 }
 

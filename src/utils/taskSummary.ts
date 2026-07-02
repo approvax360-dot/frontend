@@ -1,8 +1,9 @@
 import type { DueDateUrgency } from '../types/taskSummary';
 
 const URGENCY_CLASSES: Record<DueDateUrgency, string> = {
-  overdue:
-    'font-semibold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 px-2 py-0.5 rounded-md',
+  // Overdue now renders as the actual due date, bold + red — no badge/pill — so it
+  // reads as "the date itself is urgent" rather than a generic "Overdue" label.
+  overdue: 'font-bold text-red-600 dark:text-red-400',
   today:
     'font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-md',
   tomorrow:

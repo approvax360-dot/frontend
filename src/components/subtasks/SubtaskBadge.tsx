@@ -5,58 +5,32 @@ interface SubtaskBadgeProps {
   size?: 'sm' | 'md' | 'lg';
 }
 
+const SIZE_CLASSES = {
+  sm: 'text-[11px] px-2 py-0.5',
+  md: 'text-xs px-2.5 py-1',
+  lg: 'text-sm px-3 py-1',
+};
+
+// Dot + muted pill — mirrors the main task status indicator so subtasks read
+// as part of the same visual language, not a separate louder component.
+const STATUS_CONFIG: Record<SubtaskBadgeProps['status'], { dot: string; label: string }> = {
+  pending: { dot: 'bg-slate-400 dark:bg-slate-500', label: 'Pending' },
+  in_progress: { dot: 'bg-amber-400', label: 'In Progress' },
+  completed: { dot: 'bg-emerald-400', label: 'Completed' },
+  blocked: { dot: 'bg-rose-400', label: 'Blocked' },
+};
+
 const SubtaskBadge: React.FC<SubtaskBadgeProps> = ({ status, size = 'md' }) => {
-  const sizeClasses = {
-    sm: 'text-xs px-2 py-0.5',
-    md: 'text-sm px-2.5 py-1',
-    lg: 'text-base px-3 py-1.5'
-  };
-
-  const statusConfig = {
-    pending: {
-      bg: 'bg-gray-100 dark:bg-gray-700',
-      text: 'text-gray-700 dark:text-gray-300',
-      icon: '○',
-      label: 'Pending'
-    },
-    in_progress: {
-      bg: 'bg-blue-100 dark:bg-blue-900/30',
-      text: 'text-blue-700 dark:text-blue-400',
-      icon: '●',
-      label: 'In Progress'
-    },
-    completed: {
-      bg: 'bg-green-100 dark:bg-green-900/30',
-      text: 'text-green-700 dark:text-green-400',
-      icon: '✓',
-      label: 'Completed'
-    },
-    blocked: {
-      bg: 'bg-amber-100 dark:bg-amber-900/30',
-      text: 'text-amber-700 dark:text-amber-400',
-      icon: '🔒',
-      label: 'Blocked'
-    }
-  };
-
-  const config = statusConfig[status];
+  const config = STATUS_CONFIG[status];
 
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full font-medium ${config.bg} ${config.text} ${sizeClasses[size]}`}
+      className={`inline-flex items-center gap-1.5 rounded-full bg-slate-100 font-medium text-slate-600 dark:bg-slate-800/80 dark:text-slate-300 ${SIZE_CLASSES[size]}`}
     >
-      <span>{config.icon}</span>
-      <span>{config.label}</span>
+      <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${config.dot}`} aria-hidden />
+      {config.label}
     </span>
   );
 };
 
 export default SubtaskBadge;
-
-
-
-
-
-
-
-

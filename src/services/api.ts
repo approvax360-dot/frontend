@@ -152,6 +152,7 @@ const api = {
 
   // Executive Dashboard APIs
   executive: {
+    getSnapshot: () => api.get('/executive/snapshot'),
     getSlaSummary: () => api.get('/executive/sla-summary'),
     getOrgHealthSummary: () => api.get('/executive/org-health-summary'),
     getExecutionFlow: (params?: { scope?: string; departmentId?: string; period?: number }) =>

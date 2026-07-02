@@ -2,9 +2,11 @@ export interface ModuleItem {
   name: string;
   path: string;
   icon?: string;
-  badge?: string | number; // 'pending' for dynamic count, or number
+  badge?: string | number;
   roles?: string[];
 }
+
+export type ModuleGroup = 'work' | 'operations';
 
 export interface Module {
   id: string;
@@ -14,67 +16,78 @@ export interface Module {
   items: ModuleItem[];
   roles?: string[];
   defaultExpanded?: boolean;
+  group: ModuleGroup;
 }
+
+export const MODULE_GROUP_LABELS: Record<ModuleGroup, string> = {
+  work: 'Work',
+  operations: 'Operations',
+};
 
 export const sidebarConfig = {
   modules: [
     {
       id: 'personal',
       name: 'Personal Planner',
-      icon: '📌',
+      icon: 'pin',
       defaultPath: '/my-tasks',
       defaultExpanded: false,
+      group: 'work',
       items: [
-        { name: 'Personal Planner', path: '/my-tasks', icon: '📌' },
-        { name: 'My Rhythm', path: '/my-performance', icon: '📈' },
+        { name: 'Personal Planner', path: '/my-tasks', icon: 'pin' },
+        { name: 'My Rhythm', path: '/my-performance', icon: 'chart' },
       ],
     },
     {
       id: 'tasks',
       name: 'Tasks',
-      icon: '📋',
+      icon: 'tasks',
       defaultPath: '/workspace',
       defaultExpanded: true,
+      group: 'work',
       items: [
-        { name: 'All Tasks', path: '/workspace', icon: '📋' },
-        { name: 'Approval Bucket', path: '/approval-bucket', icon: '✓', badge: 'approvalBucket' },
-        { name: 'Reminders', path: '/reminders', icon: '🔔', badge: 'reminders' },
-        { name: 'Resubmission', path: '/resubmission', icon: '🔄', badge: 'resubmission' },
-        { name: 'Waiting On', path: '/waiting-on', icon: '⏳', badge: 'waitingOn' },
+        { name: 'All Tasks', path: '/workspace', icon: 'tasks' },
+        { name: 'Approval Bucket', path: '/approval-bucket', icon: 'check', badge: 'approvalBucket' },
+        { name: 'Reminders', path: '/reminders', icon: 'bell', badge: 'reminders' },
+        { name: 'Resubmission', path: '/resubmission', icon: 'refresh', badge: 'resubmission' },
+        { name: 'Waiting On', path: '/waiting-on', icon: 'clock', badge: 'waitingOn' },
       ],
     },
     {
       id: 'documents',
       name: 'Meetings & Documents',
-      icon: '📄',
+      icon: 'document',
       defaultPath: '/documents',
       defaultExpanded: false,
+      group: 'work',
       items: [
-        { name: 'All Documents', path: '/documents', icon: '📄' },
-        { name: 'Meeting Invites', path: '/documents/invitations', icon: '📨', badge: 'meetingInvites' },
-        { name: 'Drafts', path: '/documents?status=draft', icon: '✏️' },
-        { name: 'Submitted for Approval', path: '/documents?status=submitted', icon: '📤' },
-        { name: 'Changes Requested', path: '/documents?status=changes_requested', icon: '↩️' },
-        { name: 'Approved', path: '/documents?status=approved', icon: '✅' },
+        { name: 'All Documents', path: '/documents', icon: 'document' },
+        { name: 'Meeting Invites', path: '/documents/invitations', icon: 'mail', badge: 'meetingInvites' },
+        { name: 'Drafts', path: '/documents?status=draft', icon: 'edit' },
+        { name: 'Submitted for Approval', path: '/documents?status=submitted', icon: 'upload' },
+        { name: 'Changes Requested', path: '/documents?status=changes_requested', icon: 'undo' },
+        { name: 'Approved', path: '/documents?status=approved', icon: 'check-circle' },
       ],
     },
     {
       id: 'infodesk',
       name: 'InfoDesk',
-      icon: '📢',
+      icon: 'megaphone',
       defaultPath: '/infodesk',
       defaultExpanded: false,
+      group: 'work',
       items: [
-        { name: 'Inbox', path: '/infodesk', icon: '📥' },
-        { name: 'Create Info', path: '/infodesk/create', icon: '➕' },
+        { name: 'Inbox', path: '/infodesk', icon: 'inbox' },
+        { name: 'Create Info', path: '/infodesk/create', icon: 'plus' },
       ],
     },
     {
       id: 'finance',
       name: 'Finance',
-      icon: '💰',
+      icon: 'finance',
       defaultPath: '/finance',
       defaultExpanded: false,
+      group: 'operations',
       items: [
         { name: 'Cheques', path: '/reception/cheques', roles: ['reception', 'admin'] },
         { name: 'Create Cheque', path: '/cheques/new', roles: ['accounts', 'director', 'admin'] },
@@ -84,15 +97,16 @@ export const sidebarConfig = {
     {
       id: 'executive',
       name: 'Executive View',
-      icon: '📊',
+      icon: 'executive',
       defaultPath: '/workspace/executive',
       defaultExpanded: true,
+      group: 'operations',
       items: [
-        { 
-          name: 'Control Tower', 
-          path: '/workspace/executive', 
-          icon: '📊',
-          roles: ['admin', 'director', 'cfo', 'hod']
+        {
+          name: 'Control Tower',
+          path: '/workspace/executive',
+          icon: 'executive',
+          roles: ['admin', 'director', 'cfo', 'hod'],
         },
       ],
       roles: ['admin', 'director', 'cfo', 'hod'],
@@ -100,60 +114,51 @@ export const sidebarConfig = {
     {
       id: 'admin',
       name: 'Admin',
-      icon: '⚙️',
+      icon: 'settings',
       defaultPath: '/admin/dashboard',
       defaultExpanded: false,
+      group: 'operations',
       items: [
-        { name: 'Dashboard', path: '/admin/dashboard', icon: '📊', roles: ['admin'] },
-        { name: 'Admin Panel', path: '/admin/panel', icon: '👥', roles: ['admin'] },
-        { name: 'Templates', path: '/admin/templates', icon: '📝', roles: ['admin'] },
+        { name: 'Dashboard', path: '/admin/dashboard', icon: 'executive', roles: ['admin'] },
+        { name: 'Admin Panel', path: '/admin/panel', icon: 'users', roles: ['admin'] },
+        { name: 'Templates', path: '/admin/templates', icon: 'template', roles: ['admin'] },
       ],
       roles: ['admin'],
     },
   ] as Module[],
-  
+
   quickAccess: {
     enabled: true,
     maxItems: 10,
     showRecent: true,
   },
-  
+
   workspaces: {
     enabled: true,
     showFolders: true,
     maxProjects: 50,
   },
-  
+
   settings: {
     items: [
-      { id: 'profile', name: 'Profile Settings', icon: '👤', path: '/settings/profile' },
-      { id: 'preferences', name: 'Preferences', icon: '⚙️', path: '/settings/preferences' },
+      { id: 'profile', name: 'Profile Settings', icon: 'users', path: '/settings/profile' },
+      { id: 'preferences', name: 'Preferences', icon: 'settings', path: '/settings/preferences' },
     ],
   },
 };
 
-// Helper function to filter modules by user role
 export const getModulesForUser = (userRole?: string): Module[] => {
   return sidebarConfig.modules.filter((module) => {
-    // If module has no role restriction, show to all
     if (!module.roles || module.roles.length === 0) return true;
-    // If user has no role, don't show restricted modules
     if (!userRole) return false;
-    // Check if user role matches
     return module.roles.includes(userRole);
   });
 };
 
-// Helper function to filter module items by user role
 export const getModuleItemsForUser = (module: Module, userRole?: string): ModuleItem[] => {
   return module.items.filter((item) => {
-    // If item has no role restriction, show to all
     if (!item.roles || item.roles.length === 0) return true;
-    // If user has no role, don't show restricted items
     if (!userRole) return false;
-    // Check if user role matches
     return item.roles.includes(userRole);
   });
 };
-
-

@@ -3,7 +3,7 @@ import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import {
   buildWorkspaceApiParams,
-  useWorkspaceFilterParams,
+  useWorkspaceFocusScopeParams,
 } from './useWorkspaceFilterParams';
 
 export interface WorkspaceFocusDto {
@@ -16,7 +16,7 @@ export interface WorkspaceFocusDto {
 
 export function useWorkspaceFocusQuery(): UseQueryResult<WorkspaceFocusDto, Error> {
   const { user, isAuthenticated } = useAuth();
-  const scopeParams = useWorkspaceFilterParams();
+  const scopeParams = useWorkspaceFocusScopeParams();
 
   return useQuery(
     ['workspace-focus', user?.id, scopeParams],

@@ -23,11 +23,16 @@ const RiskAlertsPanel = ({
   }> = [];
 
   // Alert 1: Overdue tasks > 5 days
-  if (overdue?.tasks?.some((t: any) => t.overdueBy > 5)) {
-    const criticalOverdue = overdue.tasks.filter((t: any) => t.overdueBy > 5);
+  const criticalOverdueFromTasks = overdue?.tasks?.filter((t: any) => t.overdueBy > 5) ?? [];
+  const hasCriticalOverdue =
+    criticalOverdueFromTasks.length > 0 ||
+    (overdue?.count > 0 && overdue?.topSeverity === 'critical');
+  if (hasCriticalOverdue) {
+    const criticalCount =
+      criticalOverdueFromTasks.length > 0 ? criticalOverdueFromTasks.length : overdue.count;
     alerts.push({
       id: 'overdue-critical',
-      title: `${criticalOverdue.length} tasks overdue by more than 5 days`,
+      title: `${criticalCount} tasks overdue by more than 5 days`,
       message: 'These tasks require immediate attention',
       severity: 'critical',
       type: 'overdue',

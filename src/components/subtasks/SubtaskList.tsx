@@ -144,97 +144,74 @@ const SubtaskList: React.FC<SubtaskListProps> = ({
 
   if (loading) {
     return (
-      <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-        <div className="flex items-center justify-center p-6">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-indigo-400 border-t-transparent" />
-        </div>
-      </section>
+      <div className="flex items-center justify-center py-6">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-violet-400 border-t-transparent" />
+      </div>
     );
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-      {/* Header */}
-      <header className="border-b border-slate-100 px-3 py-2 sm:px-6 sm:py-4 dark:border-slate-700">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3 flex-1 min-w-0">
-            <button
-              onClick={() => setExpanded(!expanded)}
-              className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition flex-shrink-0"
-            >
-              <svg 
-                className={`w-5 h-5 transition-transform ${expanded ? 'rotate-90' : ''}`} 
-                fill="none" 
-                stroke="currentColor" 
-                viewBox="0 0 24 24"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
-            <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
-              Subtasks
-            </h2>
-            {totalCount > 0 && (
-              <span className="text-sm text-slate-500 dark:text-slate-400 hidden sm:inline">
-                {completedCount} of {totalCount} completed ({progressPercentage.toFixed(0)}%)
-              </span>
-            )}
-          </div>
-          
-          {canManage && (
-            <button
-              onClick={() => navigate(`/tasks/${parentTaskId}/subtasks/create`)}
-              className="px-3 py-1.5 sm:px-4 sm:py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors flex items-center gap-2 text-sm font-medium flex-shrink-0"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-              </svg>
-              <span className="hidden sm:inline">Create Subtask</span>
-              <span className="sm:hidden">Create</span>
-            </button>
+    <div>
+      {/* Header — matches the dense, borderless eyebrow style used across the page */}
+      <div className="flex items-center justify-between gap-2">
+        <button
+          onClick={() => setExpanded(!expanded)}
+          className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition"
+        >
+          <svg
+            className={`h-3 w-3 transition-transform ${expanded ? 'rotate-90' : ''}`}
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+          </svg>
+          Subtasks
+          {totalCount > 0 && (
+            <span className="font-normal normal-case text-slate-400">
+              ({completedCount}/{totalCount} · {progressPercentage.toFixed(0)}%)
+            </span>
           )}
-        </div>
-        
-        {/* Progress bar */}
-        {totalCount > 0 && (
-          <div className="mt-3">
-            <div className="flex items-center justify-between mb-1 sm:hidden">
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                {completedCount} / {totalCount} ({progressPercentage.toFixed(0)}%)
-              </span>
-            </div>
-            <div className="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-2">
-              <div
-                className="bg-indigo-600 h-2 rounded-full transition-all duration-300"
-                style={{ width: `${progressPercentage}%` }}
-              />
-            </div>
-          </div>
+        </button>
+
+        {canManage && (
+          <button
+            onClick={() => navigate(`/tasks/${parentTaskId}/subtasks/create`)}
+            className="flex-shrink-0 text-xs font-medium text-violet-600 hover:text-violet-800 dark:text-violet-400 dark:hover:text-violet-200 transition"
+          >
+            + Create subtask
+          </button>
         )}
-      </header>
+      </div>
+
+      {/* Progress bar — thin, matches Checklist's */}
+      {totalCount > 0 && (
+        <div className="mt-2 h-0.5 w-full rounded-full bg-slate-100 dark:bg-slate-800/80">
+          <div
+            className="h-0.5 rounded-full bg-emerald-500 dark:bg-emerald-600/70 transition-all duration-300"
+            style={{ width: `${progressPercentage}%` }}
+          />
+        </div>
+      )}
 
       {/* Subtasks list */}
       {expanded && (
-        <div className="px-3 py-2 sm:px-6 sm:py-6">
+        <div className="mt-3">
           {subtasks.length === 0 ? (
-            <div className="text-center py-8">
-              <svg 
-                className="w-16 h-16 mx-auto text-slate-400 dark:text-slate-600 mb-4"
-                fill="none" 
-                stroke="currentColor" 
-                viewBox="0 0 24 24"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-              </svg>
-              <p className="text-slate-500 dark:text-slate-400 mb-2 font-medium">No subtasks yet</p>
+            <div>
+              <p className="text-sm text-slate-400 dark:text-slate-500">No subtasks yet</p>
               {canManage && (
-                <p className="text-sm text-slate-400 dark:text-slate-500">
-                  Break down this task into smaller, manageable subtasks
-                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/tasks/${parentTaskId}/subtasks/create`)}
+                  className="mt-1 text-sm font-medium text-violet-600 hover:text-violet-800 dark:text-violet-400 dark:hover:text-violet-200 transition"
+                >
+                  + Create first subtask
+                </button>
               )}
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {subtasks.map((subtask) => (
                 <SubtaskCard 
                   key={subtask.id} 
@@ -250,7 +227,7 @@ const SubtaskList: React.FC<SubtaskListProps> = ({
           )}
         </div>
       )}
-    </section>
+    </div>
   );
 };
 

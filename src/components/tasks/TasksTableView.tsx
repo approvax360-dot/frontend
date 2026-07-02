@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { format } from 'date-fns';
 import {
   createColumnHelper,
   flexRender,
@@ -25,9 +26,10 @@ import api from '../../services/api';
 import subtaskAPI from '../../services/subtaskApi';
 import type { TaskFlag } from '../../types/task';
 import ModernCalendar from '../shared/ModernCalendar';
-
-const cn = (...classes: Array<string | false | null | undefined>) =>
-  classes.filter(Boolean).join(' ');
+import { cn } from '../../lib/cn';
+import { isDateOnOrAfter, isDateOnOrBefore } from '../../lib/dates';
+import { isTaskOverdueByDueDate } from '../../lib/taskOverdue';
+import StatusBadge, { STATUS_LABELS as BADGE_STATUS_LABELS } from '../ui/StatusBadge';
 
 // Helper function to generate page numbers with ellipsis
 const getPageNumbers = (currentPage: number, totalPages: number): (number | string)[] => {
@@ -112,6 +114,8 @@ type TaskRow = {
   latestComment?: { id: string; content: string; createdAt: string; user: { id: string; name: string; email: string } } | null;
   _count?: {
     subtasks?: number;
+    comments?: number;
+    attachments?: number;
   };
   subtasks?: Array<{
     id: string;
@@ -155,23 +159,8 @@ type UserOption = { id: string; name: string; email: string };
 const columnHelper = createColumnHelper<TaskRow>();
 
 const STATUS_LABELS: Record<string, string> = {
-  open: 'Open',
-  in_progress: 'In Progress',
+  ...BADGE_STATUS_LABELS,
   pending_review: 'Pending Review',
-  pending_approval: 'Pending Approval',
-  completed: 'Completed',
-  overdue: 'Overdue',
-  rejected: 'Rejected',
-};
-
-const STATUS_BADGE_CLASSES: Record<string, string> = {
-  open: 'bg-slate-700/70 text-slate-200',
-  in_progress: 'bg-amber-300 text-slate-900',
-  pending_review: 'bg-orange-400 text-slate-900',
-  pending_approval: 'bg-violet-300 text-slate-900',
-  completed: 'bg-emerald-300 text-emerald-900',
-  overdue: 'bg-red-500 text-white',
-  rejected: 'bg-rose-400 text-white',
 };
 
 const FLAG_LABELS: Record<TaskFlag, string> = {
@@ -185,7 +174,7 @@ const FLAG_LABELS: Record<TaskFlag, string> = {
 const SpinnerMini = ({ className = '' }: { className?: string }) => (
   <span
     className={cn(
-      'inline-block h-4 w-4 animate-spin rounded-full border-2 border-cyan-400/80 border-t-transparent',
+      'inline-block h-4 w-4 animate-spin rounded-full border-2 border-primary/60 border-t-transparent',
       className
     )}
   />
@@ -363,193 +352,193 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onStatusChange, isE
     onStatusChange(newStatus);
   };
 
+  const commentCount = task._count?.comments ?? 0;
+  const attachmentCount = task._count?.attachments ?? 0;
+  const hasMetadata = !!hasSubtasks || commentCount > 0 || attachmentCount > 0;
+
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-1.5">
-        {/* Expand/Collapse Button for subtasks */}
-        {hasSubtasks ? (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleExpand?.();
-            }}
-            className="flex-shrink-0 p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors"
-            title={isExpanded ? 'Collapse subtasks' : 'Expand subtasks'}
-          >
-            <svg
-              className={cn(
-                'w-4 h-4 text-slate-600 dark:text-slate-400 transition-transform',
-                isExpanded && 'rotate-90'
-              )}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
-        ) : (
-          <div className="w-6 flex-shrink-0" /> // Spacer for alignment
-        )}
-        
-        {/* Checkbox for completion - controlled by task.status */}
-        {canEdit && onStatusChange && (
-          <input
-            type="checkbox"
-            checked={isCompleted}
-            onChange={handleCheckboxChange}
-            disabled={busy}
-            className={cn(
-              'h-4 w-4 rounded border-slate-300 text-purple-600 focus:ring-purple-500 focus:ring-2 cursor-pointer',
-              'dark:border-slate-600 dark:bg-slate-700',
-              isCompleted && 'bg-purple-600 border-purple-600',
-              busy && 'opacity-50 cursor-not-allowed'
-            )}
-          />
-        )}
-        {/* Recurring task icons (existing) */}
-        {isRecurring && !isChildTask && (
-          <span
-            className="inline-flex items-center justify-center rounded-full bg-cyan-100 dark:bg-cyan-900/30 px-1.5 py-0.5 flex-shrink-0"
-            title={`Parent recurring task (${task.recurrenceType})`}
-          >
-            <span className="text-xs font-semibold text-cyan-600 dark:text-cyan-400">P</span>
-          </span>
-        )}
-        {isChildTask && (
-          <span
-            className="inline-flex items-center justify-center rounded-full bg-cyan-100 dark:bg-cyan-900/30 p-1 flex-shrink-0"
-            title="Recurring task instance"
-          >
-            <svg
-              className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-              />
-            </svg>
-          </span>
-        )}
-        
-        {/* Bell icon for pending reminder */}
-        {hasPendingReminder && (
-          <span
-            className="inline-flex items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/30 px-1.5 py-0.5 flex-shrink-0"
-            title="Reminder pending acknowledgment"
-          >
-            <svg
-              className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
-              />
-            </svg>
-          </span>
-        )}
-        <input
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          onFocus={() => setIsFocused(true)}
-          onBlur={handleCommit}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.currentTarget.blur();
-            }
-            if (event.key === 'Escape') {
-              setValue(task.title);
-              event.currentTarget.blur();
-            }
+    <div className="flex min-w-0 items-center gap-1.5">
+      {/* Expand/Collapse Button for subtasks */}
+      {hasSubtasks ? (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleExpand?.();
           }}
-          disabled={!canEdit || busy}
+          className="flex-shrink-0 p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors"
+          title={isExpanded ? 'Collapse subtasks' : 'Expand subtasks'}
+        >
+          <svg
+            className={cn(
+              'w-4 h-4 text-slate-500 dark:text-slate-400 transition-transform',
+              isExpanded && 'rotate-90'
+            )}
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+      ) : (
+        <div className="w-6 flex-shrink-0" />
+      )}
+      
+      {/* Checkbox for completion - controlled by task.status */}
+      {canEdit && onStatusChange && (
+        <input
+          type="checkbox"
+          checked={isCompleted}
+          onChange={handleCheckboxChange}
+          disabled={busy}
           className={cn(
-            'w-full rounded-md border border-transparent bg-transparent text-sm font-medium text-slate-900 dark:text-slate-100 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
-            !isFocused && 'truncate',
-            (!canEdit || busy) && 'cursor-not-allowed opacity-70',
-            isCompleted && 'line-through text-slate-500 dark:text-slate-400'
+            'h-4 w-4 flex-shrink-0 rounded border-slate-300 text-purple-600 focus:ring-purple-500 focus:ring-2 cursor-pointer',
+            'dark:border-slate-600 dark:bg-slate-700',
+            isCompleted && 'bg-purple-600 border-purple-600',
+            busy && 'opacity-50 cursor-not-allowed'
           )}
-          placeholder="Task title"
         />
-        {busy && <SpinnerMini />}
-        {!busy && justSaved && <CheckMini />}
-        
-        {/* Subtask badge */}
-        {hasSubtasks && (
-          <span className="flex-shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400">
-            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-            </svg>
-            {task._count?.subtasks}
-          </span>
+      )}
+      {/* Recurring task icons (existing) */}
+      {isRecurring && !isChildTask && (
+        <span
+          className="inline-flex items-center justify-center rounded-full bg-primary-muted px-1.5 py-0.5 flex-shrink-0"
+          title={`Parent recurring task (${task.recurrenceType})`}
+        >
+          <span className="text-caption font-medium text-primary">P</span>
+        </span>
+      )}
+      {isChildTask && (
+        <span
+          className="inline-flex items-center justify-center rounded-full bg-primary-muted p-1 flex-shrink-0"
+          title="Recurring task instance"
+        >
+          <svg
+            className="h-3.5 w-3.5 text-primary"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={2}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+            />
+          </svg>
+        </span>
+      )}
+      
+      {/* Bell icon for pending reminder */}
+      {hasPendingReminder && (
+        <span
+          className="inline-flex items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/30 px-1.5 py-0.5 flex-shrink-0"
+          title="Reminder pending acknowledgment"
+        >
+          <svg
+            className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={2}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+            />
+          </svg>
+        </span>
+      )}
+
+      <input
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onFocus={() => setIsFocused(true)}
+        onBlur={handleCommit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.currentTarget.blur();
+          }
+          if (event.key === 'Escape') {
+            setValue(task.title);
+            event.currentTarget.blur();
+          }
+        }}
+        disabled={!canEdit || busy}
+        title={task.title}
+        className={cn(
+          'min-w-0 flex-1 rounded-md border border-transparent bg-transparent text-title text-ink-primary focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/30',
+          !isFocused && 'truncate',
+          (!canEdit || busy) && 'cursor-not-allowed opacity-70',
+          isCompleted && 'line-through text-slate-500 dark:text-slate-400'
         )}
-        
-        {isChildTask && task.startDate && (
-          <span className="ml-1 text-xs text-slate-500 dark:text-slate-400 font-normal flex-shrink-0">
-            ({(() => {
-              try {
-                const date = new Date(task.startDate);
-                if (isNaN(date.getTime())) return '';
-                return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-              } catch {
-                return '';
-              }
-            })()})
-          </span>
-        )}
-      </div>
+        placeholder="Task title"
+      />
+      {busy && <SpinnerMini />}
+      {!busy && justSaved && <CheckMini />}
+      
+      {isChildTask && task.startDate && (
+        <span className="flex-shrink-0 text-secondary text-ink-secondary font-normal">
+          ({(() => {
+            try {
+              const date = new Date(task.startDate);
+              if (isNaN(date.getTime())) return '';
+              return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+            } catch {
+              return '';
+            }
+          })()})
+        </span>
+      )}
+
+      {/* Metadata — own group, never compresses the title */}
+      {hasMetadata && (
+        <div className="flex flex-shrink-0 items-center gap-3 pl-2 text-secondary text-ink-caption">
+          {hasSubtasks && (
+            <span className="inline-flex items-center gap-1" title={`${task._count?.subtasks} subtask(s)`}>
+              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+              </svg>
+              {task._count?.subtasks}
+            </span>
+          )}
+          {commentCount > 0 && (
+            <span className="inline-flex items-center gap-1" title={`${commentCount} comment(s)`}>
+              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+              </svg>
+              {commentCount}
+            </span>
+          )}
+          {attachmentCount > 0 && (
+            <span className="inline-flex items-center gap-1" title={`${attachmentCount} attachment(s)`}>
+              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+              </svg>
+              {attachmentCount}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 };
 
 type StatusCellProps = {
   task: TaskRow;
-  canEdit: boolean;
   busy: boolean;
   justSaved: boolean;
-  onChange: (value: string) => void;
 };
 
-const StatusCell = ({ task, canEdit, busy, justSaved, onChange }: StatusCellProps) => {
-  // Check if task is overdue by due date OR has overdue status
-  const overdue = task.status === 'overdue' || isTaskOverdue(task);
-  const displayStatus = overdue ? 'overdue' : task.status;
-  
+const StatusCell = ({ task, busy, justSaved }: StatusCellProps) => {
+  const statusLabel = task.status === 'approved' ? 'completed' : task.status;
+  const displayLabel =
+    statusLabel === 'completed' ? 'Completed' : statusLabel.replace(/_/g, ' ');
+
   return (
     <div className="flex items-center gap-2">
-      {canEdit ? (
-        <select
-          value={task.status}
-          onChange={(event) => onChange(event.target.value)}
-          disabled={busy}
-          className={cn(
-            'rounded-lg border border-transparent bg-white dark:bg-slate-800/60 px-3 py-1.5 text-sm font-medium text-slate-900 dark:text-slate-100 transition focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
-            busy && 'cursor-not-allowed opacity-60'
-          )}
-        >
-          {Object.entries(STATUS_LABELS)
-            .filter(([value]) => value !== 'overdue') // Exclude overdue from selectable options
-            .map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-        </select>
-      ) : (
-        <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-semibold', STATUS_BADGE_CLASSES[displayStatus] || STATUS_BADGE_CLASSES.open)}>
-          {STATUS_LABELS[displayStatus] || displayStatus}
-        </span>
-      )}
+      <StatusBadge status={statusLabel} label={displayLabel} />
       {busy && <SpinnerMini />}
       {!busy && justSaved && <CheckMini />}
     </div>
@@ -579,7 +568,7 @@ const AssigneeCell = ({
       onChange={(event) => onChange(event.target.value || null)}
       disabled={!canEdit || busy}
       className={cn(
-        'w-full rounded-lg border border-transparent bg-white dark:bg-slate-800/60 px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 transition hover:bg-slate-50 dark:hover:bg-slate-800 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
+        'w-full rounded-lg border border-transparent bg-white dark:bg-slate-800/60 px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 transition hover:bg-slate-50 dark:hover:bg-slate-800 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/30',
         (!canEdit || busy) && 'cursor-not-allowed opacity-60'
       )}
     >
@@ -612,7 +601,7 @@ const FlagCell = ({ task, canEdit, busy, justSaved, onChange }: FlagCellProps) =
         onChange={(event) => onChange(event.target.value as TaskFlag)}
         disabled={!canEdit || busy}
         className={cn(
-          'rounded-lg border border-transparent bg-white dark:bg-slate-800/60 px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 transition focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400',
+          'rounded-lg border border-transparent bg-white dark:bg-slate-800/60 px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 transition focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/30',
           (!canEdit || busy) && 'cursor-not-allowed opacity-60'
         )}
       >
@@ -636,20 +625,9 @@ type DueDateCellProps = {
   onChange: (value: string | null) => void;
 };
 
-// Helper function to check if task is overdue
-// Checks both: 1) if task has overdue status, 2) if due date has passed
-const isTaskOverdue = (task: TaskRow): boolean => {
-  // If task already has overdue status, it's overdue
-  if (task.status === 'overdue') return true;
-  
-  // Otherwise check if due date has passed (and task is not completed)
-  if (!task.dueDate || task.status === 'completed') return false;
-  const dueDate = new Date(task.dueDate);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  dueDate.setHours(0, 0, 0, 0);
-  return dueDate < today;
-};
+// Helper — delegates to shared overdue rules (excludes pending approval, etc.)
+const isTaskOverdue = (task: TaskRow): boolean =>
+  isTaskOverdueByDueDate(task.dueDate, task.status);
 
 const DueDateCell = ({ task, canEdit, busy, justSaved, onChange }: DueDateCellProps) => {
   const { user } = useAuth();
@@ -701,9 +679,9 @@ const DueDateCell = ({ task, canEdit, busy, justSaved, onChange }: DueDateCellPr
           excludeHolidays={true}
         />
       </div>
-      {overdue && !task.dueDateLabel && (
-        <span className="inline-flex items-center rounded-full bg-red-100 dark:bg-red-900/30 px-2 py-0.5 text-xs font-semibold text-red-700 dark:text-red-300">
-          Overdue
+      {overdue && !task.dueDateLabel && dateValue && (
+        <span className="text-xs font-bold text-red-600 dark:text-red-400">
+          {format(dateValue, 'MMM d, yyyy')}
         </span>
       )}
       {busy && <SpinnerMini />}
@@ -856,7 +834,7 @@ const TasksTableView = () => {
       dueDateFrom: filterStore.dueDateFrom,
       dueDateTo: filterStore.dueDateTo,
       search: filterStore.searchQuery && filterStore.searchQuery.trim().length > 0 ? filterStore.searchQuery.trim() : undefined,
-      meMode: meMode || filterStore.forceMeMode,
+      meMode: meMode,
     },
     {
       staleTime: 30 * 1000, // 30 seconds
@@ -968,8 +946,31 @@ const TasksTableView = () => {
     }));
   }, [mySubtasks]);
 
+  // "My subtasks" are fetched unconditionally (independent of the active focus
+  // preset/filters) so they can be nested under their parent task in the default,
+  // unfiltered view. When any filter or focus preset is active, injecting these
+  // unrelated rows would silently break the "N of N" count the user is relying on,
+  // so we only merge them into the unfiltered view.
+  const hasActiveFilterOrPreset =
+    filterStore.focusPreset !== 'none' ||
+    filterStore.selectedStatuses.length > 0 ||
+    filterStore.selectedAssignees.length > 0 ||
+    filterStore.selectedFlags.length > 0 ||
+    filterStore.selectedDepartments.length > 0 ||
+    filterStore.showOverdueOnly ||
+    filterStore.showParentRecurringOnly ||
+    filterStore.showChildTasksOnly ||
+    filterStore.showPendingRemindersOnly ||
+    filterStore.showNeedsAttentionOnly ||
+    filterStore.showCompletedThisMonthOnly ||
+    Boolean(filterStore.startDateFrom) ||
+    Boolean(filterStore.startDateTo) ||
+    Boolean(filterStore.dueDateFrom) ||
+    Boolean(filterStore.dueDateTo) ||
+    Boolean(filterStore.searchQuery && filterStore.searchQuery.trim().length > 0);
+
   const combinedTasks = useMemo(() => {
-    if (subtaskRows.length === 0) return tasks;
+    if (subtaskRows.length === 0 || hasActiveFilterOrPreset) return tasks;
 
     const taskIds = new Set(tasks.map((task) => task.id));
     const subtasksByParent = new Map<string, TaskRow[]>();
@@ -1000,7 +1001,7 @@ const TasksTableView = () => {
     }
 
     return merged;
-  }, [tasks, subtaskRows]);
+  }, [tasks, subtaskRows, hasActiveFilterOrPreset]);
 
 
   // Toolbar auto-hide/show on scroll
@@ -1146,8 +1147,13 @@ const TasksTableView = () => {
     } = filterStore;
 
     return combinedTasks.filter((task) => {
-      // Hide completed tasks by default (unless explicitly selected in filter)
-      if (task.status === 'completed' && !selectedStatuses.includes('completed')) {
+      // Hide completed tasks by default (unless explicitly selected in filter, or the
+      // active focus preset is specifically asking for completed work, e.g. "This month")
+      if (
+        task.status === 'completed' &&
+        !selectedStatuses.includes('completed') &&
+        !filterStore.showCompletedThisMonthOnly
+      ) {
         return false;
       }
       
@@ -1197,10 +1203,14 @@ const TasksTableView = () => {
         }
         if (!selectedFlags.includes(flagKey)) return false;
       }
-      if (startDateFrom && task.startDate && task.startDate < startDateFrom) return false;
-      if (startDateTo && task.startDate && task.startDate > startDateTo) return false;
-      if (dueDateFrom && task.dueDate && task.dueDate < dueDateFrom) return false;
-      if (dueDateTo && task.dueDate && task.dueDate > dueDateTo) return false;
+      if (startDateFrom && task.startDate && !isDateOnOrAfter(task.startDate, startDateFrom)) {
+        return false;
+      }
+      if (startDateTo && task.startDate && !isDateOnOrBefore(task.startDate, startDateTo)) {
+        return false;
+      }
+      if (dueDateFrom && !isDateOnOrAfter(task.dueDate, dueDateFrom)) return false;
+      if (dueDateTo && !isDateOnOrBefore(task.dueDate, dueDateTo)) return false;
       
       // When showOverdueOnly: filter to overdue tasks and subtasks (including subtasks overdue by due date)
       if (showOverdueOnly) {
@@ -1388,10 +1398,8 @@ const TasksTableView = () => {
           return (
             <StatusCell
               task={task}
-              canEdit={!!task.canEdit}
               busy={busy}
               justSaved={!!justSaved}
-              onChange={(next) => updateStatus(task.id, next)}
             />
           );
         },
@@ -1652,7 +1660,7 @@ const TasksTableView = () => {
               <button
                 type="button"
                 onClick={() => navigate(detailUrl)}
-                className="rounded-full border border-slate-600/70 bg-slate-800/40 p-2 text-slate-300 transition hover:border-cyan-400 hover:text-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-400/70"
+                className="rounded-full border border-border-subtle bg-surface p-2 text-ink-secondary transition-colors duration-fast hover:bg-surface-raised hover:text-ink-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
                 title="View details"
               >
                 <ViewIcon />
@@ -1663,7 +1671,7 @@ const TasksTableView = () => {
                   onClick={() => navigate(`/tasks/${task.id}/edit`)}
                   disabled={!task.canEdit}
                   className={cn(
-                    'rounded-full border border-slate-600/70 bg-slate-800/40 p-2 text-slate-300 transition hover:border-cyan-400 hover:text-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-400/70',
+                    'rounded-full border border-border-subtle bg-surface p-2 text-ink-secondary transition-colors duration-fast hover:bg-surface-raised hover:text-ink-primary focus:outline-none focus:ring-2 focus:ring-primary/30',
                     !task.canEdit && 'cursor-not-allowed opacity-50'
                   )}
                   title={task.canEdit ? 'Edit task' : "You don't have permission to edit this task"}
@@ -1735,7 +1743,7 @@ const TasksTableView = () => {
   const rowVirtualizer = useVirtualizer({
     count: table.getRowModel().rows.length,
     getScrollElement: () => tableContainerRef.current,
-    estimateSize: () => 40,
+    estimateSize: () => 48,
     overscan: 12,
   });
 
@@ -1779,7 +1787,7 @@ const TasksTableView = () => {
     return (
       <div className="flex h-full items-center justify-center bg-slate-50 dark:bg-slate-900">
         <div className="flex flex-col items-center gap-3">
-          <SpinnerMini className="h-6 w-6 border-4 border-cyan-500/60" />
+          <SpinnerMini className="h-6 w-6 border-4 border-primary/60" />
           <p className="text-sm text-slate-400">Loading tasks…</p>
         </div>
       </div>
@@ -1793,38 +1801,31 @@ const TasksTableView = () => {
           {filteredTasks.map((task) => (
             <div
               key={task.id}
-              className="rounded-2xl border border-slate-700 bg-slate-800/60 p-4 shadow-lg shadow-cyan-900/20 transition-all duration-200 hover:border-cyan-500/50 hover:shadow-cyan-900/30"
+              className="rounded-lg border border-border-subtle bg-surface-raised p-4 transition-colors duration-fast hover:bg-surface dark:bg-slate-800"
             >
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">{task.title}</h3>
-                  <p className="text-xs text-slate-500">{task.project?.name ?? '—'}</p>
+                  <h3 className="text-body font-medium text-ink-primary">{task.title}</h3>
+                  <p className="text-caption text-ink-caption">{task.project?.name ?? '—'}</p>
                 </div>
-                <span
-                  className={cn(
-                    'inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-wide',
-                    STATUS_BADGE_CLASSES[task.status] ?? 'bg-slate-700/70 text-slate-200'
-                  )}
-                >
-                  {STATUS_LABELS[task.status] ?? task.status}
-                </span>
+                <StatusBadge status={task.status} />
               </div>
 
-              <dl className="mt-4 grid grid-cols-2 gap-3 text-sm text-slate-300">
+              <dl className="mt-4 grid grid-cols-2 gap-3 text-secondary text-ink-secondary">
                 <div>
-                  <dt className="text-xs uppercase tracking-wide text-slate-500">Assignee</dt>
+                  <dt className="text-caption text-ink-caption">Assignee</dt>
                   <dd>{task.assignee?.name ?? 'Unassigned'}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs uppercase tracking-wide text-slate-500">Due</dt>
+                  <dt className="text-caption text-ink-caption">Due</dt>
                   <dd>{formatDate(task.dueDate) || '—'}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs uppercase tracking-wide text-slate-500">Flag</dt>
+                  <dt className="text-caption text-ink-caption">Flag</dt>
                   <dd>{FLAG_LABELS[(task.flag ?? 'NONE') as TaskFlag]}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs uppercase tracking-wide text-slate-500">Updated</dt>
+                  <dt className="text-caption text-ink-caption">Updated</dt>
                   <dd>{formatDate(task.updatedAt)}</dd>
                 </div>
               </dl>
@@ -1833,7 +1834,7 @@ const TasksTableView = () => {
                 <button
                   type="button"
                   onClick={() => navigate(task.isSubtask ? `/subtasks/${task.id}` : `/tasks/${task.id}`)}
-                  className="rounded-xl border border-slate-600/70 bg-slate-800/40 px-3 py-1.5 text-sm text-slate-200 transition hover:border-cyan-400 hover:text-cyan-300"
+                  className="rounded-md border border-border-subtle bg-surface px-3 py-2 text-secondary text-ink-secondary transition-colors duration-fast hover:bg-surface-raised"
                 >
                   View
                 </button>
@@ -1843,7 +1844,7 @@ const TasksTableView = () => {
                     onClick={() => navigate(`/tasks/${task.id}/edit`)}
                     disabled={!task.canEdit}
                     className={cn(
-                      'rounded-xl border border-slate-600/70 bg-slate-800/40 px-3 py-1.5 text-sm text-slate-200 transition hover:border-cyan-400 hover:text-cyan-300',
+                      'rounded-md border border-border-subtle bg-surface px-3 py-2 text-secondary text-ink-secondary transition-colors duration-fast hover:bg-surface-raised',
                       !task.canEdit && 'cursor-not-allowed opacity-60'
                     )}
                   >
@@ -1918,9 +1919,9 @@ const TasksTableView = () => {
                         onDragOver={(event) => event.preventDefault()}
                         onDrop={() => handleHeaderDrop(columnId)}
                         className={cn(
-                          'group relative select-none border-r border-slate-200 dark:border-slate-700 last:border-r-0 px-3 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:text-cyan-400/90 transition',
-                          dragColumnId === columnId && 'bg-slate-100 dark:bg-slate-800/80',
-                          isProjectColumn && 'sticky left-0 z-10 bg-white dark:bg-[#0F1A2A]'
+                          'group relative select-none px-4 py-3 text-left text-caption font-medium text-ink-secondary transition-colors duration-fast',
+                          dragColumnId === columnId && 'bg-surface dark:bg-slate-800/80',
+                          isProjectColumn && 'sticky left-0 z-10 bg-surface-raised dark:bg-surface-table'
                         )}
                       >
                         {header.isPlaceholder ? null : (
@@ -1938,7 +1939,7 @@ const TasksTableView = () => {
                               asc: '▲',
                               desc: '▼',
                             }[header.column.getIsSorted() as string] && (
-                              <span className="text-[10px] text-cyan-300">
+                              <span className="text-caption text-primary">
                                 {{
                                   asc: '▲',
                                   desc: '▼',
@@ -1989,7 +1990,7 @@ const TasksTableView = () => {
                           draggable={false}
                           aria-hidden
                         >
-                          <div className="absolute right-0 top-1/2 h-10 w-0.5 -translate-y-1/2 bg-slate-500/60 group-hover:bg-cyan-400 group-hover:w-1 transition-all" />
+                          <div className="absolute right-0 top-1/2 h-10 w-0.5 -translate-y-1/2 bg-border-subtle group-hover:bg-primary transition-colors duration-fast" />
                         </div>
                       </th>
                     );
@@ -2018,7 +2019,7 @@ const TasksTableView = () => {
                     <tr
                       ref={(node) => rowVirtualizer.measureElement(node)}
                       data-index={virtualRow.index}
-                      className="group transition-all duration-200 bg-white dark:bg-[#0F1A2A] hover:bg-slate-50 dark:hover:bg-slate-900/90 border-b border-slate-200 dark:border-[#1E2A38] hover:border-slate-300 dark:hover:border-cyan-400/70 shadow-none dark:hover:shadow-[0_0_30px_rgba(8,145,178,0.45)]"
+                      className="group border-b border-border-subtle bg-surface-raised transition-[background-color,box-shadow] duration-fast hover:bg-surface hover:shadow-[0_1px_3px_rgba(15,23,42,0.06)] dark:bg-surface-table dark:hover:bg-slate-900/90 dark:hover:shadow-[0_1px_3px_rgba(0,0,0,0.35)]"
                     >
                       {row.getVisibleCells().map((cell) => {
                         const isProjectColumn = cell.column.id === 'project';
@@ -2026,8 +2027,8 @@ const TasksTableView = () => {
                           <td 
                             key={cell.id} 
                             className={cn(
-                              'px-3 py-1.5 align-middle border-r border-slate-200 dark:border-slate-700 last:border-r-0 text-xs',
-                              isProjectColumn && 'sticky left-0 z-10 bg-white dark:bg-[#0F1A2A]'
+                              'px-4 py-3 align-middle text-secondary',
+                              isProjectColumn && 'sticky left-0 z-10 bg-surface-raised dark:bg-surface-table'
                             )}
                             style={{ 
                               width: `${cell.column.getSize()}px`, 
@@ -2048,7 +2049,7 @@ const TasksTableView = () => {
                     {/* Subtask Rows (shown when expanded) */}
                     {isExpanded && hasSubtasks && subtasksLoading && (
                       <tr>
-                        <td colSpan={table.getAllColumns().length} className="px-4 py-2 text-sm text-slate-500">
+                        <td colSpan={table.getAllColumns().length} className="px-4 py-3 text-sm text-slate-500">
                           Loading subtasks…
                         </td>
                       </tr>
@@ -2095,20 +2096,7 @@ const TasksTableView = () => {
                                 </div>
                               );
                             } else if (column.id === 'status') {
-                              content = (
-                                <span className={cn(
-                                  'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold',
-                                  STATUS_BADGE_CLASSES[subtask.status] || 'bg-slate-100 text-slate-700'
-                                )}>
-                                  <span className={cn(
-                                    'h-1.5 w-1.5 rounded-full',
-                                    subtask.status === 'completed' ? 'bg-emerald-600' :
-                                    subtask.status === 'in_progress' ? 'bg-amber-500' :
-                                    subtask.status === 'blocked' ? 'bg-rose-500' : 'bg-slate-400'
-                                  )} />
-                                  {STATUS_LABELS[subtask.status] || subtask.status}
-                                </span>
-                              );
+                              content = <StatusBadge status={subtask.status} />;
                             } else if (column.id === 'assignee') {
                               content = (
                                 <span className="text-sm text-slate-600 dark:text-slate-400">
@@ -2197,7 +2185,7 @@ const TasksTableView = () => {
                               <td 
                                 key={`${subtask.id}-${column.id}`}
                                 className={cn(
-                                  'px-4 py-2.5 border-r border-slate-200 dark:border-[#1E2A38] last:border-r-0',
+                                  'px-4 py-3',
                                   isProjectColumn && 'sticky left-0 z-10 bg-slate-50 dark:bg-slate-900/50'
                                 )}
                                 style={{ 
@@ -2232,7 +2220,7 @@ const TasksTableView = () => {
           {loadingMore && (
             <div className="flex justify-center items-center py-4 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
               <div className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
-                <div className="h-4 w-4 border-2 border-cyan-600 border-t-transparent rounded-full animate-spin"></div>
+                <div className="h-4 w-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
                 <span>Loading more tasks...</span>
               </div>
             </div>
@@ -2338,7 +2326,7 @@ const TasksTableView = () => {
                       disabled={loading || loadingMore}
                       className={`min-w-[24px] h-6 px-1.5 text-[10px] sm:text-xs rounded border font-medium transition-colors ${
                         isActive
-                          ? 'bg-cyan-600 text-white border-cyan-600 shadow-sm'
+                          ? 'bg-primary text-white border-primary shadow-sm'
                           : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed'
                       }`}
                     >

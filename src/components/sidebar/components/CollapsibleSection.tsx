@@ -25,19 +25,19 @@ const CollapsibleSection = ({
     <div className={className}>
       <button
         onClick={onToggle}
-        className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+        className="flex w-full items-center justify-between rounded-md px-3 py-2.5 text-left text-body font-medium text-ink-secondary transition-colors duration-fast hover:bg-surface-raised hover:text-ink-primary"
         aria-expanded={isExpanded}
         aria-controls={`section-${id}`}
       >
         <div className="flex items-center gap-2 flex-1 min-w-0">
           {icon && (
-            <span className="flex-shrink-0 text-base" aria-hidden="true">
-              {icon}
+            <span className="flex-shrink-0 text-ink-secondary" aria-hidden="true">
+              {typeof icon === 'string' ? icon : icon}
             </span>
           )}
           <span className="truncate">{title}</span>
           {badge !== undefined && badge !== null && (
-            <span className="ml-auto flex-shrink-0 rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400">
+            <span className="ml-auto flex-shrink-0 rounded-full bg-surface px-2 py-0.5 text-caption font-medium text-ink-secondary dark:bg-slate-800">
               {badge}
             </span>
           )}

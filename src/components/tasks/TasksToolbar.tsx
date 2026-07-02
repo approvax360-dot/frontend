@@ -55,14 +55,16 @@ const DropdownCaret = ({ open }: { open: boolean }) => (
   </svg>
 );
 
+const MAX_VISIBLE_FILTER_CHIPS = 8;
+
 const FilterChip = ({ label, onRemove }: { label: string; onRemove: () => void }) => (
   <button
     type="button"
     onClick={onRemove}
-    className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-slate-600/60 bg-white dark:bg-slate-800/60 px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 shadow-sm shadow-slate-900/40 transition hover:border-cyan-500 dark:hover:border-cyan-400 hover:text-cyan-600 dark:hover:text-cyan-200 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+    className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-caption font-medium text-ink-secondary transition-colors duration-fast hover:bg-surface-raised hover:text-ink-primary focus:outline-none focus:ring-2 focus:ring-primary/30 dark:bg-slate-800"
   >
     {label}
-    <span className="text-slate-500 dark:text-slate-400">✕</span>
+    <span className="text-ink-caption">✕</span>
   </button>
 );
 
@@ -949,17 +951,26 @@ const TasksToolbar = ({
           {/* Filter Chips */}
           {hasFilters && (
             <div className="flex flex-wrap items-center gap-2">
-              {filterChips.map((chip) => (
+              {filterChips.slice(0, MAX_VISIBLE_FILTER_CHIPS).map((chip) => (
                 <FilterChip key={chip.key} label={chip.label} onRemove={chip.remove} />
               ))}
+              {filterChips.length > MAX_VISIBLE_FILTER_CHIPS && (
+                <span className="rounded-full bg-surface px-3 py-1 text-caption font-medium text-ink-caption dark:bg-slate-800">
+                  +{filterChips.length - MAX_VISIBLE_FILTER_CHIPS} more
+                </span>
+              )}
             </div>
           )}
         </>
       ) : (
         /* Desktop Layout - Keep existing */
         <>
-          <div className="overflow-x-auto">
-          <div className={`flex min-w-max items-center ${filtersOnly || compact ? 'gap-1.5 px-3 py-1' : 'gap-3 px-4 py-3'}`}>
+          {/* Compact/embedded (workspace bar) toolbar wraps instead of scrolling
+              horizontally, since `overflow-x-auto` clips vertically-positioned dropdown
+              popups (Quick Filters, Status, etc.) — CSS treats a non-visible overflow-x
+              as forcing overflow-y to `auto` too, cropping anything below the row. */}
+          <div className={filtersOnly || compact ? 'overflow-visible' : 'overflow-x-auto'}>
+          <div className={`flex items-center ${filtersOnly || compact ? 'flex-wrap gap-2 px-4 py-1.5' : 'min-w-max gap-3 px-4 py-3'}`}>
               {!hideSearch && (
               <div className="relative w-56 shrink-0 overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/70">
                 <input
@@ -986,9 +997,9 @@ const TasksToolbar = ({
               )}
 
           <div
-            className={`flex flex-wrap items-center gap-1.5 ${
+            className={`flex flex-wrap items-center gap-2 ${
               compact
-                ? 'rounded-xl border border-slate-200 bg-slate-50/90 px-2 py-1 dark:border-slate-700 dark:bg-slate-800/50'
+                ? 'rounded-lg bg-surface px-2 py-0.5 dark:bg-slate-800/50'
                 : ''
             }`}
           >
@@ -1539,10 +1550,15 @@ const TasksToolbar = ({
           </div>
 
       {hasFilters && (
-      <div className={`flex flex-wrap items-center gap-1.5 ${filtersOnly ? 'px-3 pb-1' : 'px-4 pb-2'}`}>
-        {filterChips.map((chip) => (
+      <div className={`flex flex-wrap items-center gap-2 ${filtersOnly ? 'px-4 pb-2' : 'px-4 pb-2'}`}>
+        {filterChips.slice(0, MAX_VISIBLE_FILTER_CHIPS).map((chip) => (
           <FilterChip key={chip.key} label={chip.label} onRemove={chip.remove} />
         ))}
+        {filterChips.length > MAX_VISIBLE_FILTER_CHIPS && (
+          <span className="rounded-full bg-surface px-3 py-1 text-caption font-medium text-ink-caption dark:bg-slate-800">
+            +{filterChips.length - MAX_VISIBLE_FILTER_CHIPS} more
+          </span>
+        )}
         {hasFilters && (
           <button
             type="button"

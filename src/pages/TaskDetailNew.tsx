@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+﻿import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { format } from 'date-fns';
+import { format, formatDistanceToNowStrict } from 'date-fns';
 import { useQueryClient } from 'react-query';
 import Timeline from '../components/Timeline';
 import api from '../services/api';
@@ -132,15 +132,177 @@ const SectionCard = ({
         )}
       </div>
       <div className="ml-4 flex items-center gap-2 flex-shrink-0">
-        {/* Status on desktop only */}
         {status && <div className="hidden sm:block">{status}</div>}
-        {/* Right content (Edit icon) */}
         {right}
       </div>
     </header>
     <div className="px-3 py-2 sm:px-6 sm:py-6">{children}</div>
   </section>
 );
+
+const SectionLabel = ({ children }: { children: React.ReactNode }) => (
+  <p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">{children}</p>
+);
+
+// Metadata grid cell — thin uppercase label, bold value. Emphasis controls
+// visual weight so Assignee/Due Date (high) read stronger than Folder/Reminder (low).
+const MetaCell = ({
+  label,
+  children,
+  emphasis = 'normal',
+  className = '',
+}: {
+  label: string;
+  children: React.ReactNode;
+  emphasis?: 'high' | 'normal' | 'low';
+  className?: string;
+}) => (
+  <div className={className}>
+    <p className="text-[11px] font-normal uppercase tracking-wider text-slate-400">{label}</p>
+    <div
+      className={`mt-0.5 ${
+        emphasis === 'high'
+          ? 'text-[15px] font-semibold text-slate-900 dark:text-slate-100'
+          : emphasis === 'low'
+            ? 'text-[13px] font-medium text-slate-500 dark:text-slate-400'
+            : 'text-sm font-semibold text-slate-700 dark:text-slate-200'
+      }`}
+    >
+      {children}
+    </div>
+  </div>
+);
+
+type DueTone = 'overdue' | 'today' | 'tomorrow' | 'upcoming' | 'none';
+
+const DUE_TONE_CLASSES: Record<DueTone, string> = {
+  overdue: 'text-red-600 dark:text-red-400',
+  today: 'text-amber-700 dark:text-amber-300',
+  tomorrow: 'text-orange-600 dark:text-orange-400',
+  upcoming: 'text-slate-900 dark:text-slate-100',
+  none: 'text-slate-400 dark:text-slate-500',
+};
+
+// Human-readable due date — "Overdue by 3 days" communicates urgency far better
+// than a raw date. Falls back to a formatted date once far enough in the future.
+const humanizeDueDate = (dueDate?: string | null, status?: string): { label: string; tone: DueTone } => {
+  if (!dueDate) return { label: 'No due date', tone: 'none' };
+  const due = new Date(dueDate);
+  if (isNaN(due.getTime())) return { label: 'No due date', tone: 'none' };
+  if (status === 'completed') return { label: format(due, 'MMM d, yyyy'), tone: 'none' };
+
+  due.setHours(0, 0, 0, 0);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diffDays = Math.round((due.getTime() - today.getTime()) / 86400000);
+
+  if (status === 'overdue' || diffDays < 0) {
+    const days = Math.abs(diffDays);
+    return { label: `Overdue by ${days} day${days === 1 ? '' : 's'}`, tone: 'overdue' };
+  }
+  if (diffDays === 0) return { label: 'Due today', tone: 'today' };
+  if (diffDays === 1) return { label: 'Due tomorrow', tone: 'tomorrow' };
+  if (diffDays <= 7) return { label: `Due in ${diffDays} days`, tone: 'upcoming' };
+  return { label: `Due ${format(due, 'MMM d')}`, tone: 'upcoming' };
+};
+
+// Merge the status pill + approval badge into one clear headline instead of two
+// overlapping labels (e.g. "Rejected" + "rejected"). Only surfaces NEW information.
+const approvalStatusContext = (approvalStatus?: string | null, status?: string): string | null => {
+  if (!approvalStatus || approvalStatus === 'none') return null;
+  if (approvalStatus.startsWith('waiting_on_')) {
+    const name = approvalStatus
+      .replace('waiting_on_', '')
+      .split('_')
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ');
+    return `Waiting on ${name}`;
+  }
+  if (approvalStatus === 'rejected' || status === 'rejected') return 'Waiting for your changes';
+  if (approvalStatus === 'partial') return 'Partially approved';
+  if (approvalStatus === 'approved' && status !== 'completed') return 'Approved';
+  return null;
+};
+
+type JourneyNodeState = 'done' | 'current' | 'upcoming' | 'return';
+
+interface JourneyNode {
+  key: string;
+  name: string;
+  role: string;
+  state: JourneyNodeState;
+}
+
+// TaskJourney — the product's identity: workflow movement + backward accountability.
+// Shows where a task originated, who holds it now, who approves next, and how it
+// returns to the initiator. Built from existing approvers + task creator/assignee.
+const TaskJourney = ({
+  initiator,
+  currentHolder,
+  approvers,
+  status,
+}: {
+  initiator: { name: string };
+  currentHolder?: { id?: string; name: string } | null;
+  approvers: any[];
+  status: string;
+}) => {
+  const sorted = [...approvers].sort((a, b) => (a.levelOrder ?? 0) - (b.levelOrder ?? 0));
+  const isComplete = status === 'completed';
+
+  const nodes: JourneyNode[] = [];
+  nodes.push({ key: 'initiator', name: initiator.name, role: 'Initiator', state: 'done' });
+
+  // Current holder (assignee) if distinct from initiator and there is active work.
+  if (currentHolder?.name && currentHolder.name !== initiator.name && !isComplete) {
+    nodes.push({ key: 'holder', name: currentHolder.name, role: 'Working now', state: 'current' });
+  }
+
+  const currentApproverIdx = sorted.findIndex((a) => a.status === 'pending');
+  sorted.forEach((a, idx) => {
+    const name = a.approver?.name || 'Approver';
+    let state: JourneyNodeState = 'upcoming';
+    if (a.status === 'approved') state = 'done';
+    else if (a.status === 'rejected' || a.status === 'changes_requested') state = 'return';
+    else if (idx === currentApproverIdx && !isComplete) state = 'current';
+    nodes.push({ key: `apr-${a.id ?? idx}`, name, role: `Approval L${a.levelOrder ?? idx + 1}`, state });
+  });
+
+  // Backward accountability: the task returns to the initiator on completion.
+  nodes.push({
+    key: 'return',
+    name: initiator.name,
+    role: isComplete ? 'Returned · Closed' : 'Returns here',
+    state: isComplete ? 'done' : 'return',
+  });
+
+  const dotClass = (s: JourneyNodeState) =>
+    s === 'done' ? 'bg-emerald-500'
+    : s === 'current' ? 'bg-violet-500 ring-2 ring-violet-100 dark:ring-violet-900/40'
+    : s === 'return' ? 'bg-slate-300 dark:bg-slate-600'
+    : 'bg-slate-200 dark:bg-slate-700';
+
+  const nameClass = (s: JourneyNodeState) =>
+    s === 'current' ? 'text-violet-600 dark:text-violet-300 font-medium'
+    : s === 'done' ? 'text-slate-500 dark:text-slate-400'
+    : 'text-slate-400 dark:text-slate-500';
+
+  // Minimal, git-history style single line — context, not a feature. No box,
+  // no background, no header — just dots and names the eye can skim in passing.
+  return (
+    <div className="flex items-center gap-1 overflow-x-auto text-[12px]" title="Task journey">
+      {nodes.map((node, idx) => (
+        <div key={node.key} className="flex items-center gap-1 flex-shrink-0">
+          {idx > 0 && <span className="text-slate-300 dark:text-slate-600" aria-hidden>&rsaquo;</span>}
+          <span className={`h-1.5 w-1.5 rounded-full flex-shrink-0 ${dotClass(node.state)}`} aria-hidden />
+          <span className={`leading-none truncate max-w-[100px] ${nameClass(node.state)}`} title={`${node.name} · ${node.role}`}>
+            {node.name}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+};
 
 const priorityLabel = (flag?: string | null) => {
   if (!flag || flag === 'NONE') return 'None';
@@ -336,6 +498,92 @@ const parseReminderSummary = (type?: string | null, frequency?: number, reminder
   return baseText;
 };
 
+// Relative time for attachment/comment rows — "2 hours ago", "Yesterday", falling
+// back to an absolute date once far enough in the past to stay glanceable.
+const formatRelativeTime = (value?: string | null): string => {
+  if (!value) return '—';
+  try {
+    const date = new Date(value);
+    if (isNaN(date.getTime())) return '—';
+    const now = new Date();
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    const isYesterday =
+      date.getDate() === yesterday.getDate() &&
+      date.getMonth() === yesterday.getMonth() &&
+      date.getFullYear() === yesterday.getFullYear();
+    if (isYesterday) return 'Yesterday';
+    const diffDays = (now.getTime() - date.getTime()) / 86400000;
+    if (diffDays < 7) return formatDistanceToNowStrict(date, { addSuffix: true });
+    return format(date, 'MMM d, yyyy');
+  } catch {
+    return '—';
+  }
+};
+
+const formatFileSize = (bytes?: number | null): string => {
+  if (!bytes || bytes <= 0) return '';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let size = bytes;
+  let unitIndex = 0;
+  while (size >= 1024 && unitIndex < units.length - 1) {
+    size /= 1024;
+    unitIndex++;
+  }
+  return `${size.toFixed(size < 10 && unitIndex > 0 ? 1 : 0)} ${units[unitIndex]}`;
+};
+
+type AttachmentKind = 'image' | 'pdf' | 'sheet' | 'doc' | 'generic';
+
+const getAttachmentKind = (filename: string, mimeType?: string | null): AttachmentKind => {
+  const ext = filename.split('.').pop()?.toLowerCase() || '';
+  if (mimeType?.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) return 'image';
+  if (mimeType?.includes('pdf') || ext === 'pdf') return 'pdf';
+  if (mimeType?.includes('sheet') || mimeType?.includes('excel') || ['xls', 'xlsx', 'csv'].includes(ext)) return 'sheet';
+  if (mimeType?.includes('word') || ['doc', 'docx'].includes(ext)) return 'doc';
+  return 'generic';
+};
+
+const ATTACHMENT_ICON_STYLES: Record<AttachmentKind, string> = {
+  image: 'bg-violet-50 text-violet-600 dark:bg-violet-900/20 dark:text-violet-400',
+  pdf: 'bg-red-50 text-red-500 dark:bg-red-900/20 dark:text-red-400',
+  sheet: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400',
+  doc: 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400',
+  generic: 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500',
+};
+
+// Compact document icon, color-coded by file kind — same silhouette throughout
+// so the row reads as a clean list, not a grid of mismatched icons.
+const AttachmentIcon = ({ kind, className = '' }: { kind: AttachmentKind; className?: string }) => (
+  <span className={`inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md ${ATTACHMENT_ICON_STYLES[kind]} ${className}`}>
+    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M13 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V9z" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M13 3v6h6" />
+    </svg>
+  </span>
+);
+
+const EyeIcon = ({ className = '' }: { className?: string }) => (
+  <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+  </svg>
+);
+
+const DownloadIcon = ({ className = '' }: { className?: string }) => (
+  <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M7.5 12l4.5 4.5m0 0l4.5-4.5M12 16.5V3" />
+  </svg>
+);
+
+const MoreIcon = ({ className = '' }: { className?: string }) => (
+  <svg className={className} fill="currentColor" viewBox="0 0 24 24">
+    <circle cx="5" cy="12" r="1.8" />
+    <circle cx="12" cy="12" r="1.8" />
+    <circle cx="19" cy="12" r="1.8" />
+  </svg>
+);
+
 const resolveAttachmentUrl = (filepath: string) => {
   if (!filepath) return '#';
   if (filepath.startsWith('http')) return filepath;
@@ -359,8 +607,13 @@ const TaskDetailNew = () => {
   const workspaceData = workspaceQuery.data;
 
   const [task, setTask] = useState<Task | null>(null);
+  // V2 workspace P0 DTO is intentionally lightweight and omits description +
+  // several detail fields. We hydrate those from the full overview payload and
+  // merge them UNDER the DTO-mapped task (DTO wins on workflow-derived fields).
+  const [taskExtras, setTaskExtras] = useState<Partial<Task> | null>(null);
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachmentMenuOpenId, setAttachmentMenuOpenId] = useState<string | null>(null);
   const [approvers, setApprovers] = useState<any[]>([]);
   const [users, setUsers] = useState<UserOption[]>([]);
   const [hasBeenForwarded, setHasBeenForwarded] = useState(false);
@@ -443,6 +696,7 @@ const TaskDetailNew = () => {
     return window.matchMedia('(max-width: 768px)').matches;
   }, []);
   const [mobileTab, setMobileTab] = useState<'comments' | 'activity'>('comments');
+  const [activityOpen, setActivityOpen] = useState(false);
 
   // Computed values (need to be declared before useEffects that use them)
   const isAdmin = user?.role === 'admin';
@@ -452,17 +706,21 @@ const TaskDetailNew = () => {
     scrollAppToTop();
     if (useWorkspaceV2) {
       setTask(null);
+      setTaskExtras(null);
       setIsLoading(true);
     }
   }, [id, useWorkspaceV2]);
 
-  // P0 — hydrate task from workspace DTO
+  // P0 — hydrate task from workspace DTO, enriched with overview extras (description, etc.)
   useEffect(() => {
     if (!useWorkspaceV2 || !workspaceData) return;
-    setTask(mapWorkspaceToTask(workspaceData) as Task);
+    const mapped = mapWorkspaceToTask(workspaceData) as Task;
+    // Spread extras first so the DTO-derived fields (status, approvalStatus,
+    // priorityFlag, creator/assignee, project/folder) always take precedence.
+    setTask({ ...(taskExtras ?? {}), ...mapped } as Task);
     setHasBeenForwarded(workspaceData.flags.hasBeenForwarded);
     setIsLoading(false);
-  }, [useWorkspaceV2, workspaceData]);
+  }, [useWorkspaceV2, workspaceData, taskExtras]);
 
   useEffect(() => {
     if (!useWorkspaceV2) return;
@@ -479,6 +737,7 @@ const TaskDetailNew = () => {
         // P1 — background context; page is already interactive from workspace P0
         try {
           await Promise.all([
+            fetchTaskExtras(),
             fetchTimeline(),
             fetchAttachments(),
             fetchUsers(),
@@ -623,7 +882,10 @@ const TaskDetailNew = () => {
   const fetchTask = async () => {
     if (!id) return;
     if (useWorkspaceV2) {
-      await queryClient.invalidateQueries(['task-workspace', id]);
+      await Promise.all([
+        queryClient.invalidateQueries(['task-workspace', id]),
+        fetchTaskExtras(),
+      ]);
       return;
     }
     // Overview view: task header + bounded relations only. Comments, attachments
@@ -631,6 +893,36 @@ const TaskDetailNew = () => {
     // the unbounded arrays here to keep this first paint fast.
     const response = await api.get(`/tasks/${id}?view=overview`);
     setTask(response.data);
+  };
+
+  // V2 only: hydrate the detail fields the workspace P0 DTO omits (description,
+  // department, budget, recurrence, reminder, rejection reason, subtask review).
+  const fetchTaskExtras = async () => {
+    if (!id || !useWorkspaceV2) return;
+    try {
+      const { data } = await api.get(`/tasks/${id}?view=overview`);
+      if (!data) return;
+      setTaskExtras({
+        description: data.description ?? undefined,
+        rejectionReason: data.rejectionReason ?? undefined,
+        requiresResubmission: data.requiresResubmission ?? undefined,
+        priorityNotes: data.priorityNotes ?? undefined,
+        amount: data.amount ?? undefined,
+        department: data.department ?? undefined,
+        recurrenceType: data.recurrenceType ?? undefined,
+        recurrenceRule: data.recurrenceRule ?? undefined,
+        reminderType: data.reminderType ?? undefined,
+        reminderFrequency: data.reminderFrequency ?? undefined,
+        reminderRule: data.reminderRule ?? undefined,
+        lastReminderSentAt: data.lastReminderSentAt ?? undefined,
+        reminderAcknowledgedAt: data.reminderAcknowledgedAt ?? undefined,
+        subtasksReviewed: data.subtasksReviewed ?? undefined,
+        subtasksReviewedAt: data.subtasksReviewedAt ?? undefined,
+        subtasksReviewedByUser: data.subtasksReviewedByUser ?? undefined,
+      });
+    } catch (error) {
+      console.error('Failed to fetch task detail fields:', error);
+    }
   };
 
   const fetchChecklistItems = async () => {
@@ -840,7 +1132,7 @@ const TaskDetailNew = () => {
       }
     });
 
-    // Use transitive metrics so multi-hop chains (A → B → C) reflect upstream forecasts.
+    // Use transitive metrics so multi-hop chains (A &#x2192; B &#x2192; C) reflect upstream forecasts.
     const metricsMap = buildPlanningMetricsMap(subtasks as any, workingDaysSettings);
 
     const rows = (subtasks || []).map((s: any) => {
@@ -923,7 +1215,7 @@ const TaskDetailNew = () => {
 
   const handleForwardClick = () => {
     if (isTaskOverdue(task)) {
-      alert('⚠️ Warning: This task is overdue. Overdue tasks cannot be forwarded. Please complete the task or update its status first.');
+      alert('âš ï¸ Warning: This task is overdue. Overdue tasks cannot be forwarded. Please complete the task or update its status first.');
       return;
     }
     setShowForward(true);
@@ -980,10 +1272,10 @@ const TaskDetailNew = () => {
       setReviewSubtasksBusy(true);
       await api.post(`/tasks/${id}/review-subtasks`);
       await Promise.all([fetchTask(), fetchTimeline(), fetchSubtasks()]);
-      alert('✅ Subtasks reviewed successfully. You can now submit for approval.');
+      alert('âœ… Subtasks reviewed successfully. You can now submit for approval.');
     } catch (error: any) {
       const errorMessage = error.response?.data?.message || error.response?.data?.error || 'Failed to review subtasks';
-      alert(`⚠️ ${errorMessage}`);
+      alert(`âš ï¸ ${errorMessage}`);
     } finally {
       setReviewSubtasksBusy(false);
     }
@@ -997,12 +1289,12 @@ const TaskDetailNew = () => {
       // Check if all checklist items are completed
       const incompleteItems = checklistItems.filter(item => !item.completed);
       if (incompleteItems.length > 0) {
-        alert(`⚠️ Cannot submit for approval: ${incompleteItems.length} checklist item(s) are not completed. Please complete all checklist items before submitting.`);
+        alert(`âš ï¸ Cannot submit for approval: ${incompleteItems.length} checklist item(s) are not completed. Please complete all checklist items before submitting.`);
         return;
       }
     }
     
-    // ✅ Check if all subtasks are completed
+    // âœ… Check if all subtasks are completed
     try {
       const subtasksResponse = await api.get(`/subtasks/tasks/${id}/subtasks`);
       const subtasks = subtasksResponse.data;
@@ -1012,7 +1304,7 @@ const TaskDetailNew = () => {
         
         if (incompleteSubtasks.length > 0) {
           alert(
-            `⚠️ Cannot submit for approval: ${incompleteSubtasks.length} subtask(s) must be completed first.\n\n` +
+            `âš ï¸ Cannot submit for approval: ${incompleteSubtasks.length} subtask(s) must be completed first.\n\n` +
             `Incomplete subtasks:\n${incompleteSubtasks.map((s: any) => `• ${s.title}`).join('\n')}`
           );
           return;
@@ -1111,7 +1403,7 @@ const TaskDetailNew = () => {
     
     // Check if task is overdue before forwarding
     if (isTaskOverdue(task)) {
-      alert('⚠️ Warning: This task is overdue. Overdue tasks cannot be forwarded. Please complete the task or update its status first.');
+      alert('âš ï¸ Warning: This task is overdue. Overdue tasks cannot be forwarded. Please complete the task or update its status first.');
       return;
     }
     
@@ -1279,7 +1571,7 @@ const TaskDetailNew = () => {
       
       const { synced, skipped, message } = response.data;
       if (synced > 0) {
-        alert(`✓ ${message}`);
+        alert(`âœ“ ${message}`);
       } else if (skipped > 0) {
         alert(`All eligible child tasks already have checklist items. No sync needed.`);
       } else {
@@ -1386,84 +1678,56 @@ const TaskDetailNew = () => {
   }
 
   return (
-    <div className="flex min-h-full flex-col bg-slate-50 dark:bg-slate-900">
-      <header className="fixed top-[68px] left-0 lg:left-[256px] right-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 py-2 sm:px-6 sm:py-3">
-          <div className="flex items-center gap-3 flex-1 min-w-0">
+    <div className="flex min-h-full flex-col bg-white dark:bg-slate-900">
+      {/* â”€â”€ Fixed header â”€â”€ */}
+      <header className="fixed top-[68px] left-0 lg:left-[256px] right-0 z-10 border-b border-slate-100 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+          <div className="flex items-center gap-2.5 flex-1 min-w-0">
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 flex-shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100 flex-shrink-0"
               aria-label="Go back"
             >
-              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
               </svg>
               Back
             </button>
-            <div className="h-6 w-px bg-slate-200 dark:bg-slate-700 flex-shrink-0" />
-            <div className="flex-1 min-w-0">
-            {/* Breadcrumb */}
-            <nav className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
-            <button
-                onClick={() => navigate('/workspace')}
-                className="hover:text-slate-900 dark:hover:text-slate-200 transition font-medium"
-            >
-                Tasks
-            </button>
+            <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 flex-shrink-0" />
+            <nav className="flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400 min-w-0 overflow-hidden">
+              <button onClick={() => navigate('/workspace')} className="hover:text-slate-800 dark:hover:text-slate-200 transition font-medium flex-shrink-0">Tasks</button>
               {task?.project && (
                 <>
-                  <span className="text-slate-400 dark:text-slate-500">/</span>
-                  <button
-                    onClick={() => navigate(`/workspace?project=${task.project?.id}`)}
-                    className="hover:text-slate-900 dark:hover:text-slate-200 transition truncate max-w-[150px] font-medium"
-                    title={task.project.name}
-                  >
-                    {task.project.name}
-                  </button>
+                  <span className="text-slate-300 dark:text-slate-600 flex-shrink-0">/</span>
+                  <button onClick={() => navigate(`/workspace?project=${task.project?.id}`)} className="hover:text-slate-800 dark:hover:text-slate-200 transition truncate max-w-[100px]" title={task.project.name}>{task.project.name}</button>
                 </>
               )}
               {task?.folder && (
                 <>
-                  <span className="text-slate-400 dark:text-slate-500">/</span>
-                  <button
-                    onClick={() => navigate(`/workspace?project=${task.project?.id}&folder=${task.folder?.id}`)}
-                    className="hover:text-slate-900 dark:hover:text-slate-200 transition truncate max-w-[150px] font-medium"
-                    title={task.folder.name}
-                  >
-                    {task.folder.name}
-                  </button>
+                  <span className="text-slate-300 dark:text-slate-600 flex-shrink-0">/</span>
+                  <button onClick={() => navigate(`/workspace?project=${task.project?.id}&folder=${task.folder?.id}`)} className="hover:text-slate-800 dark:hover:text-slate-200 transition truncate max-w-[100px]" title={task.folder.name}>{task.folder.name}</button>
                 </>
               )}
-              <span className="text-slate-400 dark:text-slate-500">/</span>
-              <div className="flex items-center gap-2">
-                {task?.parentTaskId && (
-                  <span
-                    className="inline-flex items-center justify-center w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 flex-shrink-0"
-                    title="Recurring task instance"
-                  />
-                )}
-              <span className="text-lg text-slate-900 dark:text-slate-100 font-semibold break-words" title={task?.title}>
-                {task?.title || 'Loading...'}
-              </span>
+              <span className="text-slate-300 dark:text-slate-600 flex-shrink-0">/</span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                {task?.parentTaskId && <span className="inline-block h-1.5 w-1.5 rounded-full bg-slate-400 dark:bg-slate-500 flex-shrink-0" title="Recurring instance" />}
+                <span className="font-medium text-slate-800 dark:text-slate-200 truncate" title={task?.title}>{task?.title || 'Loading…'}</span>
                 {task?.parentTaskId && task?.startDate && (
-                  <span className="text-sm text-slate-500 dark:text-slate-400 font-normal">
-                    • {format(new Date(task.startDate), 'MMM dd, yyyy')}
-                  </span>
+                  <span className="text-slate-400 dark:text-slate-500 flex-shrink-0">· {format(new Date(task.startDate), 'MMM dd')}</span>
                 )}
               </div>
             </nav>
-            {task?.parentTaskId && (
-              <div className="mt-1 flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                  <span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500" />
-                  Recurring instance
-                </span>
-              </div>
-            )}
-            </div>
           </div>
-          <div className="flex items-center gap-2" />
+          {canEdit && (
+            <button
+              onClick={() => { setStatusMenuOpen(false); navigate(`/tasks/${id}/edit`); }}
+              className="flex-shrink-0 inline-flex items-center justify-center rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition dark:hover:bg-slate-800 dark:hover:text-slate-200 focus:outline-none focus:ring-2 focus:ring-violet-400"
+              aria-label="Edit task"
+            >
+              <EditIcon />
+            </button>
+          )}
         </div>
       </header>
 
@@ -1473,921 +1737,572 @@ const TaskDetailNew = () => {
           <div className="grid grid-cols-2 gap-2">
             <button
               onClick={() => setMobileTab('comments')}
-              className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
-                mobileTab === 'comments'
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
-              }`}
+              className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${mobileTab === 'comments' ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'}`}
             >
               Comments
             </button>
             <button
               onClick={() => setMobileTab('activity')}
-              className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
-                mobileTab === 'activity'
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
-              }`}
+              className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${mobileTab === 'activity' ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'}`}
             >
-              Activity
+              History
             </button>
           </div>
         </div>
       )}
 
-      <main className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-12 gap-3 sm:gap-6 px-3 pt-[124px] sm:pt-[104px] py-4 sm:px-6 sm:py-6 ${isMobile ? 'pb-20' : ''}`}>
-        {( !isMobile || mobileTab === 'comments') && (
-        <div className="col-span-12 md:col-span-8 flex min-w-0 flex-col gap-3 sm:gap-6 pb-20 lg:pb-0">
-          <SectionCard
-            title={task?.title || 'Loading task...'}
-            status={
-              // Status for desktop header - compact version
-              <>
-                                  <span
-                  className={`${STATUS_PILL_COMPACT} ${
-                      statusBadgeStyles[task.status] ?? 'bg-slate-200 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200'
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                    className={`h-2 w-2 flex-shrink-0 rounded-full ${
-                        statusAccentStyles[task.status] ?? 'bg-slate-400'
-                      }`}
-                    />
-                  <span>{getStatusLabel(task.status)}</span>
-                  </span>
-                {task.approvalStatus && task.approvalStatus !== 'none' && (
-                  <Badge variant={task.approvalStatus} />
-                )}
-              </>
-            }
-            right={
-              canEdit ? (
-                  <button
-                    onClick={() => {
-                      setStatusMenuOpen(false);
-                      navigate(`/tasks/${id}/edit`);
-                    }}
-                  className="inline-flex items-center justify-center rounded-lg p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition focus:outline-none focus:ring-2 focus:ring-cyan-400 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
-                  aria-label="Edit task"
-                  >
-                  <EditIcon />
-                  </button>
-              ) : null
-            }
-          >
-            {/* Status tag below title on mobile only - compact version */}
-            {isMobile && (
-              <div className="mb-3 flex items-center gap-2">
-                <span
-                  className={`${STATUS_PILL_COMPACT} ${
-                    statusBadgeStyles[task.status] ?? 'bg-slate-200 text-slate-800 dark:bg-slate-700/70 dark:text-slate-200'
-                  }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`h-2 w-2 flex-shrink-0 rounded-full ${
-                      statusAccentStyles[task.status] ?? 'bg-slate-400'
-                    }`}
-                  />
-                  <span>{getStatusLabel(task.status)}</span>
-                </span>
-                {task.approvalStatus && task.approvalStatus !== 'none' && (
-                  <Badge variant={task.approvalStatus} />
-                )}
+      <main className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-12 gap-6 px-4 pt-[100px] sm:pt-[88px] pb-8 sm:px-6 ${isMobile ? 'pb-20' : ''}`}>
+
+        {/* â”€â”€ Main Column (8/12) â”€â”€ */}
+        {(!isMobile || mobileTab === 'comments') && (
+        <div className="col-span-12 md:col-span-8 flex flex-col min-w-0 pb-16 lg:pb-0">
+          {/* ── UNDERSTAND: journey → title → status → description → warning → metadata ── */}
+          <div className="pt-5 pb-5">
+            {/* Task Journey — subtle context, above everything, git-log style */}
+            {(approvers.length > 0 || task.assignee) && (
+              <div className="mb-2.5">
+                <TaskJourney
+                  initiator={task.creator}
+                  currentHolder={task.assignee}
+                  approvers={approvers}
+                  status={task.status}
+                />
               </div>
             )}
-            {useWorkspaceV2 && workspaceData && workspaceData.workflow.steps.length > 0 && (
-              <div className="mb-3 flex flex-wrap items-center gap-1">
-                {workspaceData.workflow.steps.map((step, index) => (
-                  <div key={step.id} className="flex items-center gap-1">
-                    {index > 0 && (
-                      <span className="text-slate-300 dark:text-slate-600" aria-hidden>
-                        ↓
-                      </span>
-                    )}
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium ${
-                        step.state === 'current'
-                          ? 'border-indigo-400/60 bg-indigo-50 text-indigo-700 dark:border-indigo-500/50 dark:bg-indigo-950/40 dark:text-indigo-300'
-                          : step.state === 'done'
-                            ? 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-400'
-                            : 'border-slate-200 bg-white text-slate-400 dark:border-slate-700 dark:bg-slate-900/30 dark:text-slate-500'
-                      }`}
-                      title={step.holder?.name}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          step.state === 'current'
-                            ? 'bg-indigo-500'
-                            : step.state === 'done'
-                              ? 'bg-emerald-500'
-                              : 'bg-slate-300 dark:bg-slate-600'
-                        }`}
-                        aria-hidden
-                      />
-                      {step.holder?.name ?? step.label}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-            {useWorkspaceV2 && workspaceData && (
-              <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                {workspaceData.counts.attachments > 0 && (
-                  <span className="rounded-md border border-slate-200 px-2 py-0.5 dark:border-slate-700">
-                    {workspaceData.counts.attachments} attachment{workspaceData.counts.attachments === 1 ? '' : 's'}
-                  </span>
-                )}
-                {workspaceData.checklist.total > 0 && (
-                  <span className="rounded-md border border-slate-200 px-2 py-0.5 dark:border-slate-700">
-                    Checklist {workspaceData.checklist.completed}/{workspaceData.checklist.total}
-                  </span>
-                )}
-                {workspaceData.latestComment && (
-                  <span className="min-w-0 truncate rounded-md border border-slate-200 px-2 py-0.5 dark:border-slate-700">
-                    Latest: {workspaceData.latestComment.content}
-                  </span>
-                )}
-              </div>
-            )}
-            <div className="grid grid-cols-2 gap-3 sm:gap-4">
-              <div>
-                <p className="text-xs uppercase tracking-wide text-slate-400">Owner</p>
-                <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-                  {task.creator.name}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs uppercase tracking-wide text-slate-400">Assignee</p>
-                <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-                  {task.assignee?.name || 'Unassigned'}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs uppercase tracking-wide text-slate-400">Department</p>
-                <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-                  {task.department?.name || '—'}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs uppercase tracking-wide text-slate-400">Project</p>
-                <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-                  {task.project?.name || '—'}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs uppercase tracking-wide text-slate-400">Folder</p>
-                <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-                  {task.folder?.name || '—'}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs uppercase tracking-wide text-slate-400">Budget</p>
-                <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-                  {formatCurrency(task.amount)}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs uppercase tracking-wide text-slate-400">Start Date</p>
-                <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-                  {formatDate(task.startDate)}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs uppercase tracking-wide text-slate-400">Due Date</p>
-                <div className="mt-1 flex items-center gap-2">
-                  {useWorkspaceV2 && workspaceData ? (
-                    <span
-                      className={`text-sm font-medium ${formatDueDateDisplay(workspaceData.dueDate, workspaceData.dueDateLabel, workspaceData.dueDateUrgency).className}`}
-                    >
-                      {formatDueDateDisplay(workspaceData.dueDate, workspaceData.dueDateLabel, workspaceData.dueDateUrgency).label}
-                    </span>
-                  ) : (
-                    <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                      {formatDate(task.dueDate)}
-                    </p>
-                  )}
-                  {canRequestDueDateChange && !isTaskOverdue(task) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDueDateRequestNewDate(task.dueDate ? new Date(task.dueDate) : new Date());
-                        setShowDueDateRequestModal(true);
-                      }}
-                      className="text-xs text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
-                      title="Request to change due date"
-                    >
-                      Request Change
-                    </button>
-                  )}
-                  {canRequestDueDateChange && isTaskOverdue(task) && (
-                    <span className="text-xs text-slate-500 dark:text-slate-400" title="Cannot request due date change for overdue tasks">
-                      (Overdue - Contact creator)
-                    </span>
-                  )}
-                  {isCreator && dueDateChangeRequests.filter((r) => r.status === 'pending').length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowDueDateRequests(true)}
-                      className="relative inline-flex items-center rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800 hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:hover:bg-amber-900/50"
-                      title="View pending due date change requests"
-                    >
-                      <svg className="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                      </svg>
-                      {dueDateChangeRequests.filter((r) => r.status === 'pending').length} Pending
-                    </button>
-                  )}
-                </div>
-              </div>
+
+            {/* Title — the hero element */}
+            <h1 className="text-[27px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 break-words leading-tight">
+              {task.title}
+            </h1>
+
+            {/* Status — one merged headline, not two overlapping badges */}
+            <div className="mt-2 flex items-center gap-2 flex-wrap">
+              <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${statusBadgeStyles[task.status] ?? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${statusAccentStyles[task.status] ?? 'bg-slate-400'}`} aria-hidden />
+                {getStatusLabel(task.status)}
+              </span>
+              {(() => {
+                const context = approvalStatusContext(task.approvalStatus, task.status);
+                return context ? (
+                  <span className="text-xs text-slate-400 dark:text-slate-500">· {context}</span>
+                ) : null;
+              })()}
             </div>
-            {task.description && (
-              <div className="mt-4 sm:mt-6">
-                <p className="text-xs uppercase tracking-wide text-slate-400">Description</p>
-                <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                  {task.description}
-                </p>
+
+            {/* Description — immediately below status, comfortable reading width */}
+            {task.description ? (
+              <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300 whitespace-pre-wrap max-w-[70ch]">
+                {task.description}
+              </p>
+            ) : (
+              <div className="mt-3 flex items-baseline gap-2">
+                <p className="text-sm text-slate-400 dark:text-slate-500">No description yet.</p>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/tasks/${id}/edit`)}
+                    className="text-sm font-medium text-violet-600 hover:text-violet-800 dark:text-violet-400 dark:hover:text-violet-200 transition"
+                  >
+                    + Add description
+                  </button>
+                )}
               </div>
             )}
+
+            {/* Warning / Rejection — must be seen before reviewing ownership info */}
             {task.requiresResubmission && task.rejectionReason && (
-              <div className="mt-4 sm:mt-6 rounded-lg border border-rose-200 bg-rose-50 p-3 sm:p-4 dark:border-rose-800 dark:bg-rose-900/20">
-                <div className="flex items-start gap-3">
-                  <svg
-                    className="h-5 w-5 flex-shrink-0 text-rose-600 dark:text-rose-400"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-                    />
-                  </svg>
-                  <div className="flex-1">
-                    <p className="text-sm font-semibold text-rose-900 dark:text-rose-300">
-                      Rejection Reason
-                    </p>
-                    <p className="mt-1 text-sm text-rose-700 dark:text-rose-400">
-                      {task.rejectionReason}
-                    </p>
-                    <p className="mt-2 text-xs text-rose-600 dark:text-rose-500">
-                      This task requires resubmission. Please address the feedback above and resubmit.
-                    </p>
-                  </div>
+              <div className="mt-4 flex items-start gap-2.5 rounded-lg bg-rose-50 px-3 py-2.5 dark:bg-rose-900/20">
+                <svg className="h-4 w-4 text-rose-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+                <div>
+                  <p className="text-xs font-semibold text-rose-800 dark:text-rose-300">Changes requested</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-rose-700 dark:text-rose-400">{task.rejectionReason}</p>
                 </div>
               </div>
             )}
-          </SectionCard>
 
-          <ActionButtons
-            task={task}
-            canApprove={canApprove}
-            onApprove={handleApprove}
-            onReject={() => setShowRejectionModal(true)}
-            onForward={handleForwardClick}
-            onComplete={submitForApproval}
-            onStart={() => updateStatus('in_progress')}
-            onBackToOpen={() => updateStatus('open')}
-            onDuplicate={() => setShowDuplicateModal(true)}
-            approveBusy={approveBusy}
-            rejectBusy={rejectBusy}
-          />
-
-          {/* Reminder Acknowledgment Box - appears between Task Details and Priority & Recurrence */}
-          {task && 
-           task.reminderType && 
-           task.reminderType !== 'none' && 
-           task.lastReminderSentAt && // Check if reminder was sent (not nextReminderDate)
-           task.assignee?.id === user?.id && // Only show for assignee
-           (
-            <div className="rounded-2xl border-2 border-amber-200 bg-gradient-to-br from-amber-50 to-yellow-50/60 p-4 sm:p-6 shadow-sm dark:border-amber-800/50 dark:from-amber-900/20 dark:to-yellow-900/20">
-              <div className="flex items-start gap-4">
-                <div className="flex-shrink-0">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/40">
-                    <svg
-                      className="h-6 w-6 text-amber-600 dark:text-amber-400"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
-                      />
-                    </svg>
-                  </div>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <h3 className="text-sm font-semibold text-amber-900 dark:text-amber-200">
-                    Reminder Pending Acknowledgment
-                  </h3>
-                  <p className="mt-1 text-sm text-amber-700 dark:text-amber-300">
-                    A reminder was sent for this task. Please acknowledge to confirm you've seen it.
-                    {task.lastReminderSentAt && (
-                      <span className="block mt-1 text-xs text-amber-600 dark:text-amber-400">
-                        Reminder sent: {formatDate(task.lastReminderSentAt, true)}
-                      </span>
-                    )}
-                  </p>
-                  <button
-                    onClick={() => setShowAcknowledgeModal(true)}
-                    className="mt-3 inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-amber-700 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 dark:bg-amber-500 dark:hover:bg-amber-600"
-                  >
-                    <svg
-                      className="h-4 w-4"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M5 13l4 4L19 7"
-                      />
-                    </svg>
-                    Acknowledge Reminder
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Priority & Recurrence remains under overview */}
-
-          <SectionCard 
-            title="Priority & Recurrence"
-          >
-            <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-3">
-              <div>
-                <p className="text-xs uppercase tracking-wide text-slate-400">Priority</p>
-                <p className="mt-1 text-sm font-medium capitalize text-slate-700 dark:text-slate-200">
-                  {priorityLabel(task.priorityFlag)}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs uppercase tracking-wide text-slate-400">Repeats</p>
-                <div className="mt-1 flex items-center gap-2 flex-wrap">
-                  <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                  {parseRecurrenceSummary(task.recurrenceType, task.recurrenceRule)}
-                </p>
-                  {/* Only show stop button on parent tasks (not child instances) */}
-                  {task.recurrenceType && 
-                   task.recurrenceType !== 'none' && 
-                   !task.parentTaskId && // Only parent tasks can stop recurrence
-                   (user?.id === task.creator.id || user?.role === 'admin') && (
-                    <>
-                    <button
-                      type="button"
-                      onClick={handleStopRecurringClick}
-                      disabled={stopRecurringBusy}
-                        className="ml-2 rounded px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-900/20 disabled:opacity-50 transition"
-                      title="Stop recurring task (prevents future instances)"
-                    >
-                      {stopRecurringBusy ? 'Stopping...' : 'Stop'}
-                    </button>
-                      {/* Sync Checklist Button - only show if parent has checklist items */}
-                      {checklistItems && checklistItems.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={handleSyncChecklistToChildren}
-                          disabled={syncChecklistBusy}
-                          className="ml-2 rounded px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-900/20 disabled:opacity-50 transition flex items-center gap-1"
-                          title="Sync checklist items to all incomplete child task instances"
-                        >
-                          {syncChecklistBusy ? (
-                            <>
-                              <svg className="h-3 w-3 animate-spin" fill="none" viewBox="0 0 24 24">
-                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                              </svg>
-                              Syncing...
-                            </>
-                          ) : (
-                            <>
-                              <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                              </svg>
-                              Sync Checklist
-                            </>
-                          )}
-                        </button>
-                      )}
-                    </>
-                  )}
-                  {/* Show info for child tasks */}
-                  {task.parentTaskId && task.recurrenceType && task.recurrenceType !== 'none' && (
-                    <span className="ml-2 text-xs text-slate-500 dark:text-slate-400" title="This is a recurring task instance. Stop recurrence on the parent task.">
-                      (Instance)
-                    </span>
-                  )}
-                </div>
-              </div>
-              
-              {/* Reminder Frequency Display */}
-              <div>
-                <p className="text-xs uppercase tracking-wide text-slate-400">Reminder</p>
-                <div className="mt-1">
-                  <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                    {parseReminderSummary(task.reminderType, task.reminderFrequency, task.reminderRule)}
-                </p>
-                  {/* Show additional reminder details if available */}
-                  {task.reminderType && task.reminderType !== 'none' && task.reminderRule && (() => {
-                    try {
-                      const parsedRule = JSON.parse(task.reminderRule);
-                      const hasWeekdays = task.reminderType === 'weekly' && parsedRule.weekdays && parsedRule.weekdays.length > 0;
-                      const hasMonthlyDay = task.reminderType === 'monthly' && parsedRule.monthlyDay;
-                      
-                      if (hasWeekdays || hasMonthlyDay) {
-                        return (
-                          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                            {hasWeekdays && (
-                              <span>
-                                On: {parsedRule.weekdays.map((day: string) => {
-                                  const weekdayMap: { [key: string]: string } = {
-                                    'MO': 'Monday', 'TU': 'Tuesday', 'WE': 'Wednesday', 
-                                    'TH': 'Thursday', 'FR': 'Friday', 'SA': 'Saturday', 'SU': 'Sunday'
-                                  };
-                                  return weekdayMap[day] || day;
-                                }).join(', ')}
-                              </span>
-                            )}
-                            {hasMonthlyDay && (
-                              <span>On day {parsedRule.monthlyDay} of each month</span>
-                            )}
-                          </p>
-                        );
-                      }
-                    } catch (e) {
-                      // Ignore parse errors
-                    }
-                    return null;
-                  })()}
-                </div>
-              </div>
-            </div>
-
+            {/* Priority Notes */}
             {task.priorityNotes && (
-              <div className="mt-3 sm:mt-4 rounded-lg bg-amber-50 p-2 sm:p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+              <div className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
                 {task.priorityNotes}
               </div>
             )}
-          </SectionCard>
 
-          <ChecklistCard 
-            taskId={task.id} 
-            canEdit={canEdit || isAssignee} 
-            users={users}
-            taskCreatorId={task.creator.id}
-            hasBeenForwarded={hasBeenForwarded}
-            onItemsChange={fetchChecklistItems}
-          />
+            {/* Metadata — balanced 3-column grid, not one long row. Thin labels, bold values. */}
+            <div className="mt-5 grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-4">
+              <MetaCell label="Owner">{task.creator.name}</MetaCell>
+              <MetaCell label="Assignee" emphasis="high">{task.assignee?.name || 'Unassigned'}</MetaCell>
+              <MetaCell label="Due Date" emphasis="high">
+                {(() => {
+                  const due = humanizeDueDate(task.dueDate, task.status);
+                  const display = useWorkspaceV2 && workspaceData
+                    ? formatDueDateDisplay(workspaceData.dueDate, workspaceData.dueDateLabel, workspaceData.dueDateUrgency)
+                    : null;
+                  return (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={DUE_TONE_CLASSES[due.tone]}>
+                        {display && display.label !== '—' ? display.label : due.label}
+                      </span>
+                      {canRequestDueDateChange && !isTaskOverdue(task) && (
+                        <button
+                          type="button"
+                          onClick={() => { setDueDateRequestNewDate(task.dueDate ? new Date(task.dueDate) : new Date()); setShowDueDateRequestModal(true); }}
+                          className="text-[11px] font-normal normal-case text-violet-600 hover:text-violet-800 dark:text-violet-400 dark:hover:text-violet-200 transition"
+                        >
+                          change
+                        </button>
+                      )}
+                      {isCreator && dueDateChangeRequests.filter((r) => r.status === 'pending').length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowDueDateRequests(true)}
+                          className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium normal-case text-amber-800 hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-300 transition"
+                        >
+                          {dueDateChangeRequests.filter((r) => r.status === 'pending').length} pending
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
+              </MetaCell>
 
-          <div ref={subtasksSectionRef}>
-            {subtasksVisible ? (
-              <SubtaskList
-                parentTaskId={task.id}
-                canManage={canEdit || isAssignee}
-                onSubtaskCreated={() => setRefreshSubtasks(prev => prev + 1)}
-                taskCreatorId={task.creatorId}
-                currentUserId={user?.userId}
-                isAdmin={isAdmin}
-                subtasks={subtasks}
-                loading={subtasksLoading}
-                workingDaysSettings={workingDaysSettings}
-                onChanged={() => setRefreshSubtasks(prev => prev + 1)}
-              />
-            ) : (
-              <SectionCard
-                title="Subtasks"
-                subtitle={
-                  (task._count?.subtasks ?? 0) > 0
-                    ? `${task._count?.subtasks} subtask${task._count?.subtasks === 1 ? '' : 's'}`
-                    : 'No subtasks'
-                }
-              >
-                <div className="flex items-center justify-center py-6 text-sm text-slate-400 dark:text-slate-500">
-                  {(task._count?.subtasks ?? 0) > 0
-                    ? 'Subtasks load when this section is in view'
-                    : 'No subtasks yet'}
+              {task.project && <MetaCell label="Project">{task.project.name}</MetaCell>}
+              {task.department && <MetaCell label="Department">{task.department.name}</MetaCell>}
+              <MetaCell label="Priority"><span className="capitalize">{priorityLabel(task.priorityFlag)}</span></MetaCell>
+
+              {task.folder && <MetaCell label="Folder" emphasis="low">{task.folder.name}</MetaCell>}
+              {(task.amount !== undefined && task.amount !== null) && (
+                <MetaCell label="Budget" emphasis="low">{formatCurrency(task.amount)}</MetaCell>
+              )}
+              {task.startDate && <MetaCell label="Start" emphasis="low">{formatDate(task.startDate)}</MetaCell>}
+              {task.reminderType && task.reminderType !== 'none' && (
+                <MetaCell label="Reminder" emphasis="low">
+                  {parseReminderSummary(task.reminderType, task.reminderFrequency, task.reminderRule)}
+                </MetaCell>
+              )}
+              <MetaCell label="Repeat" emphasis="low">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span>{parseRecurrenceSummary(task.recurrenceType, task.recurrenceRule)}</span>
+                  {task.recurrenceType && task.recurrenceType !== 'none' && !task.parentTaskId && (user?.id === task.creator.id || user?.role === 'admin') && (
+                    <>
+                      <button type="button" onClick={handleStopRecurringClick} disabled={stopRecurringBusy} className="text-[11px] font-normal text-rose-500 hover:text-rose-700 disabled:opacity-50 transition">
+                        {stopRecurringBusy ? 'Stopping…' : 'Stop'}
+                      </button>
+                      {checklistItems && checklistItems.length > 0 && (
+                        <button type="button" onClick={handleSyncChecklistToChildren} disabled={syncChecklistBusy} className="text-[11px] font-normal text-violet-500 hover:text-violet-700 disabled:opacity-50 transition">
+                          {syncChecklistBusy ? 'Syncing…' : 'Sync checklist'}
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {task.parentTaskId && task.recurrenceType && task.recurrenceType !== 'none' && (
+                    <span className="text-[11px] font-normal text-slate-400">(Instance)</span>
+                  )}
                 </div>
-              </SectionCard>
+              </MetaCell>
+            </div>
+
+            {/* DECIDE: inline action bar */}
+            <div className="mt-5">
+              <ActionButtons
+                task={task}
+                canApprove={canApprove}
+                onApprove={handleApprove}
+                onReject={() => setShowRejectionModal(true)}
+                onForward={handleForwardClick}
+                onComplete={submitForApproval}
+                onStart={() => updateStatus('in_progress')}
+                onBackToOpen={() => updateStatus('open')}
+                onDuplicate={() => setShowDuplicateModal(true)}
+                approveBusy={approveBusy}
+                rejectBusy={rejectBusy}
+              />
+            </div>
+
+            {/* Reminder Acknowledgment Banner */}
+            {task.reminderType && task.reminderType !== 'none' && task.lastReminderSentAt && task.assignee?.id === user?.id && (
+              <div className="mt-3 flex items-center justify-between gap-4 rounded-lg bg-amber-50 px-3 py-2 dark:bg-amber-900/20">
+                <div className="flex items-center gap-2">
+                  <svg className="h-4 w-4 text-amber-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                  </svg>
+                  <p className="text-xs text-amber-800 dark:text-amber-200">
+                    <span className="font-semibold">Reminder pending.</span> Sent {formatDate(task.lastReminderSentAt, true)}
+                  </p>
+                </div>
+                <button onClick={() => setShowAcknowledgeModal(true)} className="flex-shrink-0 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 transition-colors">
+                  Acknowledge
+                </button>
+              </div>
             )}
           </div>
 
-          {/* Subtask Planning Charts - for task owners/admin */}
-          {canViewPlanningCharts && subtasks.length > 0 && (
-            <SectionCard
-              title="Subtask Planning Charts"
-              subtitle="Dependencies, critical path, and today-aware delay analysis"
-              right={(
-                <div className="flex items-center gap-2">
-                  {planningChartsExpanded && (
-                    <>
-                      <button
-                        onClick={() => setSubtaskPlanningView('graph')}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                          subtaskPlanningView === 'graph'
-                            ? 'bg-indigo-600 text-white'
-                            : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        Graph
-                      </button>
-                      <button
-                        onClick={() => setSubtaskPlanningView('gantt')}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                          subtaskPlanningView === 'gantt'
-                            ? 'bg-indigo-600 text-white'
-                            : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        Gantt
-                      </button>
-                      <button
-                        onClick={() => setSubtaskPlanningView('risk')}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                          subtaskPlanningView === 'risk'
-                            ? 'bg-indigo-600 text-white'
-                            : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        Risk
-                      </button>
-                    </>
-                  )}
-                  <button
-                    onClick={() => setPlanningChartsExpanded((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                    aria-expanded={planningChartsExpanded}
-                  >
-                    <svg
-                      className={`h-4 w-4 transition-transform ${planningChartsExpanded ? 'rotate-180' : ''}`}
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                    </svg>
-                    {planningChartsExpanded ? 'Hide' : 'Show'}
-                  </button>
+          {/* Section divider */}
+          <div className="border-t border-slate-100 dark:border-slate-800" />
+
+          {/* ── EXECUTE ── */}
+          <div className="pt-5 pb-8 flex flex-col gap-7">
+            {/* Checklist */}
+            <ChecklistCard
+              taskId={task.id}
+              canEdit={canEdit || !!isAssignee}
+              users={users}
+              taskCreatorId={task.creator.id}
+              hasBeenForwarded={hasBeenForwarded}
+              onItemsChange={fetchChecklistItems}
+            />
+
+            {/* Subtasks */}
+            <div ref={subtasksSectionRef}>
+              {subtasksVisible ? (
+                <SubtaskList
+                  parentTaskId={task.id}
+                  canManage={canEdit || !!isAssignee}
+                  onSubtaskCreated={() => setRefreshSubtasks(prev => prev + 1)}
+                  taskCreatorId={task.creatorId}
+                  currentUserId={user?.id}
+                  isAdmin={isAdmin}
+                  subtasks={subtasks}
+                  loading={subtasksLoading}
+                  workingDaysSettings={workingDaysSettings}
+                  onChanged={() => setRefreshSubtasks(prev => prev + 1)}
+                />
+              ) : (
+                <div>
+                  <SectionLabel>Subtasks</SectionLabel>
+                  <p className="mt-2 text-sm text-slate-400 dark:text-slate-500">
+                    {(task._count?.subtasks ?? 0) > 0
+                      ? `${task._count?.subtasks} subtask${task._count?.subtasks === 1 ? '' : 's'}`
+                      : 'No subtasks yet'}
+                  </p>
                 </div>
               )}
-            >
-              {!planningChartsExpanded ? (
-                <button
-                  onClick={() => setPlanningChartsExpanded(true)}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 py-6 text-sm font-medium text-slate-500 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-400 dark:hover:border-indigo-600 dark:hover:text-indigo-300"
-                >
-                  Show planning charts
-                </button>
-              ) : (
-              <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-x-auto">
-                {subtaskPlanningView === 'graph' ? (
-                  <DependencyGraphView
-                    subtasks={subtasks}
-                    dependencies={subtaskDependencies}
-                    parentTaskId={task.id}
-                    width={1000}
-                    height={520}
-                    onNodeClick={(subtaskId) => navigate(`/subtasks/${subtaskId}`)}
-                  />
-                ) : subtaskPlanningView === 'gantt' ? (
-                  <DependencyGanttView
-                    subtasks={subtasks}
-                    dependencies={subtaskDependencies}
-                    parentTaskId={task.id}
-                    width={1200}
-                    height={620}
-                    onNodeClick={(subtaskId) => navigate(`/subtasks/${subtaskId}`)}
-                  />
-                ) : (
-                  <div className="p-4 sm:p-6">
-                    {subtaskRiskRows.length === 0 ? (
-                      <p className="text-sm text-slate-500 dark:text-slate-400">No subtasks available for risk analysis.</p>
-                    ) : (
-                      <>
-                        <div className="mb-4 flex flex-wrap items-center gap-2">
-                          {([
-                            { id: 'all', label: 'All', count: riskFilterCounts.all, tone: 'slate' },
-                            { id: 'blocked', label: 'Blocked', count: riskFilterCounts.blocked, tone: 'rose' },
-                            { id: 'slipping', label: 'Late > 3d', count: riskFilterCounts.slipping, tone: 'amber' },
-                            { id: 'high_impact', label: 'High impact', count: riskFilterCounts.high_impact, tone: 'indigo' },
-                          ] as const).map(chip => {
-                            const active = riskFilter === chip.id;
-                            const activeClass =
-                              chip.tone === 'rose' ? 'bg-rose-600 text-white border-rose-600'
-                              : chip.tone === 'amber' ? 'bg-amber-500 text-white border-amber-500'
-                              : chip.tone === 'indigo' ? 'bg-indigo-600 text-white border-indigo-600'
-                              : 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:border-slate-100';
-                            return (
-                              <button
-                                key={chip.id}
-                                onClick={() => setRiskFilter(chip.id)}
-                                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
-                                  active
-                                    ? activeClass
-                                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-                                }`}
-                              >
-                                <span>{chip.label}</span>
-                                <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                                  active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
-                                }`}>
-                                  {chip.count}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
+            </div>
 
-                        {filteredSubtaskRiskRows.length === 0 ? (
-                          <p className="text-sm text-slate-500 dark:text-slate-400">
-                            No subtasks match this filter. Try a different view.
-                          </p>
-                        ) : (
-                          <div className="space-y-3">
-                            {filteredSubtaskRiskRows.map((row, idx) => {
-                              const isLate = row.currentDelayDays > 0;
-                              const statusLabel = row.status === 'blocked'
-                                ? 'Blocked'
-                                : isLate
-                                  ? `Late ${row.currentDelayDays}d`
-                                  : row.forecastVarianceDays > 0
-                                    ? 'Slipping'
-                                    : 'On Track';
-                              const statusClass = row.status === 'blocked'
-                                ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
-                                : isLate
-                                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
-                                  : row.forecastVarianceDays > 0
-                                    ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
-                                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300';
-                              return (
-                                <button
-                                  key={row.id}
-                                  onClick={() => navigate(`/subtasks/${row.id}`)}
-                                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 p-3 text-left hover:border-indigo-300 dark:hover:border-indigo-600 transition"
-                                >
-                                  <div className="flex items-center justify-between gap-3">
-                                    <div className="min-w-0">
-                                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                        #{idx + 1} {row.title}
-                                      </p>
-                                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 truncate">
-                                        Driver: {row.drivingLabel} • Assignee: {row.assigneeName}
-                                        {row.downstreamCount > 0 && (
-                                          <> • Blocks {row.downstreamCount} subtask{row.downstreamCount === 1 ? '' : 's'}</>
-                                        )}
-                                      </p>
-                                    </div>
-                                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass}`} title={row.delayHeadline}>
-                                      {statusLabel}
-                                    </span>
-                                  </div>
-                                  <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-                                    <p className="text-slate-600 dark:text-slate-300">
-                                      Baseline: <span className="font-semibold">{row.baselineDue ? format(row.baselineDue, 'dd MMM') : '—'}</span>
-                                    </p>
-                                    <p className="text-slate-600 dark:text-slate-300">
-                                      Forecast: <span className="font-semibold">{row.forecastDue ? format(row.forecastDue, 'dd MMM') : '—'}</span>
-                                    </p>
-                                    <p className="text-slate-600 dark:text-slate-300">
-                                      Current delay: <span className={`font-semibold ${isLate ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'}`}>
-                                        {isLate ? `${row.currentDelayDays}d` : '0d'}
-                                      </span>
-                                      {isLate && (
-                                        <span className="ml-1 text-slate-400">({delayAttributionLabel(row.delayAttribution)})</span>
-                                      )}
-                                    </p>
-                                    <p className="text-slate-600 dark:text-slate-300">
-                                      Forecast variance: <span className={`font-semibold ${row.forecastVarianceDays > 0 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'}`}>
-                                        {row.forecastVarianceDays > 0 ? '+' : ''}{row.forecastVarianceDays}d
-                                      </span>
-                                    </p>
-                                    <p className="text-slate-600 dark:text-slate-300">
-                                      Dep. delay: <span className="font-semibold">{row.dependencyDelayDays}d</span>
-                                    </p>
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-              )}
-            </SectionCard>
-          )}
-
-          {/* Subtask Review Status - Show button to review or confirmation when reviewed */}
-          {(() => {
-            if (!task || !subtasks || subtasks.length === 0) return null;
-            
-            // Check if all subtasks are completed
-            const allCompleted = subtasks.every((s: any) => s.status === 'completed');
-            const hasPendingReview = subtasks.some((s: any) => s.reviewStatus === 'pending_review');
-            
-            // Show "Review Subtasks" button if subtasks are completed but not reviewed
-            if (allCompleted && !task.subtasksReviewed && task.approvalType && task.approvalType !== 'none') {
-              return (
-                <div className="rounded-2xl border border-orange-200 bg-orange-50/50 p-4 sm:p-6 dark:border-orange-800/50 dark:bg-orange-900/20">
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
-                      <svg className="h-5 w-5 text-orange-600 dark:text-orange-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            {/* Subtask Review Status */}
+            {(() => {
+              if (!task || !subtasks || subtasks.length === 0) return null;
+              const allCompleted = subtasks.every((s: any) => s.status === 'completed');
+              const hasPendingReview = subtasks.some((s: any) => s.reviewStatus === 'pending_review');
+              if (allCompleted && !task.subtasksReviewed && task.approvalType && task.approvalType !== 'none') {
+                return (
+                  <div className="flex items-center justify-between gap-4 rounded-lg border border-orange-100 bg-orange-50/70 p-3 dark:border-orange-800/40 dark:bg-orange-900/20">
+                    <div className="flex items-center gap-2.5">
+                      <svg className="h-4 w-4 text-orange-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                       </svg>
                       <div>
-                        <p className="text-sm font-medium text-orange-900 dark:text-orange-100">
-                          Review Required
-                        </p>
-                        <p className="text-xs text-orange-700 dark:text-orange-300">
-                          {hasPendingReview 
+                        <p className="text-xs font-semibold text-orange-800 dark:text-orange-200">Review required</p>
+                        <p className="text-[11px] text-orange-600 dark:text-orange-400">
+                          {hasPendingReview
                             ? `${subtasks.filter((s: any) => s.reviewStatus === 'pending_review').length} subtask(s) pending review`
-                            : 'All subtasks completed. Review them before submitting for approval.'}
+                            : 'All subtasks completed. Review before submitting.'}
                         </p>
                       </div>
                     </div>
-                    <button
-                      onClick={handleReviewSubtasks}
-                      disabled={reviewSubtasksBusy}
-                      className="px-4 py-2 rounded-lg bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
-                    >
-                      {reviewSubtasksBusy ? 'Reviewing...' : 'Review Subtasks'}
+                    <button onClick={handleReviewSubtasks} disabled={reviewSubtasksBusy} className="flex-shrink-0 rounded-md bg-orange-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-orange-700 disabled:opacity-50 transition">
+                      {reviewSubtasksBusy ? 'Reviewing…' : 'Review Subtasks'}
                     </button>
                   </div>
-                </div>
-              );
-            }
-            
-            // Show green confirmation when all subtasks are reviewed
-            if (task.subtasksReviewed && task.subtasksReviewedByUser) {
-              return (
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 sm:p-6 dark:border-emerald-800/50 dark:bg-emerald-900/20">
-                  <div className="flex items-center gap-3">
-                    <svg className="h-5 w-5 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                );
+              }
+              if (task.subtasksReviewed && task.subtasksReviewedByUser) {
+                return (
+                  <div className="flex items-center gap-2.5 rounded-md bg-emerald-50/60 px-3 py-2 dark:bg-emerald-950/20">
+                    <svg className="h-4 w-4 text-emerald-600/80 dark:text-emerald-400/80 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
                     <div>
-                      <p className="text-sm font-medium text-emerald-900 dark:text-emerald-100">
-                        Subtasks Reviewed
-                      </p>
-                      <p className="text-xs text-emerald-700 dark:text-emerald-300">
-                        Reviewed by {task.subtasksReviewedByUser.name} {task.subtasksReviewedAt ? `on ${format(new Date(task.subtasksReviewedAt), 'MMM d, yyyy')}` : ''}
+                      <p className="text-xs font-medium text-emerald-800 dark:text-emerald-300/90">Subtasks reviewed</p>
+                      <p className="text-[11px] text-emerald-700/80 dark:text-emerald-400/70">
+                        By {task.subtasksReviewedByUser.name}{task.subtasksReviewedAt ? ` · ${format(new Date(task.subtasksReviewedAt), 'MMM d, yyyy')}` : ''}
                       </p>
                     </div>
                   </div>
-                </div>
-              );
-            }
-            
-            return null;
-          })()}
+                );
+              }
+              return null;
+            })()}
 
-          <SectionCard title="Attachments" subtitle="Share invoices, briefs, or other context.">
-            <div className="space-y-3 sm:space-y-4">
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-white px-3 py-6 sm:px-4 sm:py-10 text-center text-sm text-slate-500 transition hover:border-indigo-400 hover:text-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-indigo-400/70">
-                <span className="font-medium text-indigo-600 dark:text-indigo-300">
-                  {uploadBusy ? 'Uploading…' : 'Drag & drop or click to upload'}
-                </span>
-                <span className="mt-1 text-xs">PDF, DOCX, XLSX, PNG up to 1MB</span>
-                <input
-                  type="file"
-                  multiple
-                  onChange={(event) => handleAttachmentUpload(event.target.files)}
-                  className="hidden"
-                  disabled={uploadBusy}
-                />
-              </label>
-
-              {attachments.length === 0 && (
-                <p className="rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-                  No attachments yet
-                </p>
-              )}
-
-              <ul className="space-y-3">
-                {attachments.map((attachment) => (
-                  <li
-                    key={attachment.id}
-                    className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm shadow-sm dark:border-slate-700 dark:bg-slate-900"
-                  >
-                    <div>
-                      <p className="font-medium text-slate-700 dark:text-slate-200">
-                        {attachment.filename}
-                      </p>
-                      <p className="text-xs text-slate-400">
-                        Uploaded by {attachment.user.name} on {formatDate(attachment.createdAt)}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <a
-                        href={resolveAttachmentUrl(attachment.filepath)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="rounded-full border border-slate-200 px-3 py-1 text-xs font-medium text-slate-600 transition hover:border-indigo-400 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
-                      >
-                        Download
-                      </a>
-                      {(isAdmin || user?.id === attachment.user.id) && (
-                        <button
-                          type="button"
-                          onClick={() => handleAttachmentDelete(attachment.id)}
-                          className="rounded-full border border-slate-200 px-3 py-1 text-xs font-medium text-slate-500 transition hover:border-rose-300 hover:text-rose-600 dark:border-slate-700 dark:text-slate-300 dark:hover:border-rose-400 dark:hover:text-rose-300"
-                        >
-                          Remove
+            {/* Planning & Dependencies — collapsed by default */}
+            {canViewPlanningCharts && subtasks.length > 0 && (
+              <div>
+                <button
+                  onClick={() => setPlanningChartsExpanded(prev => !prev)}
+                  className="flex w-full items-center justify-between text-[11px] font-semibold uppercase tracking-widest text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition mb-3"
+                  aria-expanded={planningChartsExpanded}
+                >
+                  <span>Planning &amp; Dependencies</span>
+                  <svg className={`h-3.5 w-3.5 transition-transform duration-150 ${planningChartsExpanded ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
+                {planningChartsExpanded && (
+                  <div>
+                    <div className="mb-3 flex items-center gap-2">
+                      {(['graph', 'gantt', 'risk'] as const).map(v => (
+                        <button key={v} onClick={() => setSubtaskPlanningView(v)} className={`rounded px-2.5 py-1 text-xs font-medium capitalize transition ${subtaskPlanningView === v ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300'}`}>
+                          {v}
                         </button>
+                      ))}
+                    </div>
+                    <div className="rounded-lg border border-slate-100 dark:border-slate-800 overflow-x-auto">
+                      {subtaskPlanningView === 'graph' ? (
+                        <DependencyGraphView
+                          subtasks={subtasks}
+                          dependencies={subtaskDependencies}
+                          parentTaskId={task.id}
+                          width={1000}
+                          height={520}
+                          onNodeClick={(subtaskId) => navigate(`/subtasks/${subtaskId}`)}
+                        />
+                      ) : subtaskPlanningView === 'gantt' ? (
+                        <DependencyGanttView
+                          subtasks={subtasks}
+                          dependencies={subtaskDependencies}
+                          parentTaskId={task.id}
+                          width={1200}
+                          height={620}
+                          onNodeClick={(subtaskId) => navigate(`/subtasks/${subtaskId}`)}
+                        />
+                      ) : (
+                        <div className="p-4 sm:p-5">
+                          {subtaskRiskRows.length === 0 ? (
+                            <p className="text-sm text-slate-400">No subtasks available for risk analysis.</p>
+                          ) : (
+                            <>
+                              <div className="mb-3 flex flex-wrap items-center gap-2">
+                                {([
+                                  { id: 'all', label: 'All', count: riskFilterCounts.all, tone: 'slate' },
+                                  { id: 'blocked', label: 'Blocked', count: riskFilterCounts.blocked, tone: 'rose' },
+                                  { id: 'slipping', label: 'Late > 3d', count: riskFilterCounts.slipping, tone: 'amber' },
+                                  { id: 'high_impact', label: 'High impact', count: riskFilterCounts.high_impact, tone: 'indigo' },
+                                ] as const).map(chip => {
+                                  const active = riskFilter === chip.id;
+                                  const activeClass = chip.tone === 'rose' ? 'bg-rose-600 text-white border-rose-600' : chip.tone === 'amber' ? 'bg-amber-500 text-white border-amber-500' : chip.tone === 'indigo' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:border-slate-100';
+                                  return (
+                                    <button key={chip.id} onClick={() => setRiskFilter(chip.id)} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${active ? activeClass : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}`}>
+                                      <span>{chip.label}</span>
+                                      <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'}`}>{chip.count}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              {filteredSubtaskRiskRows.length === 0 ? (
+                                <p className="text-sm text-slate-400">No subtasks match this filter. Try a different view.</p>
+                              ) : (
+                                <div className="space-y-2">
+                                  {filteredSubtaskRiskRows.map((row, idx) => {
+                                    const isLate = row.currentDelayDays > 0;
+                                    const statusLabel = row.status === 'blocked' ? 'Blocked' : isLate ? `Late ${row.currentDelayDays}d` : row.forecastVarianceDays > 0 ? 'Slipping' : 'On Track';
+                                    const statusClass = row.status === 'blocked' ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300' : isLate ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300' : row.forecastVarianceDays > 0 ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300';
+                                    return (
+                                      <button key={row.id} onClick={() => navigate(`/subtasks/${row.id}`)} className="w-full rounded-lg border border-slate-100 dark:border-slate-800 p-3 text-left hover:border-violet-200 dark:hover:border-violet-700 transition">
+                                        <div className="flex items-center justify-between gap-3">
+                                          <div className="min-w-0">
+                                            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">#{idx + 1} {row.title}</p>
+                                            <p className="mt-0.5 text-xs text-slate-400 truncate">
+                                              Driver: {row.drivingLabel} · Assignee: {row.assigneeName}
+                                              {row.downstreamCount > 0 && ` · Blocks ${row.downstreamCount} subtask${row.downstreamCount === 1 ? '' : 's'}`}
+                                            </p>
+                                          </div>
+                                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${statusClass}`} title={row.delayHeadline}>{statusLabel}</span>
+                                        </div>
+                                        <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs text-slate-500">
+                                          <span>Baseline: <b className="text-slate-700 dark:text-slate-300">{row.baselineDue ? format(row.baselineDue, 'dd MMM') : '—'}</b></span>
+                                          <span>Forecast: <b className="text-slate-700 dark:text-slate-300">{row.forecastDue ? format(row.forecastDue, 'dd MMM') : '—'}</b></span>
+                                          <span>Delay: <b className={isLate ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'}>{isLate ? `${row.currentDelayDays}d` : '0d'}</b>{isLate && <span className="ml-1 text-slate-400">({delayAttributionLabel(row.delayAttribution)})</span>}</span>
+                                          <span>Variance: <b className={row.forecastVarianceDays > 0 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'}>{row.forecastVarianceDays > 0 ? '+' : ''}{row.forecastVarianceDays}d</b></span>
+                                          <span>Dep. delay: <b className="text-slate-700 dark:text-slate-300">{row.dependencyDelayDays}d</b></span>
+                                        </div>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
                       )}
                     </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </SectionCard>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
         )}
 
+        {/* â”€â”€ Sidebar (4/12) â”€â”€ */}
         <aside className="col-span-12 md:col-span-4">
-          <div className="relative">
-            <div className={`${isMobile ? '' : 'sticky top-[128px]'} z-20 space-y-3 sm:space-y-4`}>
-              {(!isMobile || mobileTab === 'comments') && (
-                <section>
-                  <CommentsPanel
-                    taskId={task.id}
-                    comments={(timeline.filter(t => t.type === 'comment').map((c: any) => ({
-                      ...c,
-                      createdAt: c.timestamp || c.createdAt, // Map timestamp to createdAt for CommentsPanel
-                    })) as any) || []}
-                    commentValue={comment}
-                    onChangeComment={setComment}
-                    onSubmit={handleAddComment}
-                    isSubmitting={commentBusy}
-                    headerExtras={task.approvalStatus && task.approvalStatus !== 'none' ? <Badge variant={task.approvalStatus} /> : undefined}
-                  />
-                </section>
-              )}
-              {/* Warning: specific approval type but no approvers set */}
-              {(!isMobile || mobileTab === 'comments') && task.approvalType === 'specific' && approvers.length === 0 && (
-                <section>
-                  <div className="rounded-2xl border border-red-200 bg-red-50/50 p-4 sm:p-6 dark:border-red-800/50 dark:bg-red-900/20">
-                    <div className="flex items-center justify-between gap-4">
-                      <div className="flex items-center gap-3">
-                        <svg className="h-5 w-5 flex-shrink-0 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z" />
-                        </svg>
-                        <div>
-                          <p className="text-sm font-semibold text-red-900 dark:text-red-100">No Approvers Set</p>
-                          <p className="text-xs text-red-700 dark:text-red-300">
-                            This task requires specific approvers but none are configured. Add approvers to enable submission for approval.
-                          </p>
-                        </div>
-                      </div>
-                      {isAdmin && (
-                        <button
-                          onClick={() => setShowAddApproversModal(true)}
-                          className="flex-shrink-0 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 transition-colors"
-                        >
-                          Add Approvers
-                        </button>
-                      )}
-                    </div>
+          <div className={`${isMobile ? '' : 'sticky top-[88px]'} z-20 space-y-4`}>
+
+            {/* â”€â”€ COMMENTS — top priority â”€â”€ */}
+            {(!isMobile || mobileTab === 'comments') && (
+              <section>
+                <CommentsPanel
+                  taskId={task.id}
+                  comments={(timeline.filter(t => t.type === 'comment').map((c: any) => ({
+                    ...c,
+                    createdAt: c.timestamp || c.createdAt,
+                  })) as any) || []}
+                  commentValue={comment}
+                  onChangeComment={setComment}
+                  onSubmit={handleAddComment}
+                  isSubmitting={commentBusy}
+                  headerExtras={task.approvalStatus && task.approvalStatus !== 'none' ? <Badge variant={task.approvalStatus} /> : undefined}
+                />
+              </section>
+            )}
+
+            {/* â”€â”€ ATTACHMENTS — working context, not a boring upload list â”€â”€ */}
+            {(!isMobile || mobileTab === 'comments') && (
+              <section className="rounded-xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-800/40 p-2.5">
+                <header className="flex items-center justify-between gap-2">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">
+                    Attachments {attachments.length > 0 && <span className="font-normal normal-case">({attachments.length})</span>}
+                  </h3>
+                  <label className="flex-shrink-0 cursor-pointer text-xs font-medium text-violet-600 hover:text-violet-800 dark:text-violet-400 dark:hover:text-violet-200 transition">
+                    {uploadBusy ? 'Uploading…' : '+ Add'}
+                    <input type="file" multiple onChange={(event) => handleAttachmentUpload(event.target.files)} className="hidden" disabled={uploadBusy} />
+                  </label>
+                </header>
+
+                <div className="mt-2">
+                  {attachments.length === 0 ? (
+                    <p className="py-1 text-sm text-slate-400 dark:text-slate-500">No attachments yet.</p>
+                  ) : (
+                    <ul>
+                      {attachments.map((attachment) => {
+                        const kind = getAttachmentKind(attachment.filename, attachment.mimeType);
+                        const canPreview = kind === 'image' || kind === 'pdf';
+                        const canRemove = isAdmin || user?.id === attachment.user.id;
+                        const size = formatFileSize(attachment.fileSize);
+                        const url = resolveAttachmentUrl(attachment.filepath);
+                        return (
+                          <li key={attachment.id} className="group relative flex items-center gap-2.5 rounded-md px-1 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition">
+                            {kind === 'image' ? (
+                              <img
+                                src={url}
+                                alt=""
+                                className="h-8 w-8 flex-shrink-0 rounded-md border border-slate-100 object-cover dark:border-slate-700"
+                              />
+                            ) : (
+                              <AttachmentIcon kind={kind} />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-medium text-slate-700 dark:text-slate-200" title={attachment.filename}>
+                                {attachment.filename}
+                              </p>
+                              <p className="truncate text-[11px] text-slate-400">
+                                {size && `${size} · `}Uploaded by {attachment.user.name.split(' ')[0]} · {formatRelativeTime(attachment.createdAt)}
+                              </p>
+                            </div>
+                            <div className="flex flex-shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
+                              {canPreview && (
+                                <a href={url} target="_blank" rel="noopener noreferrer" title="Preview" className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200 transition">
+                                  <EyeIcon className="h-3.5 w-3.5" />
+                                </a>
+                              )}
+                              <a href={url} download={attachment.filename} title="Download" className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200 transition">
+                                <DownloadIcon className="h-3.5 w-3.5" />
+                              </a>
+                              {canRemove && (
+                                <button
+                                  type="button"
+                                  onClick={() => setAttachmentMenuOpenId(attachmentMenuOpenId === attachment.id ? null : attachment.id)}
+                                  title="More"
+                                  className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200 transition"
+                                >
+                                  <MoreIcon className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+
+                            {attachmentMenuOpenId === attachment.id && (
+                              <>
+                                <div className="fixed inset-0 z-10" onClick={() => setAttachmentMenuOpenId(null)} />
+                                <div className="absolute right-1 top-9 z-20 w-32 rounded-lg border border-slate-100 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-800">
+                                  <button
+                                    type="button"
+                                    onClick={() => { setAttachmentMenuOpenId(null); handleAttachmentDelete(attachment.id); }}
+                                    className="w-full px-3 py-1.5 text-left text-xs font-medium text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* â”€â”€ NO APPROVERS WARNING â”€â”€ */}
+            {(!isMobile || mobileTab === 'comments') && task.approvalType === 'specific' && approvers.length === 0 && (
+              <section>
+                <div className="flex items-start gap-2.5 rounded-lg border border-red-100 bg-red-50/80 px-3 py-2.5 dark:border-red-800/40 dark:bg-red-900/20">
+                  <svg className="h-4 w-4 flex-shrink-0 text-red-500 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z" />
+                  </svg>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold text-red-800 dark:text-red-200">No approvers set</p>
+                    <p className="mt-0.5 text-[11px] text-red-600 dark:text-red-400">This task requires specific approvers. Add approvers to enable submission.</p>
+                    {isAdmin && (
+                      <button onClick={() => setShowAddApproversModal(true)} className="mt-1.5 text-xs font-medium text-red-700 underline hover:text-red-900 dark:text-red-300 dark:hover:text-red-100 transition">
+                        Add approvers
+                      </button>
+                    )}
                   </div>
-                </section>
-              )}
-              {(!isMobile || mobileTab === 'comments') && approvers.length > 0 && (
-                <section>
-                  <ApprovalBox
-                    approvers={approvers}
-                    approvalType={task.approvalType || '360'}
-                    taskId={task.id}
-                    onApprove={handleApprove}
-                    onReject={() => {
-                      setRejectionType('reject');
-                      setShowRejectionModal(true);
-                    }}
-                    onSuggestChanges={() => {
-                      setRejectionType('suggest_changes');
-                      setShowRejectionModal(true);
-                    }}
-                    canApprove={canApprove}
-                    isPending={isPendingApproval}
-                  />
-                </section>
-              )}
-              {(!isMobile || mobileTab === 'activity') && (
-                <section>
-                  <TimelinePanel items={timeline} />
-                </section>
-              )}
-            </div>
+                </div>
+              </section>
+            )}
+
+            {/* â”€â”€ APPROVAL WORKFLOW — only surfaced while a decision is pending â”€â”€ */}
+            {(!isMobile || mobileTab === 'comments') && approvers.length > 0 && isPendingApproval && (
+              <section>
+                <ApprovalBox
+                  approvers={approvers}
+                  approvalType={task.approvalType || '360'}
+                  taskId={task.id}
+                  onApprove={handleApprove}
+                  onReject={() => { setRejectionType('reject'); setShowRejectionModal(true); }}
+                  onSuggestChanges={() => { setRejectionType('suggest_changes'); setShowRejectionModal(true); }}
+                  canApprove={canApprove}
+                  isPending={isPendingApproval}
+                />
+              </section>
+            )}
+
+            {/* â”€â”€ ACTIVITY — collapsible on desktop, tab-switched on mobile â”€â”€ */}
+            {!isMobile && (
+              <section>
+                <button
+                  onClick={() => setActivityOpen(v => !v)}
+                  className="flex w-full items-center justify-between py-1 text-[11px] font-semibold uppercase tracking-widest text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition"
+                >
+                  <span>History</span>
+                  <svg className={`h-3.5 w-3.5 transition-transform duration-150 ${activityOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
+                {activityOpen && (
+                  <div className="mt-3">
+                    <TimelinePanel items={timeline} />
+                  </div>
+                )}
+              </section>
+            )}
+            {isMobile && mobileTab === 'activity' && (
+              <section>
+                <TimelinePanel items={timeline} />
+              </section>
+            )}
           </div>
         </aside>
       </main>

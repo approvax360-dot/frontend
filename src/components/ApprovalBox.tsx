@@ -45,36 +45,23 @@ export default function ApprovalBox({
   const sortedApprovers = [...approvers].sort((a, b) => a.levelOrder - b.levelOrder);
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800 print:border print:border-slate-300 print:rounded-none print:shadow-none">
+    <div className="rounded-xl border border-slate-100 bg-white dark:border-slate-800 dark:bg-slate-800/40 print:border print:border-slate-300 print:rounded-none print:shadow-none">
       {/* Screen View Header */}
-      <header className="no-print border-b border-slate-100 px-3 py-2 sm:px-4 sm:py-3 dark:border-slate-700">
+      <header className="no-print px-3 py-2.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <svg
-              className="h-5 w-5 text-indigo-600 dark:text-indigo-400"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-              />
-            </svg>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Approval Workflow
+            <h3 className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">
+              Approval
             </h3>
             {approvalType === '360' && (
-              <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+              <span className="rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-900/30 dark:text-violet-300">
                 360°
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex items-center gap-2 text-[11px] text-slate-400">
             {approvedCount > 0 && (
-              <span className="text-green-600 dark:text-green-400">{approvedCount} approved</span>
+              <span className="text-emerald-600 dark:text-emerald-400">{approvedCount} approved</span>
             )}
             {rejectedCount > 0 && (
               <span className="text-red-600 dark:text-red-400">{rejectedCount} rejected</span>
@@ -88,7 +75,7 @@ export default function ApprovalBox({
         </div>
       </header>
 
-      <div className="px-3 py-3 sm:px-4 sm:py-4">
+      <div className="px-3 pb-3">
         {/* Print View - Minimalistic Table */}
         <div className="hidden print:block">
           <table className="w-full border-collapse print:border print:border-slate-300">

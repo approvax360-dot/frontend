@@ -1,6 +1,6 @@
 import { ReactNode, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import { Outlet, useNavigate } from 'react-router-dom';
+import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import Sidebar from '../sidebar/Sidebar';
 import BrandLogo from '../BrandLogo';
 import ThemeToggle from '../ThemeToggle';
@@ -19,6 +19,7 @@ interface AppShellProps {
 const AppShell = ({ header, sidebar, children }: AppShellProps) => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const Content = () => <>{children ?? <Outlet />}</>;
@@ -37,15 +38,16 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
       .substring(0, 2);
   };
 
+  const isFullBleedWorkspace =
+    location.pathname === '/workspace' || location.pathname.startsWith('/workspace/');
+
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 dark:bg-slate-900 dark:text-slate-100 transition-colors">
-      {/* Global Header (full width) */}
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/80 backdrop-blur supports-[backdrop-filter]:bg-white/60 dark:border-slate-700 dark:bg-slate-900/80">
-        <div className="flex w-full items-center gap-2 px-3 py-2 sm:px-4 sm:py-3">
+    <div className="min-h-screen bg-surface text-ink-primary transition-colors duration-fast">
+      <header className="sticky top-0 z-40 border-b border-border-subtle bg-surface-raised/80 backdrop-blur supports-[backdrop-filter]:bg-surface-raised/60 dark:bg-slate-900/80">
+        <div className="flex w-full items-center gap-2 px-3 py-2 sm:px-4">
           <div className="flex shrink-0 items-center gap-2">
-            {/* Mobile menu button */}
             <button
-              className="inline-flex items-center justify-center rounded-md p-2 text-slate-600 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden"
+              className="inline-flex items-center justify-center rounded-md p-2 text-ink-secondary transition-colors duration-fast hover:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/30 lg:hidden"
               aria-label="Open menu"
               onClick={() => setIsMobileSidebarOpen(true)}
             >
@@ -70,16 +72,16 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
             <div className="relative">
             <button
               onClick={() => setShowUserMenu(!showUserMenu)}
-              className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="flex items-center gap-2 rounded-lg px-3 py-2 text-body transition-colors duration-fast hover:bg-surface"
             >
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white">
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-caption font-semibold text-white">
                 {user?.name ? getUserInitials(user.name) : 'U'}
               </div>
               <div className="hidden sm:block text-left">
-                <p className="font-medium text-slate-700 dark:text-slate-200">
+                <p className="text-secondary text-ink-secondary">
                   {user?.name || 'User'}
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 capitalize">
+                <p className="text-caption text-ink-caption capitalize">
                   {user?.role || 'Member'}
                 </p>
               </div>
@@ -118,7 +120,7 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
                           setShowUserMenu(false);
                           navigate('/super-admin');
                         }}
-                        className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-cyan-600 transition hover:bg-cyan-50 dark:text-cyan-400 dark:hover:bg-cyan-900/20"
+                        className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-body text-ink-secondary transition-colors duration-fast hover:bg-surface"
                       >
                         <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
@@ -193,13 +195,15 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
 
       {/* Below the header: Sidebar + Main Content */}
       <div className="flex min-h-[calc(100vh-56px)]">
-        <aside className="hidden lg:flex flex-shrink-0 sticky top-[56px] h-[calc(100vh-56px)] z-20 border-r border-slate-200 bg-white/80 backdrop-blur supports-[backdrop-filter]:bg-white/60 dark:border-slate-700 dark:bg-slate-800/80">
+        <aside className="hidden lg:flex flex-shrink-0 sticky top-[56px] h-[calc(100vh-56px)] z-20 border-r border-border-subtle bg-surface-raised/80 backdrop-blur supports-[backdrop-filter]:bg-surface-raised/60 dark:bg-slate-800/80">
           <div className="flex h-full w-full flex-col">
             {sidebar ?? <Sidebar />}
           </div>
         </aside>
         <main className="flex min-h-[calc(100vh-56px)] flex-1 flex-col overflow-hidden">
-          <div className="h-full w-full overflow-auto">
+          <div
+            className={`h-full w-full ${isFullBleedWorkspace ? 'overflow-hidden' : 'overflow-auto'}`}
+          >
             <Content />
           </div>
         </main>

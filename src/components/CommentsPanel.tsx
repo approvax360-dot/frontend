@@ -255,13 +255,13 @@ export default function CommentsPanel({
     []
   );
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 p-3 sm:p-6 backdrop-blur-sm shadow-lg dark:shadow-cyan-900/20 transition-all duration-200">
-      <header className="flex items-center justify-between gap-2 sm:gap-3">
-        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-200 leading-none">Comments</h3>
+    <section className="rounded-xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-800/40 p-2.5 transition-all duration-150">
+      <header className="flex items-center justify-between gap-2">
+        <h3 className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">Comments</h3>
         <div className="ml-auto flex items-center gap-2">{headerExtras}</div>
       </header>
-      <div className="mt-2 sm:mt-4 space-y-3 sm:space-y-4">
-        <div ref={containerRef} className="relative rounded-lg border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 p-3">
+      <div className="mt-2 space-y-3">
+        <div ref={containerRef} className="relative rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900 px-2.5 py-1.5 focus-within:border-violet-300 dark:focus-within:border-violet-600 transition-colors">
           <textarea
             ref={textareaRef}
             aria-label="Add a comment"
@@ -269,8 +269,8 @@ export default function CommentsPanel({
             value={commentValue}
             onChange={handleTextareaChange}
             onKeyDown={handleKeyDown}
-            rows={3}
-            className="w-full resize-none bg-transparent text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-2 dark:focus:ring-offset-slate-900"
+            rows={2}
+            className="w-full resize-none bg-transparent text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
           />
           
           {/* Mention Dropdown */}
@@ -290,7 +290,7 @@ export default function CommentsPanel({
                     onClick={() => handleSelectMention(user)}
                     className={`cursor-pointer px-4 py-2 text-sm transition ${
                       index === selectedMentionIndex
-                        ? 'bg-cyan-50 dark:bg-cyan-900/20'
+                        ? 'bg-violet-50 dark:bg-violet-900/20'
                         : 'hover:bg-slate-100 dark:hover:bg-slate-700'
                     }`}
                   >
@@ -302,22 +302,22 @@ export default function CommentsPanel({
             </div>
           )}
 
-          <div className="mt-2 flex items-center justify-between">
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              Supports basic markdown: <b>bold</b>, <i>italic</i>. Type @ to mention users
+          <div className="mt-1 flex items-center justify-between">
+            <div className="text-[11px] text-slate-400 dark:text-slate-500">
+              @ to mention · markdown supported
             </div>
             <button
               type="button"
               disabled={isSubmitting || !commentValue.trim()}
               onClick={handleSubmit}
-              className="rounded-md bg-indigo-600 dark:bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500 dark:hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-cyan-400 dark:focus:ring-offset-slate-900 disabled:cursor-not-allowed disabled:opacity-60"
+              className="rounded-md bg-violet-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-violet-700 focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-violet-400 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isSubmitting ? 'Posting…' : 'Post'}
             </button>
           </div>
         </div>
 
-        <ul className="space-y-3 max-h-[36vh] overflow-auto pr-1">
+        <ul className="space-y-2 max-h-[46vh] overflow-auto pr-1">
           {comments.length === 0 && (
             <li className="text-xs text-slate-500 dark:text-slate-400">No comments yet</li>
           )}
@@ -330,16 +330,16 @@ export default function CommentsPanel({
             return (
               <li
                 key={c.id}
-                className={`rounded-lg border p-3 ${
+                className={`rounded-lg p-2.5 ${
                   isReminderAck
-                    ? 'border-amber-200 dark:border-amber-700/50 bg-amber-50/60 dark:bg-amber-900/10'
-                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900'
-                }`}
+                    ? 'bg-amber-50/60 dark:bg-amber-900/10'
+                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                } transition-colors`}
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <div className={`flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-semibold text-white ${
-                      isReminderAck ? 'bg-amber-500' : 'bg-indigo-600'
+                    <div className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold text-white ${
+                      isReminderAck ? 'bg-amber-500' : 'bg-violet-600'
                     }`}>
                       {isReminderAck ? (
                         <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -373,7 +373,7 @@ export default function CommentsPanel({
                     .map((part: string, i: number) => {
                       if (part.startsWith('@')) {
                         return (
-                          <span key={i} className="font-semibold text-cyan-600 dark:text-cyan-400">
+                          <span key={i} className="font-semibold text-violet-600 dark:text-violet-400">
                             {part}
                           </span>
                         );

@@ -169,7 +169,6 @@ export const useFilterStore = create<FilterStore>()(
           showNeedsAttentionOnly: false,
           showCompletedThisMonthOnly: false,
           focusPreset: preset,
-          forceMeMode: preset !== 'none',
           currentPage: 1,
         };
 
