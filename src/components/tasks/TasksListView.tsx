@@ -360,7 +360,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     // Reset to page 1 when filters change
     setCurrentPage(1);
     // React Query will automatically refetch when query key changes
-  }, [selectedProjectId, selectedFolderId, filters.selectedStatuses, filters.selectedAssignees, filters.searchQuery, meMode]);
+  }, [selectedProjectId, selectedFolderId, filters.selectedStatuses, filters.selectedAssignees, filters.searchQuery, filters.focusPreset, meMode]);
 
   // Manual refresh function (for refresh button)
   const refreshTasks = useCallback(() => {

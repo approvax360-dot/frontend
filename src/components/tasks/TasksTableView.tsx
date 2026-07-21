@@ -1058,7 +1058,7 @@ const TasksTableView = () => {
     }
     setCurrentPage(1);
     // React Query will automatically refetch when query key changes
-  }, [selectedProjectId, selectedFolderId, filterStore.selectedStatuses, filterStore.selectedAssignees, filterStore.searchQuery, filterStore.selectedFlags, filterStore.startDateFrom, filterStore.startDateTo, filterStore.dueDateFrom, filterStore.dueDateTo, meMode]);
+  }, [selectedProjectId, selectedFolderId, filterStore.selectedStatuses, filterStore.selectedAssignees, filterStore.searchQuery, filterStore.selectedFlags, filterStore.startDateFrom, filterStore.startDateTo, filterStore.dueDateFrom, filterStore.dueDateTo, filterStore.focusPreset, meMode]);
 
   const visibleColumnOrder = useMemo(() => {
     return storedColumns

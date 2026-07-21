@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../services/api';
+import { meetingRoute } from '../utils/meetingsV2';
+import { useToast } from '../hooks/useToast';
+import ToastContainer from '../components/ToastContainer';
 import PreReadPanel from '../components/mom/PreReadPanel';
 import MeetingSessionOverduePanel from '../components/mom/MeetingSessionOverduePanel';
 import CarriedForwardSection, {
@@ -63,6 +66,7 @@ type UndiscussedTopic = {
 export default function MeetingSessionPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { toasts, showToast, removeToast } = useToast();
   const [document, setDocument] = useState<DocumentRow | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -78,6 +82,12 @@ export default function MeetingSessionPage() {
   const [newTopicDescription, setNewTopicDescription] = useState('');
   const [addingTopic, setAddingTopic] = useState(false);
 
+  // Keyboard navigation: the "active" topic that Space / `a` act on.
+  const [activeIdx, setActiveIdx] = useState(0);
+  const blockRefs = useRef<Record<string, HTMLElement | null>>({});
+  const actionInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const topicInputRef = useRef<HTMLInputElement | null>(null);
+
   const load = useCallback(async () => {
     if (!id) return;
     setLoading(true);
@@ -89,8 +99,7 @@ export default function MeetingSessionPage() {
       setDocument(docRes.data);
       setUsers(usersRes.data || []);
     } catch {
-      alert('Failed to load meeting');
-      navigate(`/documents/${id}`);
+      navigate(meetingRoute(id));
     } finally {
       setLoading(false);
     }
@@ -129,35 +138,83 @@ export default function MeetingSessionPage() {
 
   const discussedCount = discussionBlocks.filter((b) => b.discussedAt).length;
 
-  const patchItem = async (
-    itemId: string,
-    patch: { discussed?: boolean; discussionNotes?: string }
-  ) => {
-    setSavingId(itemId);
-    try {
-      const res = await api.patch(`/documents/agenda-items/${itemId}/session`, patch);
-      setDocument((prev) =>
-        prev
-          ? {
-              ...prev,
-              agendaItems: prev.agendaItems.map((a) =>
-                a.id === itemId
-                  ? {
-                      ...a,
-                      discussedAt: res.data.discussedAt,
-                      discussionNotes: res.data.discussionNotes,
-                    }
-                  : a
-              ),
-            }
-          : prev
-      );
-    } catch {
-      alert('Failed to save');
-    } finally {
-      setSavingId(null);
-    }
-  };
+  const jumpToBlock = useCallback(
+    (idx: number) => {
+      const block = discussionBlocks[idx];
+      if (!block) return;
+      setActiveIdx(idx);
+      blockRefs.current[block.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    },
+    [discussionBlocks],
+  );
+
+  const patchItem = useCallback(
+    async (itemId: string, patch: { discussed?: boolean; discussionNotes?: string }) => {
+      setSavingId(itemId);
+      try {
+        const res = await api.patch(`/documents/agenda-items/${itemId}/session`, patch);
+        setDocument((prev) =>
+          prev
+            ? {
+                ...prev,
+                agendaItems: prev.agendaItems.map((a) =>
+                  a.id === itemId
+                    ? {
+                        ...a,
+                        discussedAt: res.data.discussedAt,
+                        discussionNotes: res.data.discussionNotes,
+                      }
+                    : a
+                ),
+              }
+            : prev
+        );
+      } catch {
+        showToast('Failed to save', 'error');
+      } finally {
+        setSavingId(null);
+      }
+    },
+    [showToast]
+  );
+
+  // Keyboard shortcuts: j/k or arrows to move, Space toggles discussed,
+  // `a` focuses the active topic's add-action input, `t` focuses add-topic.
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      if (finishWarnings || discussionBlocks.length === 0) return;
+
+      if (e.key === 'j' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        jumpToBlock(Math.min(activeIdx + 1, discussionBlocks.length - 1));
+      } else if (e.key === 'k' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        jumpToBlock(Math.max(activeIdx - 1, 0));
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        const block = discussionBlocks[activeIdx];
+        if (block) patchItem(block.id, { discussed: !block.discussedAt });
+      } else if (e.key === 'a') {
+        e.preventDefault();
+        const block = discussionBlocks[activeIdx];
+        if (block) {
+          blockRefs.current[block.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          actionInputRefs.current[block.id]?.focus();
+        }
+      } else if (e.key === 't') {
+        e.preventDefault();
+        topicInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        topicInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [activeIdx, discussionBlocks, finishWarnings, jumpToBlock, patchItem]);
 
   const addAction = async (parentId: string) => {
     const draft = actionDraft[parentId];
@@ -178,8 +235,9 @@ export default function MeetingSessionPage() {
         delete n[parentId];
         return n;
       });
+      showToast('Action added', 'success');
     } catch {
-      alert('Failed to add action item');
+      showToast('Failed to add action item', 'error');
     }
   };
 
@@ -196,8 +254,9 @@ export default function MeetingSessionPage() {
       );
       setNewTopicTitle('');
       setNewTopicDescription('');
+      showToast('Topic added', 'success');
     } catch {
-      alert('Failed to add topic');
+      showToast('Failed to add topic', 'error');
     } finally {
       setAddingTopic(false);
     }
@@ -225,8 +284,9 @@ export default function MeetingSessionPage() {
       });
       setFinishWarnings(null);
       setUndiscussedTopics([]);
-      alert('Meeting finished. Summary updated — review and submit when ready.');
-      navigate(`/documents/${id}/edit`);
+      // Resolve in place: land on the meeting workspace in its Wrap-up state,
+      // not the edit form.
+      navigate(meetingRoute(id));
     } catch (err: any) {
       if (err.response?.status === 409 && err.response?.data?.warnings) {
         setFinishWarnings(err.response.data.warnings);
@@ -234,7 +294,7 @@ export default function MeetingSessionPage() {
         setUndiscussedTopics(topics);
         setSelectedCarryIds(new Set(topics.map((t) => t.id)));
       } else {
-        alert(err.response?.data?.error || 'Failed to finish meeting');
+        showToast(err.response?.data?.error || 'Failed to finish meeting', 'error');
       }
     } finally {
       setFinishing(false);
@@ -251,6 +311,7 @@ export default function MeetingSessionPage() {
 
   return (
     <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
+      <ToastContainer toasts={toasts} onRemove={removeToast} />
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 sm:px-6">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
           <div className="min-w-0">
@@ -262,12 +323,15 @@ export default function MeetingSessionPage() {
             </h1>
             <p className="text-xs text-slate-500">
               {discussedCount}/{discussionBlocks.length} topics discussed
+              <span className="ml-2 hidden text-slate-400 sm:inline">
+                Space discussed · A add action · T add topic · J/K move
+              </span>
             </p>
           </div>
           <div className="flex shrink-0 gap-2">
             <button
               type="button"
-              onClick={() => navigate(`/documents/${id}`)}
+              onClick={() => navigate(meetingRoute(id!))}
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 dark:border-slate-600 dark:text-slate-200"
             >
               Exit
@@ -282,6 +346,26 @@ export default function MeetingSessionPage() {
             </button>
           </div>
         </div>
+        {/* Persistent topic progress rail */}
+        {discussionBlocks.length > 0 && (
+          <div className="mx-auto mt-2 flex max-w-4xl items-center gap-1 overflow-x-auto">
+            {discussionBlocks.map((block, idx) => (
+              <button
+                key={block.id}
+                type="button"
+                onClick={() => jumpToBlock(idx)}
+                title={block.title}
+                className={`h-1.5 min-w-[1.25rem] flex-1 rounded-full transition-colors ${
+                  block.discussedAt
+                    ? 'bg-emerald-500'
+                    : idx === activeIdx
+                      ? 'bg-indigo-500'
+                      : 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600'
+                }`}
+              />
+            ))}
+          </div>
+        )}
       </header>
 
       <main className="mx-auto w-full max-w-4xl flex-1 space-y-6 overflow-y-auto px-4 py-6 sm:px-6">
@@ -297,7 +381,7 @@ export default function MeetingSessionPage() {
 
         <MeetingSessionOverduePanel documentId={id!} />
 
-        {discussionBlocks.map((block) => {
+        {discussionBlocks.map((block, idx) => {
           const actions = actionsByParent.get(block.id) || [];
           const draft = actionDraft[block.id] || {
             title: '',
@@ -306,15 +390,18 @@ export default function MeetingSessionPage() {
             dueDate: null,
           };
           const isDiscussed = Boolean(block.discussedAt);
+          const isActive = idx === activeIdx;
 
           return (
             <section
               key={block.id}
-              className={`rounded-xl border bg-white p-4 shadow-sm dark:bg-slate-800/80 ${
+              ref={(el) => (blockRefs.current[block.id] = el)}
+              onClick={() => setActiveIdx(idx)}
+              className={`rounded-xl border bg-white p-4 shadow-sm transition-shadow dark:bg-slate-800/80 ${
                 isDiscussed
                   ? 'border-emerald-200 dark:border-emerald-800/50'
                   : 'border-slate-200 dark:border-slate-700'
-              }`}
+              } ${isActive ? 'ring-2 ring-indigo-400/40' : ''}`}
             >
               <div className="flex items-start gap-3">
                 <input
@@ -374,6 +461,7 @@ export default function MeetingSessionPage() {
                     <p className="mb-2 text-xs font-semibold uppercase text-slate-500">Add action</p>
                     <input
                       type="text"
+                      ref={(el) => (actionInputRefs.current[block.id] = el)}
                       value={draft.title}
                       onChange={(e) =>
                         setActionDraft((prev) => ({
@@ -442,6 +530,7 @@ export default function MeetingSessionPage() {
           </p>
           <input
             type="text"
+            ref={topicInputRef}
             value={newTopicTitle}
             onChange={(e) => setNewTopicTitle(e.target.value)}
             placeholder="Topic title"

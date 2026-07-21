@@ -48,12 +48,90 @@ const reasonLabel: Record<string, string> = {
   manual: 'Manual snapshot',
 };
 
+/**
+ * Human-readable comparison between two snapshots (Phase 6).
+ * Returns plain sentences instead of raw JSON.
+ */
+function computeSnapshotDiff(prev: any, curr: any): string[] {
+  const changes: string[] = [];
+  const prevDoc = prev?.document || {};
+  const currDoc = curr?.document || {};
+
+  if (prevDoc.title !== currDoc.title) {
+    changes.push(`Title changed from “${prevDoc.title || '—'}” to “${currDoc.title || '—'}”.`);
+  }
+  if ((prevDoc.summary || '') !== (currDoc.summary || '')) {
+    changes.push(prevDoc.summary ? 'Executive summary was edited.' : 'Executive summary was added.');
+  }
+  if ((prevDoc.conclusion || '') !== (currDoc.conclusion || '')) {
+    changes.push(prevDoc.conclusion ? 'Conclusion was edited.' : 'Conclusion was added.');
+  }
+  if (String(prevDoc.meetingDate || '') !== String(currDoc.meetingDate || '')) {
+    changes.push('Meeting date changed.');
+  }
+
+  const prevItems: any[] = prev?.agendaItems || [];
+  const currItems: any[] = curr?.agendaItems || [];
+  const prevById = new Map(prevItems.map((a) => [a.id, a]));
+  const currById = new Map(currItems.map((a) => [a.id, a]));
+
+  const added = currItems.filter((a) => !prevById.has(a.id));
+  const removed = prevItems.filter((a) => !currById.has(a.id));
+  for (const item of added) {
+    changes.push(
+      `${item.category === 'action_item' ? 'Action' : 'Topic'} added: “${item.title}”.`,
+    );
+  }
+  for (const item of removed) {
+    changes.push(
+      `${item.category === 'action_item' ? 'Action' : 'Topic'} removed: “${item.title}”.`,
+    );
+  }
+  for (const item of currItems) {
+    const before = prevById.get(item.id);
+    if (!before) continue;
+    if (before.title !== item.title) {
+      changes.push(`“${before.title}” was renamed to “${item.title}”.`);
+    }
+    if (item.category === 'action_item') {
+      if ((before.assignedToId || null) !== (item.assignedToId || null)) {
+        changes.push(`Assignee changed on “${item.title}”.`);
+      }
+      if (String(before.dueDate || '') !== String(item.dueDate || '')) {
+        changes.push(`Due date changed on “${item.title}”.`);
+      }
+      if ((before.status || '') !== (item.status || '')) {
+        changes.push(`“${item.title}” moved from ${before.status || '—'} to ${item.status || '—'}.`);
+      }
+    }
+  }
+
+  const participantKey = (p: any) => p.userId || p.externalEmail || p.id;
+  const prevParts = new Map((prev?.participants || []).map((p: any) => [participantKey(p), p]));
+  const currParts = new Map((curr?.participants || []).map((p: any) => [participantKey(p), p]));
+  for (const [key, p] of currParts) {
+    if (!prevParts.has(key)) {
+      const name = (p as any).user?.name || (p as any).externalName || (p as any).externalEmail || 'A participant';
+      changes.push(`${name} was added as ${String((p as any).role || 'participant').replace(/_/g, ' ')}.`);
+    }
+  }
+  for (const [key, p] of prevParts) {
+    if (!currParts.has(key)) {
+      const name = (p as any).user?.name || (p as any).externalName || (p as any).externalEmail || 'A participant';
+      changes.push(`${name} was removed from participants.`);
+    }
+  }
+
+  return changes;
+}
+
 export default function VersionHistory({ documentId, autoHideWhenEmpty = true }: Props) {
   const [versions, setVersions] = useState<VersionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [openVersionId, setOpenVersionId] = useState<string | null>(null);
   const [detail, setDetail] = useState<VersionDetail | null>(null);
+  const [prevContent, setPrevContent] = useState<any | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
   useEffect(() => {
@@ -80,14 +158,31 @@ export default function VersionHistory({ documentId, autoHideWhenEmpty = true }:
     if (openVersionId === versionId) {
       setOpenVersionId(null);
       setDetail(null);
+      setPrevContent(null);
       return;
     }
     setOpenVersionId(versionId);
     setDetail(null);
+    setPrevContent(null);
     setDetailLoading(true);
     try {
       const res = await api.get(`/documents/${documentId}/versions/${versionId}`);
       setDetail(res.data);
+      // Fetch the previous snapshot (if any) to render a readable comparison.
+      const current = versions.find((v) => v.id === versionId);
+      const previous = current
+        ? versions
+            .filter((v) => v.version < current.version)
+            .sort((a, b) => b.version - a.version)[0]
+        : undefined;
+      if (previous) {
+        try {
+          const prevRes = await api.get(`/documents/${documentId}/versions/${previous.id}`);
+          setPrevContent(prevRes.data?.content ?? null);
+        } catch {
+          setPrevContent(null);
+        }
+      }
     } catch (err: any) {
       setDetail({
         id: versionId,
@@ -178,6 +273,32 @@ export default function VersionHistory({ documentId, autoHideWhenEmpty = true }:
                             <span className="text-slate-500">Participants: </span>
                             {(detail.content?.participants || []).length}
                           </div>
+                        </div>
+                        {/* Phase 6: readable comparison replaces raw JSON as the default view */}
+                        <div className="mt-2 border-t border-slate-200 pt-2">
+                          <p className="mb-1 font-medium text-slate-700">
+                            {prevContent ? 'What changed since the previous version' : 'First snapshot'}
+                          </p>
+                          {prevContent ? (
+                            (() => {
+                              const diff = computeSnapshotDiff(prevContent, detail.content);
+                              return diff.length === 0 ? (
+                                <p className="text-slate-500">
+                                  No content changes — resubmitted without edits.
+                                </p>
+                              ) : (
+                                <ul className="list-disc space-y-0.5 pl-4 text-slate-700">
+                                  {diff.map((change, i) => (
+                                    <li key={i}>{change}</li>
+                                  ))}
+                                </ul>
+                              );
+                            })()
+                          ) : (
+                            <p className="text-slate-500">
+                              This is the baseline record captured at first submission.
+                            </p>
+                          )}
                         </div>
                         <details className="mt-2">
                           <summary className="cursor-pointer text-slate-600 hover:text-slate-900">

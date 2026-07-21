@@ -1,3 +1,5 @@
+import { isMeetingsV2Enabled } from '../../../utils/meetingsV2';
+
 export interface ModuleItem {
   name: string;
   path: string;
@@ -53,22 +55,36 @@ export const sidebarConfig = {
         { name: 'Waiting On', path: '/waiting-on', icon: 'clock', badge: 'waitingOn' },
       ],
     },
-    {
-      id: 'documents',
-      name: 'Meetings & Documents',
-      icon: 'document',
-      defaultPath: '/documents',
-      defaultExpanded: false,
-      group: 'work',
-      items: [
-        { name: 'All Documents', path: '/documents', icon: 'document' },
-        { name: 'Meeting Invites', path: '/documents/invitations', icon: 'mail', badge: 'meetingInvites' },
-        { name: 'Drafts', path: '/documents?status=draft', icon: 'edit' },
-        { name: 'Submitted for Approval', path: '/documents?status=submitted', icon: 'upload' },
-        { name: 'Changes Requested', path: '/documents?status=changes_requested', icon: 'undo' },
-        { name: 'Approved', path: '/documents?status=approved', icon: 'check-circle' },
-      ],
-    },
+    isMeetingsV2Enabled()
+      ? {
+          id: 'documents',
+          name: 'Meetings & Decisions',
+          icon: 'document',
+          defaultPath: '/meetings',
+          defaultExpanded: false,
+          group: 'work',
+          items: [
+            { name: 'Home', path: '/meetings', icon: 'document', badge: 'meetingInvites' },
+            { name: 'Calendar', path: '/meetings/calendar', icon: 'clock' },
+            { name: 'All Meetings', path: '/meetings/all', icon: 'tasks' },
+          ],
+        }
+      : {
+          id: 'documents',
+          name: 'Meetings & Documents',
+          icon: 'document',
+          defaultPath: '/documents',
+          defaultExpanded: false,
+          group: 'work',
+          items: [
+            { name: 'All Documents', path: '/documents', icon: 'document' },
+            { name: 'Meeting Invites', path: '/documents/invitations', icon: 'mail', badge: 'meetingInvites' },
+            { name: 'Drafts', path: '/documents?status=draft', icon: 'edit' },
+            { name: 'Submitted for Approval', path: '/documents?status=submitted', icon: 'upload' },
+            { name: 'Changes Requested', path: '/documents?status=changes_requested', icon: 'undo' },
+            { name: 'Approved', path: '/documents?status=approved', icon: 'check-circle' },
+          ],
+        },
     {
       id: 'infodesk',
       name: 'InfoDesk',

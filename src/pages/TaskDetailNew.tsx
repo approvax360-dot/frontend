@@ -13,6 +13,11 @@ import {
   scrollAppToTop,
 } from '../utils/taskWorkspace';
 import { formatDueDateDisplay } from '../utils/taskSummary';
+import {
+  canPreviewAttachment,
+  getAttachmentDownloadUrl,
+  getAttachmentViewUrl,
+} from '../utils/attachmentUrl';
 import Badge from '../components/Badge';
 import ActionButtons from '../components/ActionButtons';
 import CommentsPanel from '../components/CommentsPanel';
@@ -583,19 +588,6 @@ const MoreIcon = ({ className = '' }: { className?: string }) => (
     <circle cx="19" cy="12" r="1.8" />
   </svg>
 );
-
-const resolveAttachmentUrl = (filepath: string) => {
-  if (!filepath) return '#';
-  if (filepath.startsWith('http')) return filepath;
-  const apiBase = import.meta.env.VITE_API_URL || 
-    (import.meta.env.MODE === 'development' 
-      ? 'http://localhost:3001/api' 
-      : 'https://api.approvax360.cloud/api');
-  const base = apiBase.replace(/\/$/, '');
-  const baseWithoutApi = base.replace(/\/api$/, '');
-  const normalizedPath = filepath.startsWith('/') ? filepath : `/${filepath}`;
-  return `${baseWithoutApi}${normalizedPath}`;
-};
 
 const TaskDetailNew = () => {
   const { id } = useParams<{ id: string }>();
@@ -1234,7 +1226,7 @@ const TaskDetailNew = () => {
         },
       ];
     }
-    if (task.status === 'in_progress') {
+    if (task.status === 'in_progress' || task.status === 'at_risk' || task.status === 'overdue') {
       return [
         {
           label: 'Submit for Approval',
@@ -2176,15 +2168,16 @@ const TaskDetailNew = () => {
                     <ul>
                       {attachments.map((attachment) => {
                         const kind = getAttachmentKind(attachment.filename, attachment.mimeType);
-                        const canPreview = kind === 'image' || kind === 'pdf';
+                        const canPreview = canPreviewAttachment(attachment.mimeType, attachment.filename);
                         const canRemove = isAdmin || user?.id === attachment.user.id;
                         const size = formatFileSize(attachment.fileSize);
-                        const url = resolveAttachmentUrl(attachment.filepath);
+                        const viewUrl = getAttachmentViewUrl(attachment.filepath, attachment.filename);
+                        const downloadUrl = getAttachmentDownloadUrl(attachment.filepath, attachment.filename);
                         return (
                           <li key={attachment.id} className="group relative flex items-center gap-2.5 rounded-md px-1 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition">
                             {kind === 'image' ? (
                               <img
-                                src={url}
+                                src={viewUrl}
                                 alt=""
                                 className="h-8 w-8 flex-shrink-0 rounded-md border border-slate-100 object-cover dark:border-slate-700"
                               />
@@ -2201,11 +2194,11 @@ const TaskDetailNew = () => {
                             </div>
                             <div className="flex flex-shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
                               {canPreview && (
-                                <a href={url} target="_blank" rel="noopener noreferrer" title="Preview" className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200 transition">
+                                <a href={viewUrl} target="_blank" rel="noopener noreferrer" title="Preview" className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200 transition">
                                   <EyeIcon className="h-3.5 w-3.5" />
                                 </a>
                               )}
-                              <a href={url} download={attachment.filename} title="Download" className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200 transition">
+                              <a href={downloadUrl} target="_blank" rel="noopener noreferrer" title="Download" className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200 transition">
                                 <DownloadIcon className="h-3.5 w-3.5" />
                               </a>
                               {canRemove && (

@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import api from '../../services/api';
+import CalendarSyncControl from '../../components/calendar/CalendarSyncControl';
+import { useCalendarSyncQuery } from '../../hooks/useCalendarSync';
 import type { User } from '../../types';
 
 const ProfilePage = () => {
   const { user, applySession } = useAuth();
+  const { data: syncStatus } = useCalendarSyncQuery();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -103,6 +106,19 @@ const ProfilePage = () => {
             </div>
           </div>
         </div>
+
+        {syncStatus?.configured && (
+          <div className="mt-6 border-t border-slate-200 pt-6 dark:border-slate-700">
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-2">
+              Google Calendar
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-400 mb-4">
+              Two-way sync keeps your ApprovaX meetings in a dedicated Google calendar. RSVP and
+              workflows stay in ApprovaX.
+            </p>
+            <CalendarSyncControl />
+          </div>
+        )}
 
         <div className="border-t border-slate-200 pt-6 dark:border-slate-700">
           <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">

@@ -40,21 +40,21 @@ const ROLES: Array<{ key: ParticipantRole; title: string; subtitle: string; chip
     subtitle: 'Decision authority',
     chip: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300',
     helper:
-      'People who can sign off decisions taken in the meeting. They do not approve action item tasks unless also set as the Report To.',
+      'They receive the invitation and can sign off decisions taken in the meeting. They do not approve the MOM document or action item tasks unless also set as the Report To.',
   },
   {
     key: 'contributor',
     title: 'Contributors',
     subtitle: 'Input providers',
     chip: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300',
-    helper: 'Subject-matter experts whose input is needed but they don’t approve.',
+    helper: 'They receive the invitation. Subject-matter experts whose input is needed but they don’t approve.',
   },
   {
     key: 'cc',
     title: 'Inform Only (CC)',
     subtitle: 'Visibility only',
     chip: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300',
-    helper: 'Notified for visibility; no decision or approval responsibility.',
+    helper: 'Notified for visibility only (no RSVP); no decision or approval responsibility.',
   },
 ];
 

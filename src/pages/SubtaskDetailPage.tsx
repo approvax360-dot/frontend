@@ -18,6 +18,11 @@ import { SubtaskReviewHistory } from '../components/subtasks/SubtaskReviewHistor
 import { submitSubtaskForReview } from '../services/subtaskReviewApi';
 import { DEFAULT_WORKING_DAYS_SETTINGS, OrganizationWorkingDaysSettings } from '../utils/workingDaysCalculator';
 import { buildSubtaskPlanningMetrics, delayAttributionLabel } from '../utils/subtaskPlanningMetrics';
+import {
+  canPreviewAttachment,
+  getAttachmentDownloadUrl,
+  getAttachmentViewUrl,
+} from '../utils/attachmentUrl';
 
 interface Attachment {
   id: string;
@@ -247,10 +252,6 @@ const SubtaskDetailPage: React.FC = () => {
   };
 
   // Handle attachments
-  const resolveAttachmentUrl = (fileUrl: string) => {
-    if (fileUrl.startsWith('http')) return fileUrl;
-    return `${import.meta.env.VITE_API_URL || 'http://localhost:3001'}${fileUrl}`;
-  };
 
   const handleAttachmentUpload = async (files: FileList | null) => {
     if (!id || !files || files.length === 0) return;
@@ -919,7 +920,11 @@ const SubtaskDetailPage: React.FC = () => {
                 )}
 
                 <ul className="space-y-3">
-                  {attachments.map((attachment) => (
+                  {attachments.map((attachment) => {
+                    const canPreview = canPreviewAttachment(attachment.mimeType, attachment.fileName);
+                    const viewUrl = getAttachmentViewUrl(attachment.fileUrl, attachment.fileName);
+                    const downloadUrl = getAttachmentDownloadUrl(attachment.fileUrl, attachment.fileName);
+                    return (
                     <li
                       key={attachment.id}
                       className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm shadow-sm dark:border-slate-700 dark:bg-slate-900"
@@ -933,8 +938,18 @@ const SubtaskDetailPage: React.FC = () => {
                         </p>
                       </div>
                       <div className="flex items-center gap-3">
+                        {canPreview && (
+                          <a
+                            href={viewUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded-full border border-slate-200 px-3 py-1 text-xs font-medium text-slate-600 transition hover:border-indigo-400 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+                          >
+                            Preview
+                          </a>
+                        )}
                         <a
-                          href={resolveAttachmentUrl(attachment.fileUrl)}
+                          href={downloadUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="rounded-full border border-slate-200 px-3 py-1 text-xs font-medium text-slate-600 transition hover:border-indigo-400 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
@@ -952,7 +967,8 @@ const SubtaskDetailPage: React.FC = () => {
                         )}
                       </div>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               </div>
             </SectionCard>

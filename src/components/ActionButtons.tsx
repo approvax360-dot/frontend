@@ -35,6 +35,7 @@ export default function ActionButtons({
         return { label: 'Start Task', onClick: onStart, className: 'bg-indigo-600 text-white hover:bg-indigo-500 focus:ring-indigo-600' };
       case 'in_progress':
       case 'overdue': // Allow overdue tasks to submit for approval
+      case 'at_risk': // Parent task with overdue subtasks — allow submit once work is done
         return { label: 'Submit for Approval', onClick: onComplete, className: 'bg-cyan-400 text-slate-900 hover:bg-cyan-300 focus:ring-cyan-400' };
       case 'pending_approval':
         return { 
@@ -79,7 +80,7 @@ export default function ActionButtons({
                 role="menu"
                 className="absolute z-20 mt-2 min-w-[220px] rounded-md border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 p-1 shadow-xl"
               >
-                {(task.status === 'in_progress' || task.status === 'overdue') && (
+                {(task.status === 'in_progress' || task.status === 'overdue' || task.status === 'at_risk') && (
                   <>
                     <div className="px-3 py-2 text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
                       Assignee actions

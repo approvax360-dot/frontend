@@ -1,5 +1,6 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useParams } from 'react-router-dom';
 import { lazy, Suspense, type ReactNode } from 'react';
+import { isMeetingsV2Enabled } from '../utils/meetingsV2';
 import Login from '../pages/Login';
 import Signup from '../pages/Signup';
 import OrganizationSignup from '../pages/OrganizationSignup';
@@ -37,6 +38,10 @@ import DocumentDetailPage from '../pages/DocumentDetailPage';
 import MeetingInvitationPage from '../pages/MeetingInvitationPage';
 import MeetingInvitationsPage from '../pages/MeetingInvitationsPage';
 import MeetingSeriesPage from '../pages/MeetingSeriesPage';
+import MeetingHomePage from '../pages/MeetingHomePage';
+import MeetingCalendarPage from '../pages/MeetingCalendarPage';
+import MeetingListPage from '../pages/MeetingListPage';
+import MeetingWorkspacePage from '../pages/MeetingWorkspacePage';
 import InfoDeskInbox from '../pages/InfoDesk/InfoDeskInbox';
 import InfoDeskDetail from '../pages/InfoDesk/InfoDeskDetail';
 import CreateInfoDesk from '../pages/InfoDesk/CreateInfoDesk';
@@ -60,6 +65,16 @@ import WebsitePricing from '../pages/Website/Pricing';
 import WebsiteSecurity from '../pages/Website/Security';
 import WebsiteContact from '../pages/Website/Contact';
 import WebsiteManifesto from '../pages/Website/Manifesto';
+
+/** Redirects a legacy /documents/* URL to its /meetings/* replacement, preserving params. */
+const LegacyRedirect = ({ pattern }: { pattern: string }) => {
+  const params = useParams();
+  let path = pattern;
+  Object.entries(params).forEach(([key, value]) => {
+    path = path.replace(`:${key}`, value ?? '');
+  });
+  return <Navigate to={path} replace />;
+};
 
 const PrivateRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated } = useAuth();
@@ -286,16 +301,44 @@ const EagleEyeApp = () => {
               </Suspense>
             }
           />
-          <Route path="/documents" element={<DocumentsPage />} />
-          <Route path="/documents/folder/:folderId" element={<DocumentsPage />} />
-          <Route path="/documents/series/:seriesId" element={<MeetingSeriesPage />} />
-          <Route path="/documents/invitations" element={<MeetingInvitationsPage />} />
-          <Route path="/documents/:documentId/invitation" element={<MeetingInvitationPage />} />
-          <Route path="/documents/:id" element={<DocumentDetailPage />} />
-          <Route path="/documents/:id/session" element={<MeetingSessionPage />} />
-          <Route path="/documents/:id/edit" element={<CreateMOMPage />} />
-          <Route path="/documents/create-mom" element={<CreateMOMPage />} />
-          <Route path="/documents/folder/:folderId/create-mom" element={<CreateMOMPage />} />
+          {isMeetingsV2Enabled() ? (
+            <>
+              {/* Meetings & Decisions V2 */}
+              <Route path="/meetings" element={<MeetingHomePage />} />
+              <Route path="/meetings/calendar" element={<MeetingCalendarPage />} />
+              <Route path="/meetings/all" element={<MeetingListPage />} />
+              <Route path="/meetings/new" element={<CreateMOMPage />} />
+              <Route path="/meetings/series/:seriesId" element={<MeetingSeriesPage />} />
+              <Route path="/meetings/:id" element={<MeetingWorkspacePage />} />
+              <Route path="/meetings/:id/live" element={<MeetingSessionPage />} />
+              <Route path="/meetings/:id/edit" element={<CreateMOMPage />} />
+              {/* Legacy /documents deep links redirect; invitation pages stay as notification landings */}
+              <Route path="/documents" element={<Navigate to="/meetings" replace />} />
+              <Route path="/documents/folder/:folderId" element={<Navigate to="/meetings/all" replace />} />
+              <Route path="/documents/series/:seriesId" element={<LegacyRedirect pattern="/meetings/series/:seriesId" />} />
+              <Route path="/documents/invitations" element={<MeetingInvitationsPage />} />
+              <Route path="/documents/:documentId/invitation" element={<MeetingInvitationPage />} />
+              <Route path="/documents/create-mom" element={<Navigate to="/meetings/new" replace />} />
+              <Route path="/documents/folder/:folderId/create-mom" element={<Navigate to="/meetings/new" replace />} />
+              <Route path="/documents/:id" element={<LegacyRedirect pattern="/meetings/:id" />} />
+              <Route path="/documents/:id/session" element={<LegacyRedirect pattern="/meetings/:id/live" />} />
+              <Route path="/documents/:id/edit" element={<LegacyRedirect pattern="/meetings/:id/edit" />} />
+            </>
+          ) : (
+            <>
+              <Route path="/meetings/*" element={<Navigate to="/documents" replace />} />
+              <Route path="/documents" element={<DocumentsPage />} />
+              <Route path="/documents/folder/:folderId" element={<DocumentsPage />} />
+              <Route path="/documents/series/:seriesId" element={<MeetingSeriesPage />} />
+              <Route path="/documents/invitations" element={<MeetingInvitationsPage />} />
+              <Route path="/documents/:documentId/invitation" element={<MeetingInvitationPage />} />
+              <Route path="/documents/:id" element={<DocumentDetailPage />} />
+              <Route path="/documents/:id/session" element={<MeetingSessionPage />} />
+              <Route path="/documents/:id/edit" element={<CreateMOMPage />} />
+              <Route path="/documents/create-mom" element={<CreateMOMPage />} />
+              <Route path="/documents/folder/:folderId/create-mom" element={<CreateMOMPage />} />
+            </>
+          )}
           {/* InfoDesk Routes */}
           <Route path="/infodesk" element={<InfoDeskInbox />} />
           <Route path="/infodesk/create" element={<CreateInfoDesk />} />

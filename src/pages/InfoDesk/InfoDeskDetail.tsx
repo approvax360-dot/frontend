@@ -3,6 +3,9 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import api from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
+import {
+  getAttachmentDownloadUrl,
+} from '../../utils/attachmentUrl';
 
 interface InfoDeskItem {
   id: string;
@@ -135,19 +138,6 @@ const InfoDeskDetail = () => {
     return 'bg-slate-300 dark:bg-slate-600';
   };
 
-  const resolveAttachmentUrl = (filepath: string) => {
-    if (!filepath) return '#';
-    if (filepath.startsWith('http')) return filepath;
-    const apiBase = import.meta.env.VITE_API_URL || 
-      (import.meta.env.MODE === 'development' 
-        ? 'http://localhost:3001/api' 
-        : 'https://api.approvax360.cloud/api');
-    const base = apiBase.replace(/\/$/, '');
-    const baseWithoutApi = base.replace(/\/api$/, '');
-    const normalizedPath = filepath.startsWith('/') ? filepath : `/${filepath}`;
-    return `${baseWithoutApi}${normalizedPath}`;
-  };
-
   if (loading) {
     return (
       <div className="flex h-screen items-center justify-center">
@@ -233,7 +223,7 @@ const InfoDeskDetail = () => {
                 {item.attachments.map((attachment) => (
                   <a
                     key={attachment.id}
-                    href={resolveAttachmentUrl(attachment.filepath)}
+                    href={getAttachmentDownloadUrl(attachment.filepath, attachment.filename)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"

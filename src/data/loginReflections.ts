@@ -2,18 +2,19 @@ import type { LoginReflection } from '../types/loginReflection';
 
 type LoginReflectionQuote = Omit<LoginReflection, 'imageUrl'>;
 
-/** Calm office imagery — bright, meeting-table, natural light. No busy desk/gesture shots. */
+/** Calm office imagery — empty rooms, natural light, soft landscapes. No people close-ups or busy desks. */
 export const CALM_LOGIN_IMAGES = [
-  'photo-1517245386807-bb43f82c33c4', // small team, table meeting
-  'photo-1600880292203-757bb62b4baf', // calm office discussion
-  'photo-1556761175-5973dc0f32e7', // bright startup meeting room
-  'photo-1556761175-b413da4baf72', // team at table, window light
-  'photo-1497366216548-37526070297c', // bright modern office interior
-  'photo-1497215843274-351b6856d169', // clean workspace, soft light
-  'photo-1542744173-8e7e53415bb0', // professional meeting
-  'photo-1552664730-d307ca884978', // diverse team, meeting table
-  'photo-1454165804606-c3d57bc86b40', // calm desk, planning
-  'photo-1607962833309-4d9c278d1738', // small group collaboration
+  'photo-1497366811353-6870744d04b2', // empty sunlit meeting room, wood table
+  'photo-1462826303086-329426d1aef5', // quiet boardroom, mountain-view windows
+  'photo-1497366754035-f200968a6e72', // calm glass corridor with lounge corner
+  'photo-1497366216548-37526070297c', // clean modern office interior
+  'photo-1524758631624-e2822e304c36', // soft pastel lounge, morning light
+  'photo-1431540015161-0bf868a2d407', // empty conference room, warm daylight
+  'photo-1604328698692-f76ea9498e76', // plant-filled bright office lounge
+  'photo-1519974719765-e6559eac2575', // minimal white desk by a window
+  'photo-1464029902023-f42eba355bde', // office lounge overlooking the city
+  'photo-1471039497385-b6d6ba609f9c', // soft dusk skyline, office landscape
+  'photo-1554469384-e58fac16e23a', // glass facades against a calm sky
 ] as const;
 
 const unsplash = (photoId: string, cacheKey?: string) => {

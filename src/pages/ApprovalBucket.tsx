@@ -27,6 +27,13 @@ const ApprovalBucket = () => {
     type: 'task' | 'document' | 'due_date_change';
     requestId?: string;
   } | null>(null);
+  const [approveTarget, setApproveTarget] = useState<{
+    id: string;
+    type: 'task' | 'document' | 'due_date_change';
+    requestId?: string;
+    title: string;
+  } | null>(null);
+  const [approveBusy, setApproveBusy] = useState(false);
   const [rejectBusy, setRejectBusy] = useState(false);
   const [suggestChangesText, setSuggestChangesText] = useState('');
   const [expandedSections, setExpandedSections] = useState({
@@ -58,35 +65,43 @@ const ApprovalBucket = () => {
   const handleAction = async (
     itemId: string,
     itemType: 'task' | 'document' | 'due_date_change',
-    action: 'approve' | 'reject' | 'suggest_changes',
+    action: 'reject' | 'suggest_changes',
     requestId?: string,
   ) => {
+    if (action === 'suggest_changes') {
+      setSelectedItem({ id: itemId, type: itemType });
+      setShowSuggestChangesModal(true);
+    } else {
+      setSelectedItem({ id: itemId, type: itemType, requestId });
+      setShowRejectionModal(true);
+    }
+  };
+
+  const handleApproveConfirm = async () => {
+    if (!approveTarget) return;
+    const { id: itemId, type: itemType, requestId } = approveTarget;
+    setApproveBusy(true);
     try {
-      if (action === 'approve') {
-        if (itemType === 'due_date_change' && requestId) {
-          await api.post(`/tasks/${itemId}/due-date-change-requests/${requestId}/approve`);
-          showToast('Due date change request approved successfully', 'success');
-        } else if (itemType === 'task') {
-          await api.post(`/tasks/${itemId}/approve`);
-          showToast('Task approved successfully', 'success');
-        } else {
-          await api.post(`/documents/${itemId}/approve`, { action: 'approve' });
-          showToast('Document approved successfully', 'success');
-        }
-        invalidateApprovals();
-      } else if (action === 'suggest_changes') {
-        setSelectedItem({ id: itemId, type: itemType });
-        setShowSuggestChangesModal(true);
+      if (itemType === 'due_date_change' && requestId) {
+        await api.post(`/tasks/${itemId}/due-date-change-requests/${requestId}/approve`);
+        showToast('Due date change request approved successfully', 'success');
+      } else if (itemType === 'task') {
+        await api.post(`/tasks/${itemId}/approve`);
+        showToast('Task approved successfully', 'success');
       } else {
-        setSelectedItem({ id: itemId, type: itemType, requestId });
-        setShowRejectionModal(true);
+        await api.post(`/documents/${itemId}/approve`, { action: 'approve' });
+        showToast('Document approved successfully', 'success');
       }
+      invalidateApprovals();
+      setApproveTarget(null);
     } catch (err: unknown) {
       const message =
         err && typeof err === 'object' && 'response' in err
           ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
           : undefined;
       showToast(message || 'Action failed', 'error');
+    } finally {
+      setApproveBusy(false);
     }
   };
 
@@ -265,7 +280,14 @@ const ApprovalBucket = () => {
               {approval.status === 'pending' && approval.canActNow && (
                 <>
                   <button
-                    onClick={() => handleAction(itemId, itemType, 'approve', requestId)}
+                    onClick={() =>
+                      setApproveTarget({
+                        id: itemId,
+                        type: itemType,
+                        requestId,
+                        title: isDueDateChange ? `Due Date Change: ${approval.title}` : approval.title,
+                      })
+                    }
                     className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 sm:flex-initial"
                   >
                     Approve
@@ -490,6 +512,60 @@ const ApprovalBucket = () => {
         title="Reject"
         placeholder="Please provide a reason for rejection (optional):"
       />
+
+      {approveTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => !approveBusy && setApproveTarget(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-slate-800"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/30">
+                <svg
+                  className="h-5 w-5 text-emerald-600 dark:text-emerald-400"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M5 13l4 4L19 7"
+                  />
+                </svg>
+              </div>
+              <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Confirm approval</h3>
+            </div>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Are you sure you want to approve{' '}
+              <span className="font-medium text-slate-900 dark:text-slate-100">{approveTarget.title}</span>?
+              This action cannot be undone.
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setApproveTarget(null)}
+                disabled={approveBusy}
+                className="rounded-lg px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleApproveConfirm}
+                disabled={approveBusy}
+                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {approveBusy ? 'Approving…' : 'Approve'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showSuggestChangesModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">

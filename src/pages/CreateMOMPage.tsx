@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { isMeetingsV2Enabled, meetingsHomeRoute, meetingsListRoute } from '../utils/meetingsV2';
 import { format } from 'date-fns';
 import api from '../services/api';
 import { useProjectStore } from '../stores/projectStore';
@@ -49,6 +50,7 @@ const parseDateValue = (value: string | null | undefined) => {
 const CreateMOMPage = () => {
   const navigate = useNavigate();
   const { id: documentId } = useParams<{ id?: string }>();
+  const [searchParams] = useSearchParams();
   const isEditMode = !!documentId;
   const { projects, selectedProjectId } = useProjectStore();
 
@@ -83,6 +85,31 @@ const CreateMOMPage = () => {
   const [dirty, setDirty] = useState(false);
 
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  // ---------- Prefill from "Create from series" (ghost projection confirm) ----------
+  const prefilledRef = useRef(false);
+  useEffect(() => {
+    if (prefilledRef.current || isEditMode) return;
+    const parentMeetingId = searchParams.get('parentMeetingId');
+    if (!parentMeetingId) return;
+    prefilledRef.current = true;
+    setContinuation((prev) => ({
+      ...prev,
+      parentMeetingId,
+      continuationType: prev.continuationType || 'periodic_review',
+    }));
+    const projectId = searchParams.get('projectId');
+    const date = searchParams.get('date');
+    setFormData((prev) => ({
+      ...prev,
+      projectId: projectId || prev.projectId,
+      meetingDate: date ? date.split('T')[0] : prev.meetingDate,
+    }));
+  }, [isEditMode, searchParams]);
+
+  // Series instances get an auto-generated, locked title ("{base} #{n} — {date}")
+  // so naming stays consistent across the series. Backend is the source of truth.
+  const isSeriesInstance = !isEditMode && !!continuation.parentMeetingId;
 
   // ---------- Boot data ----------
   useEffect(() => {
@@ -130,7 +157,7 @@ const CreateMOMPage = () => {
             !doc.approvers.every((a: any) => a.status === 'approved'));
         if (!canEdit) {
           alert('This document cannot be edited. It may already be fully approved.');
-          navigate('/documents');
+          navigate(meetingsHomeRoute());
           return;
         }
 
@@ -250,12 +277,12 @@ const CreateMOMPage = () => {
   const errors = useMemo(() => {
     const e: Record<string, string> = {};
     if (!formData.projectId) e.projectId = 'Project is required.';
-    if (!formData.title.trim()) e.title = 'Meeting title is required.';
+    if (!formData.title.trim() && !isSeriesInstance) e.title = 'Meeting title is required.';
     if (!formData.meetingDate) e.meetingDate = 'Meeting date is required.';
     if (requiredAttendeeCount === 0) e.participants = 'Add at least one required attendee.';
     if (blockCount === 0) e.agenda = 'Add at least one discussion block.';
     return e;
-  }, [formData, requiredAttendeeCount, blockCount]);
+  }, [formData, requiredAttendeeCount, blockCount, isSeriesInstance]);
 
   const showError = (key: string) => (submitAttempted || touched[key]) && !!errors[key];
 
@@ -402,7 +429,11 @@ const CreateMOMPage = () => {
       }
       clearBackup();
       setDirty(false);
-      navigate(`/documents?projectId=${formData.projectId}&typeId=${documentTypeId}`);
+      if (isMeetingsV2Enabled()) {
+        navigate(meetingsListRoute());
+      } else {
+        navigate(`/documents?projectId=${formData.projectId}&typeId=${documentTypeId}`);
+      }
     } catch (err: any) {
       alert(err?.response?.data?.error || 'Failed to save MOM. Please try again.');
     } finally {
@@ -580,21 +611,32 @@ const CreateMOMPage = () => {
 
                 <div>
                   <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Meeting Title <span className="text-red-500">*</span>
+                    Meeting Title {!isSeriesInstance && <span className="text-red-500">*</span>}
                   </label>
                   <input
                     type="text"
                     value={formData.title}
+                    disabled={isSeriesInstance}
                     onChange={(e) => {
                       setFormData((p) => ({ ...p, title: e.target.value }));
                       setTouched((t) => ({ ...t, title: true }));
                     }}
                     onBlur={() => setTouched((t) => ({ ...t, title: true }))}
-                    placeholder="e.g., HVAC site review – Block A"
+                    placeholder={
+                      isSeriesInstance
+                        ? 'Auto-generated for series consistency'
+                        : 'e.g., HVAC site review – Block A'
+                    }
                     className={`w-full rounded-md border px-3 py-2 text-sm ${
                       showError('title') ? 'border-red-300' : 'border-slate-300 dark:border-slate-600'
-                    } bg-white text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:bg-slate-800 dark:text-slate-100`}
+                    } bg-white text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 disabled:bg-slate-100 disabled:text-slate-500 dark:bg-slate-800 dark:text-slate-100 dark:disabled:bg-slate-800/50`}
                   />
+                  {isSeriesInstance && (
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      This meeting continues a series — the title will be generated automatically as
+                      “Series name #n — date” to keep naming consistent.
+                    </p>
+                  )}
                   {showError('title') && <p className="mt-1 text-xs text-red-600">{errors.title}</p>}
                 </div>
 
