@@ -41,10 +41,14 @@ interface EditableTaskRowProps {
 const TASK_STATUSES = [
   { value: 'open', label: 'Open' },
   { value: 'in_progress', label: 'In Progress' },
-  { value: 'pending_approval', label: 'Pending Approval' },
-  { value: 'completed', label: 'Completed' },
   { value: 'rejected', label: 'Rejected' },
 ];
+
+const WORKFLOW_LOCKED_STATUSES = new Set([
+  'pending_approval',
+  'completed',
+  'changes_requested',
+]);
 
 const formatDate = (dateString?: string | null) => {
   if (!dateString) return '';
@@ -136,9 +140,13 @@ const EditableTaskRow = ({ task, users, columns, onLocalUpdate }: EditableTaskRo
               setLocalStatus(next);
               saveStatus(next);
             }}
-            className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            disabled={WORKFLOW_LOCKED_STATUSES.has(task.status)}
+            className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
           >
-            {TASK_STATUSES.map((s) => (
+            {(WORKFLOW_LOCKED_STATUSES.has(task.status)
+              ? [{ value: task.status, label: task.status.replace(/_/g, ' ') }]
+              : TASK_STATUSES
+            ).map((s) => (
               <option key={s.value} value={s.value}>
                 {s.label}
               </option>

@@ -1,16 +1,22 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from 'react-query';
-import { format } from 'date-fns';
 import api from '../services/api';
 import {
   useMeetingWorkspaceQuery,
-  type MeetingWorkspaceDto,
   type MeetingWorkspaceState,
-  type WorkspaceAgendaItem,
 } from '../hooks/useMeetingWorkspaceQuery';
 import { useToast } from '../hooks/useToast';
 import ToastContainer from '../components/ToastContainer';
+import DetailPageSkeleton from '../components/detail/DetailPageSkeleton';
+import DetailStickyHeader from '../components/detail/DetailStickyHeader';
+import MetaCell from '../components/detail/MetaCell';
+import SidebarPanel from '../components/detail/SidebarPanel';
+import SectionLabel from '../components/detail/SectionLabel';
+import { detailPage } from '../components/detail/styles';
+import MeetingLiveRedirect from '../components/meeting/MeetingLiveRedirect';
+import CommentsPanel from '../components/CommentsPanel';
+import ApprovalBox from '../components/ApprovalBox';
 import PreReadPanel from '../components/mom/PreReadPanel';
 import VersionHistory from '../components/mom/VersionHistory';
 import CarriedForwardSection, {
@@ -19,410 +25,33 @@ import CarriedForwardSection, {
 } from '../components/mom/CarriedForwardSection';
 import { meetingLiveRoute, meetingEditRoute } from '../utils/meetingsV2';
 import { cn } from '../lib/cn';
-import { isOverdueExemptStatus } from '../lib/taskOverdue';
+import {
+  ActionItemsSection,
+  DecisionsSection,
+  DiscussionTopic,
+  fmtDate,
+  fmtDateTime,
+  internalParticipantCount,
+  IntelligencePayload,
+  isReviewMode,
+  MeetingActivityPanel,
+  MeetingOutcome,
+  mergeActionItems,
+  STATE_LABEL,
+} from '../components/meeting/workspace/meetingWorkspaceSections';
+import MeetingPrepareLayout from '../components/meeting/workspace/MeetingPrepareLayout';
+import { MeetingParkingLotPanel } from '../components/meeting/workspace/MeetingParkingLotPanel';
+import type { ParkingLotItem } from '../utils/meetingSessionState';
 
-// ---------------------------------------------------------------------------
-// Small display helpers
-// ---------------------------------------------------------------------------
-
-const fmtDate = (d?: string | null) => (d ? format(new Date(d), 'EEE, MMM d, yyyy') : null);
-const fmtDateTime = (d?: string | null) => (d ? format(new Date(d), 'MMM d, HH:mm') : null);
-
-const STATE_LABEL: Record<MeetingWorkspaceState, string> = {
-  prepare: 'Prepare',
-  live: 'Live',
-  wrapup: 'Wrap-up',
-  in_approval: 'In approval',
-  changes_requested: 'Changes requested',
-  rejected: 'Rejected',
-  approved: 'Approved',
+const STATUS_PILL: Record<MeetingWorkspaceState, string> = {
+  prepare: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',
+  live: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300',
+  wrapup: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300',
+  in_approval: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300',
+  changes_requested: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300',
+  rejected: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300',
+  approved: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
 };
-
-const CATEGORY_GLYPH: Record<string, { glyph: string; label: string; className: string }> = {
-  discussion: { glyph: '◦', label: 'Discussion', className: 'text-ink-caption' },
-  information: { glyph: 'ℹ', label: 'Information', className: 'text-ink-caption' },
-  decision: { glyph: '◆', label: 'Decision', className: 'text-primary' },
-  action_item: { glyph: '→', label: 'Action', className: 'text-status-attention' },
-};
-
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <h2 className="mb-4 text-[11px] font-semibold uppercase tracking-widest text-ink-caption">
-      {children}
-    </h2>
-  );
-}
-
-/** Status that should drive the UI for an action item: linked task's live status wins over the (never-synced) agenda item status. */
-function actionItemStatus(item: Pick<WorkspaceAgendaItem, 'status' | 'taskStatus' | 'effectiveStatus'>): string {
-  return item.effectiveStatus || item.taskStatus || item.status;
-}
-
-function humanizeDue(d?: string | null, status?: string): string {
-  if (!d) return 'No due date';
-  try {
-    const due = new Date(d);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    due.setHours(0, 0, 0, 0);
-    const diff = Math.round((due.getTime() - today.getTime()) / 86400000);
-    // Completed/approved/rejected/cancelled work is resolved — a past due date
-    // isn't "overdue" anymore, it's just when it was due.
-    if (diff < 0) {
-      return isOverdueExemptStatus(status) ? `Due ${format(due, 'MMM d')}` : `Overdue · ${format(due, 'MMM d')}`;
-    }
-    if (diff === 0) return 'Due today';
-    if (diff === 1) return 'Due tomorrow';
-    return `Due ${format(due, 'MMM d')}`;
-  } catch {
-    return d;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Meeting Snapshot — lightweight KPI strip (typography only)
-// ---------------------------------------------------------------------------
-
-function MeetingSnapshot({ data, carryForwardCount }: { data: MeetingWorkspaceDto; carryForwardCount: number }) {
-  const { health, state, meeting } = data;
-  const attendancePct =
-    health.attendanceTotal > 0
-      ? Math.round((health.attendanceAccepted / health.attendanceTotal) * 100)
-      : null;
-
-  const metrics: Array<{ value: string | number; label: string; accent?: boolean }> = [
-    { value: health.actionsTotal, label: 'Action items', accent: health.actionsOpen > 0 },
-    { value: health.actionsOpen, label: 'Open', accent: health.actionsOpen > 0 },
-    { value: health.decisionsCount, label: 'Decisions' },
-    {
-      value: internalParticipantCount(meeting.participants),
-      label: 'Participants',
-    },
-  ];
-
-  if (carryForwardCount > 0) {
-    metrics.splice(3, 0, { value: carryForwardCount, label: 'Carry forward', accent: true });
-  }
-
-  if (health.finishedAt) {
-    metrics.unshift({
-      value: format(new Date(health.finishedAt), 'HH:mm'),
-      label: 'Finished',
-    });
-  } else if (attendancePct !== null) {
-    metrics.unshift({
-      value: `${attendancePct}%`,
-      label: state === 'prepare' || state === 'in_approval' ? 'RSVP in' : 'Attendance',
-    });
-  }
-
-  return (
-    <div className="border-y border-border-subtle bg-surface-raised">
-      <div className="mx-auto grid max-w-6xl grid-cols-2 divide-x divide-border-subtle sm:grid-cols-3 lg:grid-cols-5">
-        {metrics.slice(0, 5).map((m) => (
-          <div key={m.label} className="flex flex-col items-center justify-center px-4 py-3">
-            <span
-              className={cn(
-                'text-2xl font-semibold tabular-nums leading-none text-ink-primary',
-                m.accent && 'text-status-attention',
-              )}
-            >
-              {m.value}
-            </span>
-            <span className="mt-1.5 text-[11px] uppercase tracking-wide text-ink-caption">{m.label}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/**
- * A carried-forward action item can coexist with a freshly authored one that
- * points at the same task (or the same source agenda item, if carried more
- * than once) — without this, the same task shows up twice: once in "Action
- * items" and again in "Carry forward". Collapse duplicates into a single row,
- * preferring the live (non-carried) copy for display, and remember that it
- * was carried forward so it can be tagged instead of duplicated.
- */
-function mergeActionItems(items: WorkspaceAgendaItem[]): WorkspaceAgendaItem[] {
-  const order: string[] = [];
-  const groups = new Map<string, WorkspaceAgendaItem[]>();
-  for (const item of items) {
-    const key = item.taskId || item.id;
-    if (!groups.has(key)) {
-      groups.set(key, []);
-      order.push(key);
-    }
-    groups.get(key)!.push(item);
-  }
-  return order.map((key) => {
-    const group = groups.get(key)!;
-    if (group.length === 1) return group[0];
-    const base = group.find((i) => !i.isCarriedForward) ?? group[0];
-    return { ...base, isCarriedForward: group.some((i) => i.isCarriedForward) };
-  });
-}
-
-function internalParticipantCount(
-  participants: MeetingWorkspaceDto['meeting']['participants'],
-): number {
-  return participants.filter((p) => p.userId && p.role !== 'cc').length;
-}
-
-// ---------------------------------------------------------------------------
-// Meeting Outcome — chronological narrative (from intelligence)
-// ---------------------------------------------------------------------------
-
-interface IntelligencePayload {
-  executiveSummary?: { headline?: string; text?: string; bullets?: string[] };
-  decisions?: Array<{
-    agendaItemId?: string;
-    topic?: string;
-    decision?: string;
-    title?: string;
-    decisionMaker?: { name?: string } | null;
-    decidedBy?: { name?: string } | null;
-  }>;
-  responsibilityMatrix?: Array<{
-    owner?: { name?: string } | null;
-    ownerId?: string | null;
-    items?: Array<{ title: string; dueDate?: string | null; taskId?: string | null }>;
-  }>;
-  carryForward?: Array<{ title: string; reason?: string; assignedTo?: { name?: string } | null }>;
-}
-
-// Narrative headline only — decisions/actions/carry-forward have their own
-// dedicated sections right below, so we don't repeat that detail here.
-function MeetingOutcome({
-  intelligence,
-  loading,
-}: {
-  intelligence?: IntelligencePayload | null;
-  loading?: boolean;
-}) {
-  if (loading) {
-    return <div className="h-10 animate-pulse rounded-md bg-surface-sunken" />;
-  }
-  const headline =
-    intelligence?.executiveSummary?.headline || intelligence?.executiveSummary?.text;
-  if (!headline) return null;
-
-  return (
-    <section className="print-story">
-      <SectionLabel>Meeting outcome</SectionLabel>
-      <p className="text-[15px] leading-relaxed text-ink-primary">{headline}</p>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Decisions — dedicated section
-// ---------------------------------------------------------------------------
-
-function DecisionsSection({
-  decisions,
-}: {
-  decisions: Array<{ id: string; title: string; decision?: string | null; decisionMaker?: WorkspaceUserRef | null }>;
-}) {
-  if (decisions.length === 0) return null;
-  return (
-    <section>
-      <SectionLabel>Decisions</SectionLabel>
-      <ul className="divide-y divide-border-subtle border-y border-border-subtle">
-        {decisions.map((d) => (
-          <li key={d.id} className="flex gap-3 py-3">
-            <span className="mt-0.5 shrink-0 text-status-success" aria-hidden>
-              ✓
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[15px] font-semibold text-ink-primary">
-                {d.decision || d.title}
-              </p>
-              {d.decision && d.title !== d.decision && (
-                <p className="mt-0.5 text-[13px] text-ink-caption">{d.title}</p>
-              )}
-              {d.decisionMaker?.name && (
-                <p className="mt-0.5 text-[13px] text-ink-caption">{d.decisionMaker.name}</p>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Action items — task-like rows
-// ---------------------------------------------------------------------------
-
-function ActionItemsSection({ items }: { items: WorkspaceAgendaItem[] }) {
-  if (items.length === 0) return null;
-  return (
-    <section>
-      <SectionLabel>Action items</SectionLabel>
-      <ul className="divide-y divide-border-subtle border-y border-border-subtle">
-        {items.map((item) => {
-          const status = actionItemStatus(item);
-          return (
-            <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
-              <span className="shrink-0 text-status-attention">→</span>
-              <span className="min-w-0 flex-1 text-[15px] font-medium text-ink-primary">
-                {item.title}
-              </span>
-              {item.isCarriedForward && (
-                <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
-                  Carried forward
-                </span>
-              )}
-              <span className="text-[13px] text-ink-secondary">
-                {item.assignedTo?.name ?? 'Unassigned'}
-              </span>
-              <span
-                className={cn(
-                  'text-[13px]',
-                  status === 'open' || status === 'in_progress'
-                    ? 'text-status-attention'
-                    : 'text-ink-caption',
-                )}
-              >
-                {humanizeDue(item.dueDate, status)}
-              </span>
-              {status && (
-                <span className="text-[11px] uppercase tracking-wide text-ink-caption">
-                  {status.replace(/_/g, ' ')}
-                </span>
-              )}
-              {item.taskId && (
-                <Link
-                  to={`/tasks/${item.taskId}`}
-                  className="text-[13px] font-medium text-primary hover:underline"
-                >
-                  Open task →
-                </Link>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Discussion topics — collapsible Notion-style toggles
-// ---------------------------------------------------------------------------
-
-function DiscussionTopic({
-  item,
-  children,
-  defaultOpen,
-}: {
-  item: WorkspaceAgendaItem;
-  children?: WorkspaceAgendaItem[];
-  defaultOpen?: boolean;
-}) {
-  const cat = CATEGORY_GLYPH[item.category] ?? CATEGORY_GLYPH.discussion;
-  return (
-    <details
-      open={defaultOpen}
-      className="group border-b border-border-subtle py-1 last:border-b-0"
-    >
-      <summary className="cursor-pointer list-none py-3 [&::-webkit-details-marker]:hidden">
-        <div className="flex items-start gap-3">
-          <span className="mt-1 shrink-0 text-ink-caption transition-transform group-open:rotate-90">
-            ▸
-          </span>
-          <span className="w-7 shrink-0 text-[13px] tabular-nums text-ink-caption">
-            {item.displayNumber ?? item.itemNumber}
-          </span>
-          <span className={cn('shrink-0 text-[13px]', cat.className)} title={cat.label}>
-            {cat.glyph}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-[15px] font-semibold text-ink-primary">{item.title}</p>
-            {children && children.length > 0 && (
-              <p className="mt-0.5 text-[13px] text-ink-caption">
-                {children.length} action item{children.length !== 1 ? 's' : ''}
-              </p>
-            )}
-          </div>
-        </div>
-      </summary>
-
-      <div className="ml-10 space-y-3 pb-3 pl-3">
-        {item.description && (
-          <div>
-            <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-ink-caption">
-              Summary
-            </p>
-            <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-ink-secondary">
-              {item.description}
-            </p>
-          </div>
-        )}
-        {item.decision && (
-          <div>
-            <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-ink-caption">
-              Decision
-            </p>
-            <p className="text-[15px] text-ink-primary">
-              <span className="text-status-success">✓</span> {item.decision}
-              {item.decisionMaker?.name && (
-                <span className="text-[13px] text-ink-caption"> — {item.decisionMaker.name}</span>
-              )}
-            </p>
-          </div>
-        )}
-        {item.sessionNote && (
-          <div>
-            <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-ink-caption">
-              Discussion
-            </p>
-            <p className="whitespace-pre-wrap text-[15px] text-ink-secondary">{item.sessionNote}</p>
-          </div>
-        )}
-        {children && children.length > 0 && (
-          <div>
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-caption">
-              Action items
-            </p>
-            <ul className="space-y-2">
-              {children.map((action) => (
-                <li
-                  key={action.id}
-                  className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px]"
-                >
-                  <span className="text-status-attention">→</span>
-                  <span className="min-w-0 flex-1 font-medium text-ink-primary">{action.title}</span>
-                  <span className="text-[13px] text-ink-caption">
-                    {action.assignedTo?.name ?? 'Unassigned'}
-                  </span>
-                  <span className="text-[13px] text-ink-caption">
-                    {humanizeDue(action.dueDate, actionItemStatus(action))}
-                  </span>
-                  {action.taskId && (
-                    <Link
-                      to={`/tasks/${action.taskId}`}
-                      className="text-[13px] font-medium text-primary hover:underline"
-                    >
-                      Open task →
-                    </Link>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
-    </details>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Page
-// ---------------------------------------------------------------------------
 
 export default function MeetingWorkspacePage() {
   const { id } = useParams<{ id: string }>();
@@ -435,7 +64,8 @@ export default function MeetingWorkspacePage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [suggestText, setSuggestText] = useState('');
-  const [commentText, setCommentText] = useState('');
+  const [comment, setComment] = useState('');
+  const [commentBusy, setCommentBusy] = useState(false);
 
   const refresh = () => queryClient.invalidateQueries(['meeting-workspace', id]);
 
@@ -504,18 +134,24 @@ export default function MeetingWorkspacePage() {
       refresh();
     });
 
-  const addComment = () =>
-    run('comment', async () => {
-      if (!commentText.trim()) return;
-      await api.post(`/documents/${id}/comments`, { content: commentText.trim() });
-      setCommentText('');
+  const handleAddComment = async (value: string) => {
+    if (!value.trim() || !id) return;
+    setCommentBusy(true);
+    try {
+      await api.post(`/documents/${id}/comments`, { content: value.trim() });
+      setComment('');
       refresh();
-    });
+    } catch {
+      showToast('Failed to post comment', 'error');
+    } finally {
+      setCommentBusy(false);
+    }
+  };
 
   const agenda = useMemo(() => {
     const items = data?.meeting.agendaItems ?? [];
     const mains = items.filter((i) => !i.parentAgendaItemId && !isCarriedOrContainer(i));
-    const childrenByParent = new Map<string, WorkspaceAgendaItem[]>();
+    const childrenByParent = new Map<string, typeof items>();
     for (const item of items) {
       if (item.parentAgendaItemId) {
         const list = childrenByParent.get(item.parentAgendaItemId) ?? [];
@@ -526,16 +162,12 @@ export default function MeetingWorkspacePage() {
     return { mains, childrenByParent };
   }, [data?.meeting.agendaItems]);
 
-  // Carried-forward action items now show inline in "Action items" (tagged, deduped
-  // against any live copy of the same task) — the amber callout below is reserved
-  // for carried topics that still need to be discussed, so nothing is listed twice.
   const carriedItems = useMemo(
     () => getCarriedItems(data?.meeting.agendaItems ?? []).filter((i) => i.category !== 'action_item'),
     [data?.meeting.agendaItems],
   );
 
-  const showOutcomeFlow =
-    data?.state === 'approved' || data?.state === 'wrapup';
+  const showOutcomeFlow = data?.state === 'approved' || data?.state === 'wrapup';
 
   const { data: intelligence, isLoading: intelLoading } = useQuery<IntelligencePayload>(
     ['meeting-intelligence', id],
@@ -548,9 +180,9 @@ export default function MeetingWorkspacePage() {
     return mergeActionItems(items);
   }, [data?.meeting.agendaItems]);
 
-  const agendaDecisions = useMemo(() => {
+  const mergedDecisions = useMemo(() => {
     const items = data?.meeting.agendaItems ?? [];
-    return items
+    const agendaDecisions = items
       .filter((i) => i.category === 'decision' || (i.decision && i.decision.trim()))
       .map((i) => ({
         id: i.id,
@@ -558,18 +190,14 @@ export default function MeetingWorkspacePage() {
         decision: i.decision,
         decisionMaker: i.decisionMaker,
       }));
-  }, [data?.meeting.agendaItems]);
 
-  const intelligenceDecisions = useMemo(() => {
-    return (intelligence?.decisions ?? []).map((d, i) => ({
+    const intelligenceDecisions = (intelligence?.decisions ?? []).map((d, i) => ({
       id: d.agendaItemId ?? `intel-${i}`,
       title: d.topic || d.title || 'Decision',
       decision: d.decision || d.title || '',
       decisionMaker: d.decisionMaker ?? d.decidedBy ?? null,
     }));
-  }, [intelligence]);
 
-  const mergedDecisions = useMemo(() => {
     const seen = new Set<string>();
     const out: typeof agendaDecisions = [];
     for (const d of [...agendaDecisions, ...intelligenceDecisions]) {
@@ -579,27 +207,19 @@ export default function MeetingWorkspacePage() {
       out.push(d);
     }
     return out;
-  }, [agendaDecisions, intelligenceDecisions]);
+  }, [data?.meeting.agendaItems, intelligence]);
 
   if (isLoading) {
-    return (
-      <div className="min-h-full bg-surface p-6">
-        <div className="mx-auto max-w-4xl space-y-3">
-          <div className="h-8 w-2/3 animate-pulse rounded bg-surface-sunken" />
-          <div className="h-24 animate-pulse rounded bg-surface-sunken" />
-          <div className="h-48 animate-pulse rounded bg-surface-sunken" />
-        </div>
-      </div>
-    );
+    return <DetailPageSkeleton variant="detail" />;
   }
 
   if (error || !data) {
     return (
-      <div className="flex min-h-full flex-col items-center justify-center bg-surface py-24">
-        <p className="text-body text-ink-secondary">
+      <div className={`flex min-h-full flex-col items-center justify-center py-24 ${detailPage.bgMuted}`}>
+        <p className="text-sm text-slate-600 dark:text-slate-300">
           {(error as any)?.response?.data?.error || 'Could not load this meeting.'}
         </p>
-        <Link to="/meetings" className="mt-2 text-secondary text-primary hover:underline">
+        <Link to="/meetings" className="mt-2 text-sm font-medium text-indigo-600 hover:text-indigo-500">
           Back to Meetings
         </Link>
       </div>
@@ -607,556 +227,512 @@ export default function MeetingWorkspacePage() {
   }
 
   const { meeting, permissions, state, health } = data;
-  const pendingApprovers = meeting.approvers.filter((a) => a.status === 'pending');
-  const approvedCount = meeting.approvers.filter((a) => a.status === 'approved').length;
+
+  if (state === 'live') {
+    return (
+      <>
+        <ToastContainer toasts={toasts} onRemove={removeToast} />
+        <MeetingLiveRedirect
+          meetingTitle={meeting.title}
+          onRejoin={() => navigate(meetingLiveRoute(meeting.id))}
+          onExit={() => navigate('/meetings')}
+        />
+      </>
+    );
+  }
+
+  if (state === 'prepare') {
+    return (
+      <>
+        <ToastContainer toasts={toasts} onRemove={removeToast} />
+        <MeetingPrepareLayout
+          meeting={meeting}
+          permissions={permissions}
+          busy={busy}
+          onStart={startMeeting}
+          onBack={() => navigate('/meetings')}
+          onEdit={() => navigate(meetingEditRoute(meeting.id))}
+          headerActions={
+            permissions.canEdit ? (
+              <button
+                type="button"
+                onClick={() => navigate(meetingEditRoute(meeting.id))}
+                className={detailPage.btnGhost + ' !px-2.5 !py-1 text-xs'}
+              >
+                Edit
+              </button>
+            ) : undefined
+          }
+        />
+      </>
+    );
+  }
+
+  const review = isReviewMode(state);
   const changeComments = meeting.approvers.filter(
     (a) => a.status === 'changes_requested' && a.comments,
   );
   const internalParticipants = meeting.participants.filter((p) => p.userId);
-
-  // -- State hero: one primary CTA per state --------------------------------
-  const hero = (() => {
-    switch (state) {
-      case 'prepare':
-        return {
-          title: meeting.meetingDate
-            ? `Scheduled for ${fmtDate(meeting.meetingDate)}${meeting.meetingTime ? ` at ${meeting.meetingTime}` : ''}`
-            : 'Not scheduled yet',
-          sub:
-            health.attendanceTotal > 0
-              ? `${health.attendanceAccepted} of ${health.attendanceTotal} participants confirmed`
-              : 'No internal participants yet',
-          cta: permissions.canStartSession ? (
-            <button
-              type="button"
-              onClick={startMeeting}
-              disabled={busy === 'start'}
-              className="rounded-md bg-primary px-4 py-2 text-secondary font-medium text-white hover:bg-primary-hover disabled:opacity-50"
-            >
-              Start meeting
-            </button>
-          ) : null,
-        };
-      case 'live':
-        return {
-          title: 'This meeting is live',
-          sub: 'Capture topics, decisions and actions in the session view.',
-          cta: (
-            <button
-              type="button"
-              onClick={() => navigate(meetingLiveRoute(meeting.id))}
-              className="rounded-md bg-status-critical px-4 py-2 text-secondary font-medium text-white hover:opacity-90"
-            >
-              Rejoin session
-            </button>
-          ),
-        };
-      case 'wrapup':
-        return {
-          title: 'Meeting finished — wrap up the record',
-          sub: 'Review outcomes, then submit the minutes for approval.',
-          cta: permissions.canSubmit ? (
-            <button
-              type="button"
-              onClick={submitForApproval}
-              disabled={busy === 'submit'}
-              className="rounded-md bg-primary px-4 py-2 text-secondary font-medium text-white hover:bg-primary-hover disabled:opacity-50"
-            >
-              Submit for approval
-            </button>
-          ) : null,
-        };
-      case 'in_approval':
-        return {
-          title: `In approval — ${approvedCount} of ${meeting.approvers.length} approved`,
-          sub:
-            pendingApprovers.length > 0
-              ? `Waiting on ${pendingApprovers.map((a) => a.approver?.name).filter(Boolean).join(', ')}`
-              : 'Waiting for approvals',
-          cta: permissions.canApprove ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={approve}
-                disabled={busy === 'approve'}
-                className="rounded-md bg-primary px-4 py-2 text-secondary font-medium text-white hover:bg-primary-hover disabled:opacity-50"
-              >
-                Approve
-              </button>
-              <button
-                type="button"
-                onClick={() => setSuggestOpen((v) => !v)}
-                className="rounded-md border border-border-subtle px-4 py-2 text-secondary font-medium text-ink-secondary hover:bg-surface-sunken"
-              >
-                Suggest changes
-              </button>
-              <button
-                type="button"
-                onClick={reject}
-                disabled={busy === 'reject'}
-                className="px-2 py-2 text-caption text-ink-caption hover:text-status-critical"
-              >
-                Reject
-              </button>
-            </div>
-          ) : null,
-        };
-      case 'changes_requested':
-        return {
-          title: 'Changes requested',
-          sub: 'Address the feedback below, then resubmit.',
-          cta: permissions.canEdit ? (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => navigate(meetingEditRoute(meeting.id))}
-                className="rounded-md bg-primary px-4 py-2 text-secondary font-medium text-white hover:bg-primary-hover"
-              >
-                Edit &amp; resubmit
-              </button>
-              {permissions.canSubmit && (
-                <button
-                  type="button"
-                  onClick={submitForApproval}
-                  disabled={busy === 'submit'}
-                  className="rounded-md border border-border-subtle px-4 py-2 text-secondary text-ink-secondary hover:bg-surface-sunken disabled:opacity-50"
-                >
-                  Resubmit as is
-                </button>
-              )}
-            </div>
-          ) : null,
-        };
-      case 'rejected':
-        return {
-          title: 'This meeting record was rejected',
-          sub: meeting.rejectionReason || undefined,
-          cta: null,
-        };
-      case 'approved':
-        return {
-          title: `Approved${meeting.approvedAt ? ` on ${fmtDate(meeting.approvedAt)}` : ''}`,
-          sub:
-            health.actionsMissingTask > 0
-              ? `${health.actionsMissingTask} action item${health.actionsMissingTask > 1 ? 's' : ''} not yet turned into tasks`
-              : 'All assigned action items are tracked as tasks.',
-          cta: (
-            <div className="flex flex-wrap items-center gap-2">
-              {permissions.canGenerateTasks && health.actionsMissingTask > 0 && (
-                <button
-                  type="button"
-                  onClick={generateTasks}
-                  disabled={busy === 'tasks'}
-                  className="rounded-md bg-primary px-4 py-2 text-secondary font-medium text-white hover:bg-primary-hover disabled:opacity-50"
-                >
-                  Generate tasks
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="rounded-md border border-border-subtle px-4 py-2 text-secondary text-ink-secondary hover:bg-surface-sunken"
-              >
-                Print / PDF
-              </button>
-            </div>
-          ),
-        };
-    }
-  })();
-
-  const statusAnchor = (() => {
-    switch (state) {
-      case 'approved':
-        return {
-          label: 'Meeting approved',
-          className: 'text-status-success',
-          icon: '✓',
-        };
-      case 'in_approval':
-        return { label: 'In approval', className: 'text-primary', icon: '◷' };
-      case 'live':
-        return { label: 'Live now', className: 'text-status-critical', icon: '●' };
-      case 'wrapup':
-        return { label: 'Wrap-up', className: 'text-status-attention', icon: '◷' };
-      case 'changes_requested':
-        return { label: 'Changes requested', className: 'text-status-attention', icon: '↩' };
-      case 'rejected':
-        return { label: 'Rejected', className: 'text-status-critical', icon: '✕' };
-      default:
-        return { label: STATE_LABEL[state], className: 'text-ink-secondary', icon: '◦' };
-    }
-  })();
-
-  const meetingMetaLine = [
-    meeting.sequenceNumber ? `#${meeting.sequenceNumber}` : null,
-    fmtDate(meeting.meetingDate),
-    meeting.meetingTime,
-    meeting.meetingDuration,
-    meeting.meetingLocation,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
-  const outcomeSummary =
-    state === 'approved'
-      ? [
-          health.decisionsCount > 0 ? `${health.decisionsCount} decision${health.decisionsCount !== 1 ? 's' : ''}` : null,
-          health.actionsTotal > 0 ? `${health.actionsTotal} action item${health.actionsTotal !== 1 ? 's' : ''}` : null,
-          carriedItems.length > 0 ? `${carriedItems.length} carried forward` : null,
-        ]
-          .filter(Boolean)
-          .join(' · ')
+  const participantCount = internalParticipantCount(meeting.participants);
+  const attendancePct =
+    health.attendanceTotal > 0
+      ? Math.round((health.attendanceAccepted / health.attendanceTotal) * 100)
       : null;
 
+  const hero = buildHeroContent(state, meeting, health, permissions, busy, {
+    startMeeting,
+    submitForApproval,
+    approve,
+    reject,
+    generateTasks,
+    navigate,
+    setSuggestOpen,
+    meetingEditRoute,
+  });
+
+  const headerActions = (
+    <>
+      {meeting.meetingSeriesId && (
+        <Link
+          to={`/meetings/series/${meeting.meetingSeriesId}`}
+          className={detailPage.btnGhost + ' !px-2.5 !py-1 text-xs'}
+        >
+          View series
+        </Link>
+      )}
+      {permissions.canEdit && (
+        <button
+          type="button"
+          onClick={() => navigate(meetingEditRoute(meeting.id))}
+          className={detailPage.btnGhost + ' !px-2.5 !py-1 text-xs'}
+        >
+          Edit
+        </button>
+      )}
+    </>
+  );
+
   return (
-    <div className="min-h-full bg-surface">
+    <div className={`min-h-full ${detailPage.bg}`}>
       <ToastContainer toasts={toasts} onRemove={removeToast} />
 
-      {/* Top bar — breadcrumb + actions only */}
-      <header className="border-b border-border-subtle px-6 py-3 print:hidden">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-          <nav className="flex items-center gap-2 text-[13px] text-ink-caption">
-            <Link to="/meetings" className="hover:text-primary">
+      <DetailStickyHeader
+        onBack={() => navigate('/meetings')}
+        breadcrumb={
+          <>
+            <Link to="/meetings" className="shrink-0 font-medium hover:text-slate-800 dark:hover:text-slate-200">
               Meetings
             </Link>
-            <span>/</span>
-            <span>{STATE_LABEL[state]}</span>
-          </nav>
-          <div className="flex shrink-0 items-center gap-2">
-            {meeting.meetingSeriesId && (
-              <Link
-                to={`/meetings/series/${meeting.meetingSeriesId}`}
-                className="rounded-md border border-border-subtle px-2.5 py-1 text-[13px] text-ink-secondary hover:bg-surface-sunken"
-              >
-                View series
-              </Link>
+            {meeting.project && (
+              <>
+                <span className="shrink-0 text-slate-300 dark:text-slate-600">/</span>
+                <span className="truncate" title={meeting.project.name}>
+                  {meeting.project.name}
+                </span>
+              </>
             )}
-            {permissions.canEdit && (
-              <button
-                type="button"
-                onClick={() => navigate(meetingEditRoute(meeting.id))}
-                className="rounded-md border border-border-subtle px-2.5 py-1 text-[13px] text-ink-secondary hover:bg-surface-sunken"
+            <span className="shrink-0 text-slate-300 dark:text-slate-600">/</span>
+            <span className="truncate font-medium text-slate-800 dark:text-slate-200" title={meeting.title}>
+              {meeting.title}
+            </span>
+          </>
+        }
+        actions={headerActions}
+      />
+
+      <main
+        className={cn(
+          detailPage.container,
+          'grid grid-cols-12 gap-6 pb-8 pt-[88px] print:block print:pt-4',
+        )}
+      >
+        {/* Main column — UNDERSTAND then EXECUTE */}
+        <div className="col-span-12 min-w-0 lg:col-span-8">
+          <div className="pt-2 pb-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold',
+                  STATUS_PILL[state],
+                )}
               >
-                Edit
-              </button>
+                {STATE_LABEL[state]}
+              </span>
+            </div>
+
+            <h1 className="mt-2 text-[27px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+              {meeting.recurrenceType && (
+                <span className="mr-2 text-slate-400" title={`Repeats ${meeting.recurrenceType}`}>
+                  ⟳
+                </span>
+              )}
+              {meeting.title}
+            </h1>
+
+            {hero.contextTitle && (
+              <p className="mt-2 text-sm font-medium text-slate-800 dark:text-slate-200">{hero.contextTitle}</p>
+            )}
+            {hero.contextSub && (
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{hero.contextSub}</p>
+            )}
+
+            {changeComments.length > 0 && state === 'changes_requested' && (
+              <ul className="mt-3 space-y-1 rounded-lg bg-amber-50 px-3 py-2 dark:bg-amber-900/20">
+                {changeComments.map((a) => (
+                  <li key={a.id} className="text-sm text-amber-900 dark:text-amber-200">
+                    <span className="font-medium">{a.approver?.name}:</span> {a.comments}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+              <MetaCell label="Date" emphasis="high">
+                {fmtDate(meeting.meetingDate) || 'Not set'}
+              </MetaCell>
+              <MetaCell label="Time" emphasis="high">
+                {meeting.meetingTime || '—'}
+              </MetaCell>
+              <MetaCell label="Location">{meeting.meetingLocation || '—'}</MetaCell>
+              <MetaCell label="Participants">{participantCount}</MetaCell>
+              {attendancePct !== null && (
+                <MetaCell label={state === 'prepare' ? 'RSVP in' : 'Attendance'}>
+                  {attendancePct}%
+                </MetaCell>
+              )}
+              {review && (
+                <>
+                  <MetaCell label="Action items">{health.actionsTotal}</MetaCell>
+                  <MetaCell label="Open actions" emphasis={health.actionsOpen > 0 ? 'high' : 'normal'}>
+                    {health.actionsOpen}
+                  </MetaCell>
+                  <MetaCell label="Decisions">{health.decisionsCount}</MetaCell>
+                </>
+              )}
+              {meeting.department && <MetaCell label="Department">{meeting.department.name}</MetaCell>}
+              {meeting.chair && <MetaCell label="Chair">{meeting.chair.name}</MetaCell>}
+            </div>
+
+            {(hero.cta || suggestOpen) && (
+              <div className="mt-5 print:hidden">
+                {hero.cta}
+                {suggestOpen && permissions.canApprove && (
+                  <div className="mt-3">
+                    <textarea
+                      value={suggestText}
+                      onChange={(e) => setSuggestText(e.target.value)}
+                      rows={3}
+                      placeholder="Describe the changes you need before you can approve…"
+                      className={detailPage.textarea}
+                    />
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        type="button"
+                        onClick={suggestChanges}
+                        disabled={busy === 'suggest'}
+                        className="rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+                      >
+                        Request changes
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSuggestOpen(false)}
+                        className={detailPage.btnGhost}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-8">
+            {review && showOutcomeFlow && (
+              <MeetingOutcome intelligence={intelligence} loading={intelLoading} />
+            )}
+
+            {review && <DecisionsSection decisions={mergedDecisions} />}
+            {review && <ActionItemsSection items={allActionItems} />}
+
+            {carriedItems.length > 0 && (
+              <section>
+                <SectionLabel as="h2">Carry forward</SectionLabel>
+                <CarriedForwardSection items={carriedItems} variant="detail" />
+              </section>
+            )}
+
+            <section>
+              <SectionLabel as="h2">Discussion topics</SectionLabel>
+              {agenda.mains.length === 0 ? (
+                <p className="py-2 text-sm text-slate-400">No discussion topics.</p>
+              ) : (
+                <div>
+                  {agenda.mains.map((item, index) => (
+                    <DiscussionTopic
+                      key={item.id}
+                      item={item}
+                      children={agenda.childrenByParent.get(item.id)}
+                      defaultOpen={!review && index === 0}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {meeting.parentMeeting && (
+              <p className="text-xs text-slate-400">
+                Continues{' '}
+                <Link
+                  to={`/meetings/${meeting.parentMeeting.id}`}
+                  className="font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400"
+                >
+                  {meeting.parentMeeting.title}
+                </Link>
+                {meeting.parentMeeting.meetingDate && ` (${fmtDate(meeting.parentMeeting.meetingDate)})`}
+              </p>
+            )}
+
+            {review && meeting.summary && (
+              <section>
+                <SectionLabel as="h2">Executive summary</SectionLabel>
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700 dark:text-slate-200">
+                  {meeting.summary}
+                </p>
+              </section>
+            )}
+
+            {review && meeting.conclusion && (
+              <section>
+                <SectionLabel as="h2">Conclusion</SectionLabel>
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700 dark:text-slate-200">
+                  {meeting.conclusion}
+                </p>
+              </section>
             )}
           </div>
         </div>
-      </header>
 
-      {/* Hero — single visual anchor */}
-      <section className="border-b border-border-subtle bg-surface-raised px-6 py-6 print:py-6">
-        <div className="mx-auto max-w-6xl">
-          <p className={cn('flex items-center gap-2 text-[13px] font-semibold uppercase tracking-wide', statusAnchor.className)}>
-            <span aria-hidden>{statusAnchor.icon}</span>
-            {statusAnchor.label}
-            {state === 'approved' && meeting.approvedAt && (
-              <span className="font-normal normal-case text-ink-caption">
-                · {fmtDate(meeting.approvedAt)}
-              </span>
-            )}
-          </p>
-
-          <h1 className="mt-2 text-[2.25rem] font-semibold leading-tight tracking-tight text-ink-primary">
-            {meeting.recurrenceType && (
-              <span className="mr-2 text-ink-caption" title={`Repeats ${meeting.recurrenceType}`}>
-                ⟳
-              </span>
-            )}
-            {meeting.title}
-          </h1>
-
-          {meetingMetaLine && (
-            <p className="mt-1.5 text-[13px] text-ink-caption">{meetingMetaLine}</p>
-          )}
-
-          {outcomeSummary && (
-            <p className="mt-3 text-[15px] font-medium text-ink-primary">{outcomeSummary}</p>
-          )}
-
-          {state !== 'approved' && (
-            <div className="mt-4 space-y-1.5">
-              <p className="text-lg font-semibold text-ink-primary">{hero.title}</p>
-              {hero.sub && <p className="text-[15px] text-ink-secondary">{hero.sub}</p>}
-              {changeComments.length > 0 && state === 'changes_requested' && (
-                <ul className="mt-2 space-y-1">
-                  {changeComments.map((a) => (
-                    <li key={a.id} className="text-[15px] text-ink-primary">
-                      <span className="font-medium">{a.approver?.name}:</span> {a.comments}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-
-          {state === 'approved' && hero.sub && (
-            <p className="mt-1.5 text-[13px] text-ink-secondary">{hero.sub}</p>
-          )}
-
-          {(hero.cta || suggestOpen) && (
-            <div className="mt-4 print:hidden">
-              {hero.cta}
-              {suggestOpen && permissions.canApprove && (
-                <div className="mt-3">
-                  <textarea
-                    value={suggestText}
-                    onChange={(e) => setSuggestText(e.target.value)}
-                    rows={3}
-                    placeholder="Describe the changes you need before you can approve…"
-                    className="w-full rounded-md border border-border-subtle bg-surface px-3 py-2 text-[15px] text-ink-primary placeholder:text-ink-caption focus:border-primary focus:outline-none"
-                  />
-                  <div className="mt-2 flex gap-2">
-                    <button
-                      type="button"
-                      onClick={suggestChanges}
-                      disabled={busy === 'suggest'}
-                      className="rounded-md bg-status-attention px-3 py-1.5 text-[13px] font-medium text-white hover:opacity-90 disabled:opacity-50"
-                    >
-                      Request changes
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSuggestOpen(false)}
-                      className="px-2 py-1.5 text-[13px] text-ink-caption hover:text-ink-secondary"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </section>
-
-      <MeetingSnapshot data={data} carryForwardCount={carriedItems.length} />
-
-      <main className="mx-auto grid max-w-6xl gap-10 px-6 py-6 lg:grid-cols-[1fr_15rem] lg:gap-10 print:block">
-        <div className="min-w-0 space-y-8">
-          {showOutcomeFlow && (
-            <MeetingOutcome intelligence={intelligence} loading={intelLoading} />
-          )}
-
-          <DecisionsSection decisions={mergedDecisions} />
-
-          <ActionItemsSection items={allActionItems} />
-
-          {carriedItems.length > 0 && (
-            <section>
-              <SectionLabel>Carry forward</SectionLabel>
-              <CarriedForwardSection items={carriedItems} variant="detail" />
-            </section>
-          )}
-
-          <section>
-            <SectionLabel>Discussion topics</SectionLabel>
-            {agenda.mains.length === 0 ? (
-              <p className="py-2 text-[15px] text-ink-caption">No discussion topics.</p>
-            ) : (
-              <div>
-                {agenda.mains.map((item, index) => (
-                  <DiscussionTopic
-                    key={item.id}
-                    item={item}
-                    children={agenda.childrenByParent.get(item.id)}
-                    defaultOpen={index === 0}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-
-          {meeting.parentMeeting && (
-            <p className="text-[13px] text-ink-caption">
-              Continues{' '}
-              <Link to={`/meetings/${meeting.parentMeeting.id}`} className="text-primary hover:underline">
-                {meeting.parentMeeting.title}
-              </Link>
-              {meeting.parentMeeting.meetingDate && ` (${fmtDate(meeting.parentMeeting.meetingDate)})`}
-            </p>
-          )}
-
-          {meeting.summary && (
-            <section>
-              <SectionLabel>Executive summary</SectionLabel>
-              <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-ink-primary">
-                {meeting.summary}
-              </p>
-            </section>
-          )}
-          {meeting.notes && (
-            <section>
-              <SectionLabel>Notes</SectionLabel>
-              <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-ink-secondary">
-                {meeting.notes}
-              </p>
-            </section>
-          )}
-          {meeting.conclusion && (
-            <section>
-              <SectionLabel>Conclusion</SectionLabel>
-              <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-ink-primary">
-                {meeting.conclusion}
-              </p>
-            </section>
-          )}
-
-          {(state === 'prepare' || state === 'live') && (
-            <div className="print:hidden">
-              <PreReadPanel documentId={meeting.id} defaultCollapsed autoHideWhenEmpty />
-            </div>
-          )}
-        </div>
-
-        {/* Sidebar — short sections default open so the column isn't a wall of
-            collapsed one-liners next to a much taller main column. */}
-        <aside className="space-y-5 print:hidden lg:sticky lg:top-4 lg:self-start">
-          <details open className="group">
-            <summary className="cursor-pointer list-none text-[11px] font-semibold uppercase tracking-widest text-ink-caption hover:text-ink-secondary [&::-webkit-details-marker]:hidden">
-              People
-              <span className="ml-1.5 font-normal tabular-nums">{internalParticipants.length}</span>
-            </summary>
-            <ul className="mt-2.5 space-y-1.5">
-              {meeting.participants.map((p) => (
-                <li key={p.id} className="flex items-baseline gap-2 text-[13px]">
-                  <span className="min-w-0 flex-1 truncate text-ink-primary">
-                    {p.user?.name ?? p.name ?? p.email ?? 'External'}
-                  </span>
-                  <span className="text-ink-caption">{p.role.replace(/_/g, ' ')}</span>
-                  {p.userId && p.role !== 'cc' && (
-                    <span
-                      className={cn(
-                        p.invitationStatus === 'accepted' && 'text-status-success',
-                        p.invitationStatus === 'declined' && 'text-status-critical',
-                        (!p.invitationStatus || p.invitationStatus === 'pending') && 'text-ink-caption',
-                      )}
-                    >
-                      {p.invitationStatus === 'accepted' ? '✓' : p.invitationStatus === 'declined' ? '✗' : '·'}
+        {/* Sidebar */}
+        <aside className="col-span-12 space-y-4 print:hidden lg:col-span-4">
+          <div className="lg:sticky lg:top-[88px] lg:space-y-4">
+            <SidebarPanel title="People" count={internalParticipants.length}>
+              <ul className="space-y-1.5">
+                {meeting.participants.map((p) => (
+                  <li key={p.id} className="flex items-baseline gap-2 text-xs">
+                    <span className="min-w-0 flex-1 truncate text-slate-800 dark:text-slate-200">
+                      {p.user?.name ?? p.name ?? p.email ?? 'External'}
                     </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </details>
-
-          {meeting.approvers.length > 0 && (
-            <details open>
-              <summary className="cursor-pointer list-none text-[11px] font-semibold uppercase tracking-widest text-ink-caption hover:text-ink-secondary [&::-webkit-details-marker]:hidden">
-                Approvals
-                <span className="ml-1.5 font-normal tabular-nums">
-                  {approvedCount}/{meeting.approvers.length}
-                </span>
-              </summary>
-              <ul className="mt-2.5 space-y-1.5">
-                {meeting.approvers.map((a) => (
-                  <li key={a.id} className="flex items-baseline gap-2 text-[13px]">
-                    <span className="min-w-0 flex-1 truncate text-ink-primary">{a.approver?.name}</span>
-                    <span
-                      className={cn(
-                        a.status === 'approved' && 'text-status-success',
-                        a.status === 'changes_requested' && 'text-status-attention',
-                        a.status === 'rejected' && 'text-status-critical',
-                        a.status === 'pending' && 'text-ink-caption',
-                      )}
-                    >
-                      {a.status.replace(/_/g, ' ')}
-                    </span>
+                    <span className="text-slate-400">{p.role.replace(/_/g, ' ')}</span>
                   </li>
                 ))}
               </ul>
-            </details>
-          )}
+            </SidebarPanel>
 
-          <details open>
-            <summary className="cursor-pointer list-none text-[11px] font-semibold uppercase tracking-widest text-ink-caption hover:text-ink-secondary [&::-webkit-details-marker]:hidden">
-              Attachments
-              <span className="ml-1.5 font-normal tabular-nums">{meeting.attachments.length}</span>
-            </summary>
-            {meeting.attachments.length === 0 ? (
-              <p className="mt-2.5 text-[13px] text-ink-caption">No attachments</p>
-            ) : (
-              <ul className="mt-2.5 space-y-1.5">
-                {meeting.attachments.map((att) => (
-                  <li key={att.id} className="text-[13px]">
-                    <a
-                      href={att.filepath}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-primary hover:underline"
-                    >
-                      {att.filename}
-                    </a>
-                    {att.fileSize ? (
-                      <span className="ml-1 text-ink-caption">
-                        {(att.fileSize / 1024).toFixed(0)} KB
-                      </span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
+            {review && meeting.approvers.length > 0 && (
+              <ApprovalBox
+                approvers={meeting.approvers.map((a) => ({
+                  ...a,
+                  approverUserId: a.approverUserId,
+                  status: a.status as 'pending' | 'approved' | 'rejected' | 'changes_requested',
+                }))}
+                canApprove={permissions.canApprove}
+                isPending={state === 'in_approval'}
+                onApprove={approve}
+                onReject={reject}
+                onSuggestChanges={() => setSuggestOpen(true)}
+              />
             )}
-          </details>
 
-          <details open>
-            <summary className="cursor-pointer list-none text-[11px] font-semibold uppercase tracking-widest text-ink-caption hover:text-ink-secondary [&::-webkit-details-marker]:hidden">
-              Comments
-              <span className="ml-1.5 font-normal tabular-nums">{meeting.comments.length}</span>
-            </summary>
-            <div className="mt-2.5 space-y-2.5">
-              {meeting.comments.map((c) => (
-                <div key={c.id} className="text-[13px]">
-                  <p className="text-ink-primary">{c.content}</p>
-                  <p className="mt-0.5 text-ink-caption">
-                    {c.user?.name} · {fmtDateTime(c.createdAt)}
-                  </p>
-                </div>
-              ))}
-              <div className="flex gap-1.5">
-                <input
-                  type="text"
-                  value={commentText}
-                  onChange={(e) => setCommentText(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && addComment()}
-                  placeholder="Add a comment…"
-                  className="min-w-0 flex-1 rounded-md border border-border-subtle bg-surface-raised px-2 py-1.5 text-[13px] text-ink-primary placeholder:text-ink-caption focus:border-primary focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={addComment}
-                  disabled={busy === 'comment' || !commentText.trim()}
-                  className="rounded-md border border-border-subtle px-2 py-1.5 text-[13px] text-ink-secondary hover:bg-surface-sunken disabled:opacity-40"
-                >
-                  Post
-                </button>
-              </div>
-            </div>
-          </details>
+            {review && (
+              <SidebarPanel title="Attachments" count={meeting.attachments.length}>
+                {meeting.attachments.length === 0 ? (
+                  <p className="text-xs text-slate-400">No attachments</p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {meeting.attachments.map((att) => (
+                      <li key={att.id} className="text-xs">
+                        <a
+                          href={att.filepath}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400"
+                        >
+                          {att.filename}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </SidebarPanel>
+            )}
 
-          <details open>
-            <summary className="cursor-pointer list-none text-[11px] font-semibold uppercase tracking-widest text-ink-caption hover:text-ink-secondary [&::-webkit-details-marker]:hidden">
-              Timeline
-            </summary>
-            <ul className="mt-2.5 space-y-1.5 text-[13px] text-ink-caption">
-              <li>Created {fmtDateTime(meeting.createdAt)} by {meeting.createdBy?.name}</li>
-              {meeting.submittedAt && <li>Submitted {fmtDateTime(meeting.submittedAt)}</li>}
-              {meeting.meetingFinishedAt && <li>Meeting finished {fmtDateTime(meeting.meetingFinishedAt)}</li>}
-              {meeting.approvedAt && <li>Approved {fmtDateTime(meeting.approvedAt)}</li>}
-              {meeting.rejectedAt && <li>Rejected {fmtDateTime(meeting.rejectedAt)}</li>}
-            </ul>
-          </details>
+            {review && (
+              <CommentsPanel
+                taskId={meeting.id}
+                comments={meeting.comments.map((c) => ({
+                  id: c.id,
+                  content: c.content,
+                  createdAt: c.createdAt,
+                  user: c.user ? { id: c.user.id, name: c.user.name } : undefined,
+                }))}
+                commentValue={comment}
+                onChangeComment={setComment}
+                onSubmit={handleAddComment}
+                isSubmitting={commentBusy}
+              />
+            )}
 
-          <details>
-            <summary className="cursor-pointer list-none text-[11px] font-semibold uppercase tracking-widest text-ink-caption hover:text-ink-secondary [&::-webkit-details-marker]:hidden">
-              Versions
-            </summary>
-            <div className="mt-2.5">
-              <VersionHistory documentId={meeting.id} autoHideWhenEmpty={false} />
-            </div>
-          </details>
+            {review && <MeetingActivityPanel meeting={meeting} />}
+
+            {review && meeting.parkingLotItems && meeting.parkingLotItems.length > 0 && (
+              <MeetingParkingLotPanel items={meeting.parkingLotItems as ParkingLotItem[]} />
+            )}
+
+            {review && (
+              <SidebarPanel title="Versions" defaultOpen={false}>
+                <VersionHistory documentId={meeting.id} autoHideWhenEmpty={false} />
+              </SidebarPanel>
+            )}
+          </div>
         </aside>
       </main>
     </div>
   );
+}
+
+function buildHeroContent(
+  state: MeetingWorkspaceState,
+  meeting: NonNullable<ReturnType<typeof useMeetingWorkspaceQuery>['data']>['meeting'],
+  health: NonNullable<ReturnType<typeof useMeetingWorkspaceQuery>['data']>['health'],
+  permissions: NonNullable<ReturnType<typeof useMeetingWorkspaceQuery>['data']>['permissions'],
+  busy: string | null,
+  actions: {
+    startMeeting: () => void;
+    submitForApproval: () => void;
+    approve: () => void;
+    reject: () => void;
+    generateTasks: () => void;
+    navigate: ReturnType<typeof useNavigate>;
+    setSuggestOpen: React.Dispatch<React.SetStateAction<boolean>>;
+    meetingEditRoute: (id: string) => string;
+  },
+): { contextTitle?: string; contextSub?: string; cta?: React.ReactNode } {
+  switch (state) {
+    case 'prepare':
+      return {
+        contextTitle: meeting.meetingDate
+          ? `Scheduled for ${fmtDate(meeting.meetingDate)}${meeting.meetingTime ? ` at ${meeting.meetingTime}` : ''}`
+          : 'Not scheduled yet',
+        contextSub:
+          health.attendanceTotal > 0
+            ? `${health.attendanceAccepted} of ${health.attendanceTotal} participants confirmed`
+            : 'Review the agenda, then start the live session when ready.',
+        cta: permissions.canStartSession ? (
+          <button
+            type="button"
+            onClick={actions.startMeeting}
+            disabled={busy === 'start'}
+            className={detailPage.btnPrimary}
+          >
+            Start meeting
+          </button>
+        ) : null,
+      };
+    case 'wrapup':
+      return {
+        contextTitle: 'Meeting finished — wrap up the record',
+        contextSub: 'Review outcomes, then submit the minutes for approval.',
+        cta: permissions.canSubmit ? (
+          <button
+            type="button"
+            onClick={actions.submitForApproval}
+            disabled={busy === 'submit'}
+            className={detailPage.btnPrimary}
+          >
+            Submit for approval
+          </button>
+        ) : null,
+      };
+    case 'in_approval':
+      return {
+        contextTitle: `Waiting for approval (${approvedCountFrom(meeting)} of ${meeting.approvers.length} approved)`,
+        contextSub: pendingNamesFrom(meeting),
+        cta: permissions.canApprove ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={actions.approve} disabled={busy === 'approve'} className={detailPage.btnPrimary}>
+              Approve
+            </button>
+            <button type="button" onClick={() => actions.setSuggestOpen(true)} className={detailPage.btnSecondary}>
+              Suggest changes
+            </button>
+            <button type="button" onClick={actions.reject} disabled={busy === 'reject'} className={detailPage.btnGhost}>
+              Reject
+            </button>
+          </div>
+        ) : null,
+      };
+    case 'changes_requested':
+      return {
+        contextTitle: 'Changes requested',
+        contextSub: 'Address the feedback, then edit and resubmit.',
+        cta: permissions.canEdit ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => actions.navigate(actions.meetingEditRoute(meeting.id))}
+              className={detailPage.btnPrimary}
+            >
+              Edit &amp; resubmit
+            </button>
+          </div>
+        ) : null,
+      };
+    case 'rejected':
+      return {
+        contextTitle: 'This meeting record was rejected',
+        contextSub: meeting.rejectionReason || undefined,
+      };
+    case 'approved':
+      return {
+        contextSub:
+          health.actionsMissingTask > 0
+            ? `${health.actionsMissingTask} action item${health.actionsMissingTask > 1 ? 's' : ''} not yet turned into tasks`
+            : 'All assigned action items are tracked as tasks.',
+        cta: (
+          <div className="flex flex-wrap items-center gap-2">
+            {permissions.canGenerateTasks && health.actionsMissingTask > 0 && (
+              <button
+                type="button"
+                onClick={actions.generateTasks}
+                disabled={busy === 'tasks'}
+                className={detailPage.btnPrimary}
+              >
+                Generate tasks
+              </button>
+            )}
+            <button type="button" onClick={() => window.print()} className={detailPage.btnSecondary}>
+              Print / PDF
+            </button>
+          </div>
+        ),
+      };
+    default:
+      return {};
+  }
+}
+
+function approvedCountFrom(
+  meeting: NonNullable<ReturnType<typeof useMeetingWorkspaceQuery>['data']>['meeting'],
+) {
+  return meeting.approvers.filter((a) => a.status === 'approved').length;
+}
+
+function pendingNamesFrom(
+  meeting: NonNullable<ReturnType<typeof useMeetingWorkspaceQuery>['data']>['meeting'],
+) {
+  const pending = meeting.approvers.filter((a) => a.status === 'pending');
+  if (pending.length === 0) return 'Waiting for approvals';
+  return `Waiting on ${pending.map((a) => a.approver?.name).filter(Boolean).join(', ')}`;
 }

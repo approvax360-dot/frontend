@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isMeetingsV2Enabled, meetingsHomeRoute, meetingsListRoute } from '../utils/meetingsV2';
 import { format } from 'date-fns';
 import api from '../services/api';
@@ -10,9 +10,16 @@ import MeetingIntelligencePanel from '../components/mom/MeetingIntelligencePanel
 import MeetingIdentityFields, { MeetingIdentityValue } from '../components/mom/MeetingIdentityFields';
 import ContinuationFromSection, { ContinuationValue } from '../components/mom/ContinuationFromSection';
 import ParticipantRolesInput, { ParticipantRow } from '../components/mom/ParticipantRolesInput';
+import MOMFormSidebar from '../components/meeting/MOMFormSidebar';
 import MOMProgressRail from '../components/mom/MOMProgressRail';
+import MeetingCommandPalette, { type MeetingCommand } from '../components/meeting/MeetingCommandPalette';
+import FormSectionCard, { FormSectionSkeleton } from '../components/detail/FormSectionCard';
+import DetailStickyHeader from '../components/detail/DetailStickyHeader';
+import AuthorLayout from '../components/detail/AuthorLayout';
+import { detailPage } from '../components/detail/styles';
 import { useAutosave } from '../hooks/useAutosave';
 import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
+import { useAuthorKeyboard } from '../hooks/useAuthorKeyboard';
 
 interface User {
   id: string;
@@ -83,8 +90,14 @@ const CreateMOMPage = () => {
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
 
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const formRef = useRef<HTMLFormElement | null>(null);
+
+  const scrollToSection = useCallback((key: string) => {
+    sectionRefs.current[key]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
 
   // ---------- Prefill from "Create from series" (ghost projection confirm) ----------
   const prefilledRef = useRef(false);
@@ -403,7 +416,7 @@ const CreateMOMPage = () => {
         agenda: 'agenda',
       };
       const sectionId = map[firstKey] || 'identity';
-      sectionRefs.current[sectionId]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      scrollToSection(sectionId);
       return;
     }
 
@@ -452,14 +465,14 @@ const CreateMOMPage = () => {
           errors.projectId || errors.title || errors.meetingDate
             ? 'Project, title, and date required'
             : 'All set',
-        onClick: () => sectionRefs.current['identity']?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+        onClick: () => scrollToSection('identity'),
       },
       {
         key: 'continuation',
         label: 'Continuation (optional)',
         status: continuation.parentMeetingId ? ('done' as const) : ('pending' as const),
         hint: continuation.parentMeetingId ? 'Linked to previous meeting' : 'Not linked',
-        onClick: () => sectionRefs.current['continuation']?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+        onClick: () => scrollToSection('continuation'),
       },
       {
         key: 'participants',
@@ -469,32 +482,62 @@ const CreateMOMPage = () => {
           requiredAttendeeCount === 0
             ? 'Add at least one required attendee'
             : `${requiredAttendeeCount} required attendee${requiredAttendeeCount > 1 ? 's' : ''}`,
-        onClick: () => sectionRefs.current['participants']?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+        onClick: () => scrollToSection('participants'),
       },
       {
         key: 'agenda',
         label: 'Discussion Blocks',
         status: blockCount === 0 ? ('warning' as const) : ('done' as const),
         hint: blockCount === 0 ? 'Add at least one block' : `${blockCount} block${blockCount > 1 ? 's' : ''}`,
-        onClick: () => sectionRefs.current['agenda']?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+        onClick: () => scrollToSection('agenda'),
       },
       {
         key: 'summary',
         label: 'Executive Summary',
         status: formData.summary.trim() ? ('done' as const) : ('pending' as const),
         hint: formData.summary.trim() ? 'Provided' : 'Optional',
-        onClick: () => sectionRefs.current['summary']?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+        onClick: () => scrollToSection('summary'),
       },
       {
         key: 'conclusion',
         label: 'Conclusion',
         status: formData.conclusion.trim() ? ('done' as const) : ('pending' as const),
         hint: formData.conclusion.trim() ? 'Provided' : 'Optional',
-        onClick: () => sectionRefs.current['conclusion']?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+        onClick: () => scrollToSection('conclusion'),
       },
     ],
-    [errors, requiredAttendeeCount, blockCount, formData.summary, formData.conclusion, continuation.parentMeetingId]
+    [errors, requiredAttendeeCount, blockCount, formData.summary, formData.conclusion, continuation.parentMeetingId, scrollToSection]
   );
+
+  const authorCommands = useMemo((): MeetingCommand[] => {
+    const sectionCommands: MeetingCommand[] = progressItems.map((item) => ({
+      id: `section-${item.key}`,
+      label: `Go to: ${item.label}`,
+      keywords: `section jump ${item.key} ${item.label}`,
+      onSelect: () => item.onClick?.(),
+    }));
+    return [
+      ...sectionCommands,
+      {
+        id: 'save',
+        label: isEditMode ? 'Save draft' : 'Save meeting draft',
+        keywords: 'submit save',
+        shortcut: 'Ctrl+S',
+        onSelect: () => formRef.current?.requestSubmit(),
+      },
+      {
+        id: 'cancel',
+        label: 'Cancel and go back',
+        keywords: 'exit leave',
+        onSelect: () => safeNavigate(-1),
+      },
+    ];
+  }, [progressItems, isEditMode, safeNavigate]);
+
+  useAuthorKeyboard({
+    enabled: !loadingDocument,
+    onOpenCommandPalette: () => setShowCommandPalette(true),
+  });
 
   // Action item readiness summary (for banner)
   const actionItems = agendaItems.filter((i) => i.category === 'action_item');
@@ -503,69 +546,138 @@ const CreateMOMPage = () => {
   ).length;
   const actionIncomplete = actionItems.length - actionReady;
 
+  const projectName = projects.find((p) => p.id === formData.projectId)?.name;
+  const departmentName = departments.find((d) => d.id === formData.departmentId)?.name;
+
+  const fieldClass = (hasError?: boolean) =>
+    `${detailPage.fieldInput}${hasError ? ' border-red-300 dark:border-red-700' : ''}`;
+
   // ---------- Render ----------
-  if (loadingDocument) {
-    return (
-      <div className="flex h-full items-center justify-center bg-slate-50 dark:bg-slate-900">
-        <div className="text-slate-600 dark:text-slate-300">Loading document…</div>
-      </div>
-    );
-  }
+  const pageTitle = isEditMode ? 'Edit meeting' : 'Create meeting';
+  const breadcrumbProject = projectName;
+
+  const headerActions = (
+    <>
+      <button
+        type="button"
+        onClick={() => setShowCommandPalette(true)}
+        className={detailPage.btnGhost + ' !px-2.5 !py-1 text-xs hidden sm:inline-flex'}
+        title="Command palette (Ctrl+K)"
+      >
+        ⌘K
+      </button>
+      <button
+        type="button"
+        onClick={() => safeNavigate(-1)}
+        className={detailPage.btnSecondary}
+        disabled={loading}
+      >
+        Cancel
+      </button>
+      <button
+        form="mom-create-form"
+        type="submit"
+        disabled={loading || loadingDocument}
+        className={detailPage.btnPrimary}
+      >
+        {loading && (
+          <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+          </svg>
+        )}
+        {loading ? (isEditMode ? 'Updating…' : 'Saving…') : isEditMode ? 'Update Draft' : 'Save Draft'}
+      </button>
+    </>
+  );
+
+  const sidebar = (
+    <MOMFormSidebar
+      progressItems={progressItems}
+      saveStatus={saveStatus}
+      savedAt={savedAt}
+      projectName={projectName}
+      departmentName={departmentName}
+      meetingDate={formData.meetingDate}
+      meetingTime={formData.meetingTime}
+      participantCount={requiredAttendeeCount}
+      blockCount={blockCount}
+      actionItemCount={actionItems.length}
+    />
+  );
+
+  const mobileProgress = (
+    <MOMProgressRail items={progressItems} saveStatus={saveStatus} savedAt={savedAt} />
+  );
 
   return (
-    <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md shadow-sm dark:border-slate-800/80 dark:bg-slate-900/95">
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
-          <div>
-            <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
-              {isEditMode ? 'Edit MOM' : 'Create MOM'}
-            </p>
-            <h1 className="mt-0.5 text-xl font-semibold text-slate-900 dark:text-slate-100">
-              {formData.title || 'Minutes of Meeting'}
-            </h1>
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => safeNavigate(-1)}
-              className="inline-flex items-center rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-              disabled={loading}
+    <div className={`min-h-full ${detailPage.bg}`}>
+      <DetailStickyHeader
+        onBack={() => safeNavigate(-1)}
+        breadcrumb={
+          <>
+            <Link
+              to="/meetings"
+              className="shrink-0 font-medium transition hover:text-slate-800 dark:hover:text-slate-200"
             >
-              Cancel
-            </button>
-            <button
-              form="mom-create-form"
-              type="submit"
-              disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {loading && (
-                <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                </svg>
-              )}
-              {loading ? (isEditMode ? 'Updating…' : 'Saving…') : isEditMode ? 'Update Draft' : 'Save Draft'}
-            </button>
-          </div>
-        </div>
-      </header>
+              Meetings
+            </Link>
+            {breadcrumbProject && (
+              <>
+                <span className="shrink-0 text-slate-300 dark:text-slate-600">/</span>
+                <span className="truncate" title={breadcrumbProject}>
+                  {breadcrumbProject}
+                </span>
+              </>
+            )}
+            <span className="shrink-0 text-slate-300 dark:text-slate-600">/</span>
+            <span className="truncate font-medium text-slate-800 dark:text-slate-200">{pageTitle}</span>
+          </>
+        }
+        actions={headerActions}
+      />
 
-      <div className="mx-auto w-full max-w-7xl flex-1 overflow-y-auto px-4 py-6 sm:px-6">
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-          {/* Main form */}
-          <form id="mom-create-form" onSubmit={handleSubmit} className="space-y-6">
-            {/* SECTION: Identity */}
-            <div
-              ref={(el) => (sectionRefs.current['identity'] = el)}
-              className="rounded-2xl border border-slate-200/60 bg-white/95 p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/60"
+      <form
+        id="mom-create-form"
+        ref={formRef}
+        onSubmit={handleSubmit}
+        className="min-h-full"
+      >
+        <AuthorLayout
+          intro={
+            <div className="pb-2 pt-2">
+              <p className={detailPage.sectionLabel}>Author</p>
+              <h1 className={detailPage.title}>{pageTitle}</h1>
+              <p className={`mt-1 ${detailPage.subtitle}`}>
+                Complete each section before the live session. Use the progress rail or{' '}
+                <kbd className="rounded border border-slate-200 px-1 text-[10px] font-normal dark:border-slate-600">
+                  Ctrl+K
+                </kbd>{' '}
+                to jump between sections.
+              </p>
+            </div>
+          }
+          mobileSidebar={mobileProgress}
+          main={
+            loadingDocument ? (
+              <>
+                <FormSectionSkeleton />
+                <FormSectionSkeleton />
+                <FormSectionSkeleton />
+              </>
+            ) : (
+              <>
+            <FormSectionCard
+              title="Meeting Identity"
+              subtitle="Project, schedule, and meeting type."
+              innerRef={(el) => {
+                sectionRefs.current['identity'] = el;
+              }}
             >
-              <h2 className="mb-4 text-lg font-semibold text-slate-900 dark:text-slate-100">Meeting Identity</h2>
-
-              <div className="space-y-4">
+              <div className="space-y-5">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                    <label className={detailPage.fieldLabel}>
                       Project <span className="text-red-500">*</span>
                     </label>
                     <select
@@ -575,9 +687,7 @@ const CreateMOMPage = () => {
                         setTouched((t) => ({ ...t, projectId: true }));
                       }}
                       onBlur={() => setTouched((t) => ({ ...t, projectId: true }))}
-                      className={`w-full rounded-md border px-3 py-2 text-sm ${
-                        showError('projectId') ? 'border-red-300' : 'border-slate-300 dark:border-slate-600'
-                      } bg-white text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:bg-slate-800 dark:text-slate-100`}
+                      className={`${detailPage.fieldSelect}${showError('projectId') ? ' border-red-300 dark:border-red-700' : ''}`}
                     >
                       <option value="">Select a project</option>
                       {projects.filter((p) => p.id !== 'all').map((project) => (
@@ -589,13 +699,11 @@ const CreateMOMPage = () => {
                     {showError('projectId') && <p className="mt-1 text-xs text-red-600">{errors.projectId}</p>}
                   </div>
                   <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
-                      Department (optional)
-                    </label>
+                    <label className={detailPage.fieldLabel}>Department (optional)</label>
                     <select
                       value={formData.departmentId}
                       onChange={(e) => setFormData((p) => ({ ...p, departmentId: e.target.value }))}
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                      className={detailPage.fieldSelect}
                     >
                       <option value="">No department</option>
                       {departments
@@ -610,7 +718,7 @@ const CreateMOMPage = () => {
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                  <label className={detailPage.fieldLabel}>
                     Meeting Title {!isSeriesInstance && <span className="text-red-500">*</span>}
                   </label>
                   <input
@@ -627,14 +735,11 @@ const CreateMOMPage = () => {
                         ? 'Auto-generated for series consistency'
                         : 'e.g., HVAC site review – Block A'
                     }
-                    className={`w-full rounded-md border px-3 py-2 text-sm ${
-                      showError('title') ? 'border-red-300' : 'border-slate-300 dark:border-slate-600'
-                    } bg-white text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 disabled:bg-slate-100 disabled:text-slate-500 dark:bg-slate-800 dark:text-slate-100 dark:disabled:bg-slate-800/50`}
+                    className={`${fieldClass(showError('title'))} disabled:bg-slate-100 disabled:text-slate-500 dark:disabled:bg-slate-800/50`}
                   />
                   {isSeriesInstance && (
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      This meeting continues a series — the title will be generated automatically as
-                      “Series name #n — date” to keep naming consistent.
+                    <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                      Series instances get an auto-generated title for consistency.
                     </p>
                   )}
                   {showError('title') && <p className="mt-1 text-xs text-red-600">{errors.title}</p>}
@@ -642,7 +747,7 @@ const CreateMOMPage = () => {
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                    <label className={detailPage.fieldLabel}>
                       Meeting Date <span className="text-red-500">*</span>
                     </label>
                     <ModernCalendar
@@ -655,62 +760,53 @@ const CreateMOMPage = () => {
                     {showError('meetingDate') && <p className="mt-1 text-xs text-red-600">{errors.meetingDate}</p>}
                   </div>
                   <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
-                      Meeting Time
-                    </label>
+                    <label className={detailPage.fieldLabel}>Meeting Time</label>
                     <input
                       type="time"
                       value={formData.meetingTime}
                       onChange={(e) => setFormData((p) => ({ ...p, meetingTime: e.target.value }))}
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                      className={detailPage.fieldInput}
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Location</label>
+                    <label className={detailPage.fieldLabel}>Location</label>
                     <input
                       type="text"
                       value={formData.meetingLocation}
                       onChange={(e) => setFormData((p) => ({ ...p, meetingLocation: e.target.value }))}
                       placeholder="e.g., Conference Room A / Virtual"
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                      className={detailPage.fieldInput}
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
-                      Duration (minutes)
-                    </label>
+                    <label className={detailPage.fieldLabel}>Duration (minutes)</label>
                     <input
                       type="number"
                       min={1}
                       value={formData.meetingDuration}
                       onChange={(e) => setFormData((p) => ({ ...p, meetingDuration: e.target.value }))}
                       placeholder="e.g., 60"
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                      className={detailPage.fieldInput}
                     />
                   </div>
                 </div>
 
-                {/* Identity extras */}
-                <div className="border-t border-slate-200 pt-4 dark:border-slate-700">
+                <div className="border-t border-slate-100 pt-4 dark:border-slate-700">
                   <MeetingIdentityFields value={identity} onChange={setIdentity} users={users} />
                 </div>
               </div>
-            </div>
+            </FormSectionCard>
 
-            {/* SECTION: Continuation From Previous Meeting */}
-            <div
-              ref={(el) => (sectionRefs.current['continuation'] = el)}
-              className="rounded-2xl border border-slate-200/60 bg-white/95 p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/60"
+            <FormSectionCard
+              title="Continuation"
+              subtitle="Optional — recommended for review / board meetings"
+              innerRef={(el) => {
+                sectionRefs.current['continuation'] = el;
+              }}
             >
-              <div className="mb-4 flex items-baseline justify-between">
-                <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Continuation</h2>
-                <span className="text-xs text-slate-400">
-                  Optional — recommended for review / board meetings
-                </span>
-              </div>
               <ContinuationFromSection
                 value={continuation}
                 onChange={setContinuation}
@@ -728,16 +824,15 @@ const CreateMOMPage = () => {
                   Carry-forward selection only applies on initial create.
                 </p>
               )}
-            </div>
+            </FormSectionCard>
 
-            {/* SECTION: Participants */}
-            <div
-              ref={(el) => (sectionRefs.current['participants'] = el)}
-              className="rounded-2xl border border-slate-200/60 bg-white/95 p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/60"
+            <FormSectionCard
+              title="Participants"
+              subtitle="At least one required attendee."
+              innerRef={(el) => {
+                sectionRefs.current['participants'] = el;
+              }}
             >
-              <h2 className="mb-4 text-lg font-semibold text-slate-900 dark:text-slate-100">
-                Participants <span className="text-red-500">*</span>
-              </h2>
               <ParticipantRolesInput
                 participants={participants}
                 onChange={setParticipants}
@@ -745,24 +840,22 @@ const CreateMOMPage = () => {
                 requireAtLeastOneRequiredAttendee
                 error={showError('participants') ? errors.participants : null}
               />
-            </div>
+            </FormSectionCard>
 
-            {/* SECTION: Discussion Blocks */}
-            <div
-              ref={(el) => (sectionRefs.current['agenda'] = el)}
-              className="rounded-2xl border border-slate-200/60 bg-white/95 p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/60"
-            >
-              <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                  Discussion Blocks <span className="text-red-500">*</span>
-                </h2>
-                {actionItems.length > 0 && (
+            <FormSectionCard
+              title="Discussion Blocks"
+              subtitle="Agenda topics and embedded action items."
+              right={
+                actionItems.length > 0 ? (
                   <span className="text-xs text-slate-500 dark:text-slate-400">
-                    Action items: {actionReady} ready · {actionIncomplete} incomplete
+                    {actionReady} ready · {actionIncomplete} incomplete
                   </span>
-                )}
-              </div>
-
+                ) : undefined
+              }
+              innerRef={(el) => {
+                sectionRefs.current['agenda'] = el;
+              }}
+            >
               {showError('agenda') && (
                 <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800/40 dark:bg-red-900/20 dark:text-red-300">
                   {errors.agenda}
@@ -770,76 +863,67 @@ const CreateMOMPage = () => {
               )}
 
               {actionItems.length > 0 && actionIncomplete > 0 && (
-                <div className="mb-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800/40 dark:bg-amber-900/20 dark:text-amber-200">
-                  <svg className="mt-0.5 h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z" />
-                  </svg>
-                  <span>
-                    <strong>{actionIncomplete} action item{actionIncomplete > 1 ? 's' : ''}</strong> are missing
-                    assignee, due date, or approver — they will not create tasks until completed.
-                  </span>
+                <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800/40 dark:bg-amber-900/20 dark:text-amber-200">
+                  <strong>{actionIncomplete} action item{actionIncomplete > 1 ? 's' : ''}</strong> are missing
+                  assignee, due date, or approver — they will not create tasks until completed.
                 </div>
               )}
 
               <DiscussionBlocks items={agendaItems} onItemsChange={setAgendaItems} users={users} />
-            </div>
+            </FormSectionCard>
 
-            {/* SECTION: Executive Summary */}
-            <div
-              ref={(el) => (sectionRefs.current['summary'] = el)}
-              className="rounded-2xl border border-slate-200/60 bg-white/95 p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/60"
+            <FormSectionCard
+              title="Executive Summary"
+              innerRef={(el) => {
+                sectionRefs.current['summary'] = el;
+              }}
             >
-              <h2 className="mb-4 text-lg font-semibold text-slate-900 dark:text-slate-100">Executive Summary</h2>
               <textarea
                 rows={4}
                 maxLength={2000}
                 value={formData.summary}
                 onChange={(e) => setFormData((p) => ({ ...p, summary: e.target.value }))}
                 placeholder="Brief overview of the meeting…"
-                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                className={detailPage.fieldTextarea}
               />
-              <p className="mt-1 text-xs text-slate-500">{formData.summary.length}/2000 characters</p>
-            </div>
+              <p className="mt-1.5 text-xs text-slate-500">{formData.summary.length}/2000 characters</p>
+            </FormSectionCard>
 
-            {/* SECTION: Conclusion */}
-            <div
-              ref={(el) => (sectionRefs.current['conclusion'] = el)}
-              className="rounded-2xl border border-slate-200/60 bg-white/95 p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/60"
+            <FormSectionCard
+              title="Conclusion & Next Steps"
+              innerRef={(el) => {
+                sectionRefs.current['conclusion'] = el;
+              }}
             >
-              <h2 className="mb-4 text-lg font-semibold text-slate-900 dark:text-slate-100">Conclusion & Next Steps</h2>
               <textarea
                 rows={4}
                 value={formData.conclusion}
                 onChange={(e) => setFormData((p) => ({ ...p, conclusion: e.target.value }))}
                 placeholder="Meeting conclusion and next steps…"
-                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                className={detailPage.fieldTextarea}
               />
-            </div>
+            </FormSectionCard>
 
-            {/* SECTION: Live Intelligence preview (edit mode only — needs a saved document id) */}
             {isEditMode && documentId && (
               <div>
                 <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">
-                  Live preview — auto-detected risks and decisions update each time you save. Fix flagged items before
-                  submitting for approval.
+                  Live preview — auto-detected risks and decisions update each time you save.
                 </p>
                 <MeetingIntelligencePanel documentId={documentId} defaultCollapsed />
               </div>
             )}
-          </form>
+              </>
+            )
+          }
+          sidebar={sidebar}
+        />
+      </form>
 
-          {/* Sticky progress rail */}
-          <aside className="hidden lg:block">
-            <div className="sticky top-24">
-              <MOMProgressRail items={progressItems} saveStatus={saveStatus} savedAt={savedAt} />
-              <p className="mt-3 px-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                Tasks are created automatically after the first approver approves. Action items missing assignee, due
-                date, or approver will be skipped with a clear reason.
-              </p>
-            </div>
-          </aside>
-        </div>
-      </div>
+      <MeetingCommandPalette
+        open={showCommandPalette}
+        commands={authorCommands}
+        onClose={() => setShowCommandPalette(false)}
+      />
     </div>
   );
 };

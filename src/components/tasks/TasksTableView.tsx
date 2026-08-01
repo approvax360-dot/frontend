@@ -305,15 +305,17 @@ type TitleCellProps = {
   busy: boolean;
   justSaved: boolean;
   onSave: (value: string) => void;
-  onStatusChange?: (status: string) => void;
+  onToggleComplete?: (checked: boolean) => void;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
 };
 
-const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onStatusChange, isExpanded, onToggleExpand }: TitleCellProps) => {
+const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onToggleComplete, isExpanded, onToggleExpand }: TitleCellProps) => {
   const [value, setValue] = useState(task.title);
   const [isFocused, setIsFocused] = useState(false);
   const isCompleted = task.status === 'completed';
+  const isPendingApproval = task.status === 'pending_approval';
+  const workflowLocked = isPendingApproval || ['changes_requested', 'rejected'].includes(task.status);
   const hasSubtasks = task._count?.subtasks && task._count.subtasks > 0;
 
   useEffect(() => {
@@ -345,11 +347,10 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onStatusChange, isE
     !task.reminderAcknowledgedAt; // Check if not yet acknowledged
 
   const handleCheckboxChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!canEdit || !onStatusChange) {
+    if (!canEdit || !onToggleComplete || workflowLocked) {
       return;
     }
-    const newStatus = e.target.checked ? 'completed' : 'open';
-    onStatusChange(newStatus);
+    onToggleComplete(e.target.checked);
   };
 
   const commentCount = task._count?.comments ?? 0;
@@ -384,18 +385,25 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onStatusChange, isE
         <div className="w-6 flex-shrink-0" />
       )}
       
-      {/* Checkbox for completion - controlled by task.status */}
-      {canEdit && onStatusChange && (
+      {/* Checkbox — submit-for-approval workflow; locked while awaiting approval */}
+      {canEdit && onToggleComplete && (
         <input
           type="checkbox"
           checked={isCompleted}
           onChange={handleCheckboxChange}
-          disabled={busy}
+          disabled={busy || workflowLocked}
+          title={
+            isPendingApproval
+              ? 'Awaiting approval — open the task to approve'
+              : isCompleted
+                ? 'Mark back to open'
+                : 'Submit for approval'
+          }
           className={cn(
             'h-4 w-4 flex-shrink-0 rounded border-slate-300 text-purple-600 focus:ring-purple-500 focus:ring-2 cursor-pointer',
             'dark:border-slate-600 dark:bg-slate-700',
             isCompleted && 'bg-purple-600 border-purple-600',
-            busy && 'opacity-50 cursor-not-allowed'
+            (busy || workflowLocked) && 'opacity-50 cursor-not-allowed'
           )}
         />
       )}
@@ -1237,19 +1245,67 @@ const TasksTableView = () => {
     }
   };
 
-  const updateStatus = async (taskId: string, status: string) => {
+  const PATCHABLE_STATUSES = new Set(['open', 'in_progress', 'rejected']);
+
+  const updateStatus = async (taskId: string, status: string, currentStatus?: string) => {
+    if (currentStatus && ['pending_approval', 'completed', 'changes_requested'].includes(currentStatus)) {
+      enqueueSnackbar(
+        currentStatus === 'pending_approval'
+          ? 'This task is awaiting approval — use Approve on the task page'
+          : 'This task status cannot be changed from the list',
+        { variant: 'warning' },
+      );
+      return;
+    }
+    if (!PATCHABLE_STATUSES.has(status)) {
+      enqueueSnackbar(
+        `Use the task page to move this task to "${status.replace(/_/g, ' ')}"`,
+        { variant: 'warning' },
+      );
+      return;
+    }
+
     setSavingMap((prev) => ({ ...prev, [taskId]: 'status' }));
     setLastSavedField((prev) => ({ ...prev, [taskId]: null }));
     try {
-      const response = await api.patch(`/tasks/${taskId}/status`, { status });
-      // Invalidate tasks cache to refetch fresh data
+      await api.patch(`/tasks/${taskId}/status`, { status });
       queryClient.invalidateQueries(['tasks']);
+      queryClient.invalidateQueries(['task-summary']);
       setLastSavedField((prev) => ({ ...prev, [taskId]: 'status' }));
       enqueueSnackbar('Status updated', { variant: 'success' });
     } catch (error: any) {
       enqueueSnackbar(error.response?.data?.error || 'Failed to update status', { variant: 'error' });
     } finally {
       setSavingMap((prev) => ({ ...prev, [taskId]: null }));
+    }
+  };
+
+  const handleToggleComplete = async (task: TaskRow, checked: boolean) => {
+    const taskId = task.id;
+    if (checked) {
+      if (!['open', 'in_progress', 'overdue', 'at_risk'].includes(task.status)) {
+        enqueueSnackbar('This task cannot be submitted in its current state', { variant: 'warning' });
+        return;
+      }
+      setSavingMap((prev) => ({ ...prev, [taskId]: 'status' }));
+      try {
+        await api.post(`/tasks/${taskId}/complete`);
+        queryClient.invalidateQueries(['tasks']);
+        queryClient.invalidateQueries(['task-summary']);
+        enqueueSnackbar('Submitted for approval', { variant: 'success' });
+      } catch (error: any) {
+        enqueueSnackbar(
+          error.response?.data?.message || error.response?.data?.error || 'Failed to submit for approval',
+          { variant: 'error' },
+        );
+      } finally {
+        setSavingMap((prev) => ({ ...prev, [taskId]: null }));
+      }
+      return;
+    }
+
+    if (task.status === 'completed') {
+      await updateStatus(taskId, 'open', task.status);
     }
   };
 
@@ -1380,7 +1436,7 @@ const TasksTableView = () => {
               busy={busy}
               justSaved={!!justSaved}
               onSave={(value) => patchTask(task.id, { title: value }, 'title')}
-              onStatusChange={(status) => updateStatus(task.id, status)}
+              onToggleComplete={(checked) => handleToggleComplete(task, checked)}
               isExpanded={isExpanded}
               onToggleExpand={() => toggleRowExpansion(task.id)}
             />

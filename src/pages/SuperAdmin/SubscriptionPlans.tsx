@@ -496,6 +496,11 @@ const PlanModal = ({
                   label: 'Dedicated Support', 
                   description: 'Priority support channel' 
                 },
+                {
+                  key: 'project_control',
+                  label: 'Project Control (PCS)',
+                  description: 'Planning Units, Work Packages, and project control framework',
+                },
               ].map((feature) => {
                 const isSelected = formData.features
                   .split(',')

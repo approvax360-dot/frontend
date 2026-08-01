@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import api from '../../services/api';
-import { TASK_FLAGS, type TaskFlag } from '../../types/task';
+import { type TaskFlag } from '../../types/task';
 import { useProjectStore } from '../../stores/projectStore';
 import ModernCalendar from '../shared/ModernCalendar';
-import { format } from 'date-fns';
 import SearchableUserSelect from '../SearchableUserSelect';
+import SearchableSelect from '../SearchableSelect';
 import PriorityFlagDropdown from '../PriorityFlagDropdown';
+import SectionLabel from '../detail/SectionLabel';
+import ChecklistCard from '../ChecklistCard';
+import { detailPage } from '../detail/styles';
 
 // Interfaces (These might be moved to a types file later)
 interface User {
@@ -45,32 +48,69 @@ export interface TaskFormData {
   folderId: string;
 }
 
-// ... (Keep SectionCard here for now, could be moved to shared components)
-const SectionCard = ({
-    title,
-    subtitle,
-    children,
-  }: {
-    title: string;
-    subtitle?: string;
-    children: React.ReactNode;
-  }) => (
-    <section className="rounded-2xl border border-slate-200/60 bg-white/95 shadow-sm backdrop-blur-sm transition-shadow duration-200 hover:shadow-md dark:border-slate-700/60 dark:bg-slate-800/60">
-      <header className="border-b border-slate-100 px-4 py-3 sm:px-6 sm:py-4 dark:border-slate-700/80">
-        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
-        {subtitle && (
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>
-        )}
-      </header>
-      <div className="px-4 py-5 sm:px-6 sm:py-6">{children}</div>
-    </section>
-);
+export interface TaskFormSnapshot {
+  formData: TaskFormData;
+  recurrenceType: RecurrenceType;
+  reminderType: 'none' | 'daily' | 'weekly' | 'monthly';
+  manualApproversCount: number;
+  checklistCount: number;
+  attachmentCount: number;
+  submitAttempted: boolean;
+  loadingData: boolean;
+  users: User[];
+  departments: Department[];
+  projects: Array<{ id: string; name: string; color?: string; isArchived?: boolean }>;
+  folders: Array<{ id: string; name: string; projectId: string; color?: string }>;
+}
 
-// Reusable Task Form Component
+export interface TaskFormDraft {
+  formData: TaskFormData & {
+    startDate?: string | Date | null;
+    dueDate?: string | Date | null;
+  };
+  recurrence: {
+    type: RecurrenceType;
+    interval: number;
+    weekdays: string[];
+    monthlyDay: number;
+    ends: RecurrenceEnds;
+    endDate: string | null;
+    occurrences: number;
+    durationDays?: number;
+  };
+  reminder: {
+    type: 'none' | 'daily' | 'weekly' | 'monthly';
+    frequency: number;
+    weekdays: string[];
+    monthlyDay: number;
+    startDate: string | null;
+    endDate: string | null;
+  };
+  initialComment: string;
+  checklistItems: Array<{ title: string; assigneeId: string }>;
+  manualApprovers?: ManualApprover[];
+}
+
 interface TaskFormProps {
-    initialData?: Partial<TaskFormData>;
-    onSubmit: (payload: any, files: File[], initialComment: string, checklistItems: Array<{ title: string; assigneeId: string }>) => Promise<void>;
-    isSubmitting: boolean;
+  mode?: 'create' | 'edit';
+  formId?: string;
+  taskId?: string;
+  initialData?: Partial<TaskFormData>;
+  restoredDraft?: TaskFormDraft | null;
+  approvalWorkflowLocked?: boolean;
+  approvalLockHint?: string;
+  checklistCountOverride?: number;
+  onSubmit: (
+    payload: any,
+    files: File[],
+    initialComment: string,
+    checklistItems: Array<{ title: string; assigneeId: string }>,
+  ) => Promise<void>;
+  isSubmitting: boolean;
+  submitAttempted?: boolean;
+  sectionRefs?: React.MutableRefObject<Record<string, HTMLDivElement | null>>;
+  onSnapshotChange?: (snapshot: TaskFormSnapshot) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const WEEKDAYS = [
@@ -83,7 +123,81 @@ const WEEKDAYS = [
     { value: 'SU', label: 'Sun' },
 ];
 
-export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSubmitting }) => {
+const parseDraftDate = (value: string | null | undefined): Date | null => {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
+// Field labels match Task Detail's MetaCell: 11px uppercase, thin.
+const FieldLabel = ({
+  htmlFor,
+  required,
+  children,
+}: {
+  htmlFor?: string;
+  required?: boolean;
+  children: React.ReactNode;
+}) => (
+  <label htmlFor={htmlFor} className={detailPage.fieldLabel}>
+    {children}
+    {required && <span className="ml-0.5 text-red-500">*</span>}
+  </label>
+);
+
+const SectionDivider = () => <div className="border-t border-slate-100 dark:border-slate-800" />;
+
+const Disclosure = ({
+  label,
+  open,
+  onToggle,
+  innerRef,
+  children,
+}: {
+  label: string;
+  open: boolean;
+  onToggle: () => void;
+  innerRef?: (el: HTMLDivElement | null) => void;
+  children: React.ReactNode;
+}) => (
+  <div ref={innerRef} className="scroll-mt-28 pt-5">
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      className="mb-3 flex w-full items-center justify-between text-[11px] font-semibold uppercase tracking-widest text-slate-400 transition hover:text-slate-600 dark:hover:text-slate-300"
+    >
+      <span>{label}</span>
+      <svg
+        className={`h-3.5 w-3.5 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+        fill="none"
+        stroke="currentColor"
+        viewBox="0 0 24 24"
+      >
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+      </svg>
+    </button>
+    {open && children}
+  </div>
+);
+
+export const TaskForm: React.FC<TaskFormProps> = ({
+  mode = 'create',
+  formId,
+  taskId,
+  initialData,
+  restoredDraft,
+  approvalWorkflowLocked = false,
+  approvalLockHint,
+  checklistCountOverride,
+  onSubmit,
+  isSubmitting,
+  submitAttempted = false,
+  sectionRefs,
+  onSnapshotChange,
+  onDirtyChange,
+}) => {
+  const isEdit = mode === 'edit';
     const { selectedProjectId, selectedFolderId } = useProjectStore();
     const [users, setUsers] = useState<User[]>([]);
     const [departments, setDepartments] = useState<Department[]>([]);
@@ -91,60 +205,105 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
     const [folders, setFolders] = useState<Array<{ id: string; name: string; projectId: string; color?: string }>>([]);
     const [approvalTemplates, setApprovalTemplates] = useState<Array<{ id: string; name: string; isActive: boolean; stages?: Array<{ levelOrder: number; approverType: string; approverValue: string }> }>>([]);
     const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-    const [manualApprovers, setManualApprovers] = useState<ManualApprover[]>([]);
+    const [manualApprovers, setManualApprovers] = useState<ManualApprover[]>(
+      restoredDraft?.manualApprovers ?? [],
+    );
     const [attachmentsError, setAttachmentsError] = useState<string | null>(null);
-    const [initialComment, setInitialComment] = useState('');
-    const [checklistItems, setChecklistItems] = useState<Array<{ title: string; assigneeId: string }>>([]);
     const [newChecklistTitle, setNewChecklistTitle] = useState('');
     const [newChecklistAssigneeId, setNewChecklistAssigneeId] = useState('');
+    const [checklistAddRowOpen, setChecklistAddRowOpen] = useState(false);
     const [editingIndex, setEditingIndex] = useState<number | null>(null);
     const [editingTitle, setEditingTitle] = useState('');
 
+    const [liveChecklistCount, setLiveChecklistCount] = useState(checklistCountOverride ?? 0);
+
+    useEffect(() => {
+      setLiveChecklistCount(checklistCountOverride ?? 0);
+    }, [checklistCountOverride]);
+
+    const [loadingData, setLoadingData] = useState(!restoredDraft);
+
+    const refreshEditChecklistCount = useCallback(async () => {
+      if (!taskId) return;
+      try {
+        const res = await api.get(`/tasks/${taskId}/checklist`);
+        setLiveChecklistCount((res.data || []).length);
+      } catch {
+        /* ignore */
+      }
+    }, [taskId]);
+
     const [formData, setFormData] = useState<TaskFormData>({
-        title: '',
-        description: '',
-        assigneeId: '',
-        departmentId: '',
-        amount: '',
-        startDate: null,
-        dueDate: null,
-        approvalType: '360',
-        approvalTemplateId: '',
-        priorityFlag: 'NONE',
-        priorityNotes: '',
-        projectId: '',
-        folderId: '',
+        title: restoredDraft?.formData.title ?? '',
+        description: restoredDraft?.formData.description ?? '',
+        assigneeId: restoredDraft?.formData.assigneeId ?? '',
+        departmentId: restoredDraft?.formData.departmentId ?? '',
+        amount: restoredDraft?.formData.amount ?? '',
+        startDate: parseDraftDate(restoredDraft?.formData.startDate as unknown as string) ?? new Date(),
+        dueDate: parseDraftDate(restoredDraft?.formData.dueDate as unknown as string) ?? null,
+        approvalType: restoredDraft?.formData.approvalType ?? '360',
+        approvalTemplateId: restoredDraft?.formData.approvalTemplateId ?? '',
+        priorityFlag: restoredDraft?.formData.priorityFlag ?? 'NONE',
+        priorityNotes: restoredDraft?.formData.priorityNotes ?? '',
+        projectId: restoredDraft?.formData.projectId ?? '',
+        folderId: restoredDraft?.formData.folderId ?? '',
         ...initialData,
       });
     
       const [recurrence, setRecurrence] = useState({
-        type: 'none' as RecurrenceType,
-        interval: 1,
-        weekdays: [] as string[],
-        monthlyDay: 1,
-        ends: 'never' as RecurrenceEnds,
-        endDate: null as Date | null,
-        occurrences: 10,
-        durationDays: undefined as number | undefined, // Task completion duration in days
+        type: (restoredDraft?.recurrence.type ?? 'none') as RecurrenceType,
+        interval: restoredDraft?.recurrence.interval ?? 1,
+        weekdays: restoredDraft?.recurrence.weekdays ?? ([] as string[]),
+        monthlyDay: restoredDraft?.recurrence.monthlyDay ?? 1,
+        ends: (restoredDraft?.recurrence.ends ?? 'never') as RecurrenceEnds,
+        endDate: parseDraftDate(restoredDraft?.recurrence.endDate),
+        occurrences: restoredDraft?.recurrence.occurrences ?? 10,
+        durationDays: restoredDraft?.recurrence.durationDays,
       });
 
       const [reminder, setReminder] = useState({
-        type: 'none' as 'none' | 'daily' | 'weekly' | 'monthly',
-        frequency: 1,
-        weekdays: [] as string[],
-        monthlyDay: 1,
-        startDate: null as Date | null,
-        endDate: null as Date | null,
+        type: (restoredDraft?.reminder.type ?? 'none') as 'none' | 'daily' | 'weekly' | 'monthly',
+        frequency: restoredDraft?.reminder.frequency ?? 1,
+        weekdays: restoredDraft?.reminder.weekdays ?? ([] as string[]),
+        monthlyDay: restoredDraft?.reminder.monthlyDay ?? 1,
+        startDate: parseDraftDate(restoredDraft?.reminder.startDate),
+        endDate: parseDraftDate(restoredDraft?.reminder.endDate),
       });
+
+      const [initialComment, setInitialComment] = useState(restoredDraft?.initialComment ?? '');
+      const [checklistItems, setChecklistItems] = useState<Array<{ title: string; assigneeId: string }>>(
+        restoredDraft?.checklistItems ?? [],
+      );
 
       // Refs for click-outside detection
       const recurrenceRef = useRef<HTMLDivElement>(null);
       const reminderRef = useRef<HTMLDivElement>(null);
 
-      const isMobile = useMemo(() => {
-        if (typeof window === 'undefined') return false;
-        return window.matchMedia('(max-width: 768px)').matches;
-      }, []);
+      const [schedulingOpen, setSchedulingOpen] = useState(
+        (restoredDraft?.recurrence.type ?? 'none') !== 'none' ||
+          (restoredDraft?.reminder.type ?? 'none') !== 'none',
+      );
+      const [approvalOpen, setApprovalOpen] = useState(false);
+      const [executionOpen, setExecutionOpen] = useState(
+        Boolean(restoredDraft?.initialComment?.trim()),
+      );
+
+      // A collapsed section must never hide a blocking validation error.
+      const recurrenceNeedsDuration =
+        (recurrence.type === 'weekly' || recurrence.type === 'monthly') && !recurrence.durationDays;
+      useEffect(() => {
+        if (submitAttempted && recurrenceNeedsDuration) setSchedulingOpen(true);
+      }, [submitAttempted, recurrenceNeedsDuration]);
+
+      useEffect(() => {
+        if (!submitAttempted) return;
+        if (formData.approvalType === 'specific' && !manualApprovers.some((a) => a.approverUserId)) {
+          setApprovalOpen(true);
+        }
+        if (formData.approvalType === 'predefined' && !formData.approvalTemplateId) {
+          setApprovalOpen(true);
+        }
+      }, [submitAttempted, formData.approvalType, formData.approvalTemplateId, manualApprovers]);
 
     useEffect(() => {
         const fetchData = async () => {
@@ -164,7 +323,12 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                 setApprovalTemplates(activeTemplates);
                 
                 // Set default approval type from organization if available
-                if (orgRes.data?.defaultApprovalType && !initialData?.approvalType) {
+                if (
+                  !isEdit &&
+                  orgRes.data?.defaultApprovalType &&
+                  !initialData?.approvalType &&
+                  !restoredDraft?.formData.approvalType
+                ) {
                     setFormData(prev => ({
                         ...prev,
                         approvalType: orgRes.data.defaultApprovalType,
@@ -173,10 +337,65 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             } catch (error) {
                 console.error('Failed to load users/departments/projects', error);
                 alert('Failed to load data. Please refresh.');
+            } finally {
+                setLoadingData(false);
             }
         };
         fetchData();
     }, []);
+
+    const sectionRef = useCallback(
+      (key: string) => (el: HTMLDivElement | null) => {
+        if (sectionRefs) sectionRefs.current[key] = el;
+      },
+      [sectionRefs],
+    );
+
+    useEffect(() => {
+      onSnapshotChange?.({
+        formData,
+        recurrenceType: recurrence.type,
+        reminderType: reminder.type,
+        manualApproversCount: manualApprovers.filter((a) => a.approverUserId).length,
+        checklistCount: isEdit ? liveChecklistCount : checklistItems.length,
+        attachmentCount: selectedFiles.length,
+        submitAttempted,
+        loadingData,
+        users,
+        departments,
+        projects,
+        folders,
+      });
+    }, [
+      formData,
+      recurrence.type,
+      reminder.type,
+      manualApprovers,
+      checklistItems.length,
+      liveChecklistCount,
+      isEdit,
+      selectedFiles.length,
+      submitAttempted,
+      loadingData,
+      users,
+      departments,
+      projects,
+      folders,
+      onSnapshotChange,
+    ]);
+
+    useEffect(() => {
+      onDirtyChange?.(
+        Boolean(
+          formData.title.trim() ||
+            formData.description.trim() ||
+            formData.assigneeId ||
+            checklistItems.length ||
+            selectedFiles.length ||
+            initialComment.trim(),
+        ),
+      );
+    }, [formData, checklistItems.length, selectedFiles.length, initialComment, onDirtyChange]);
 
     // Auto-populate project and folder from sidebar selection
     useEffect(() => {
@@ -286,6 +505,39 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         if (!formData.projectId) return [];
         return folders.filter((folder) => folder.projectId === formData.projectId);
     }, [folders, formData.projectId]);
+
+    const projectOptions = useMemo(
+      () => projects.filter((p) => !p.isArchived).map((p) => ({ id: p.id, label: p.name })),
+      [projects],
+    );
+
+    const departmentOptions = useMemo(
+      () => departments.map((d) => ({ id: d.id, label: d.name })),
+      [departments],
+    );
+
+    const folderOptions = useMemo(
+      () => filteredFolders.map((f) => ({ id: f.id, label: f.name })),
+      [filteredFolders],
+    );
+
+    const handleProjectChange = (projectId: string | null) => {
+      setFormData((prev) => ({
+        ...prev,
+        projectId: projectId || '',
+        folderId: '',
+      }));
+    };
+
+    const handleDepartmentChange = (departmentId: string | null) => {
+      setFormData((prev) => {
+        const next = { ...prev, departmentId: departmentId || '' };
+        const present = users.find((candidate) => candidate.id === prev.assigneeId);
+        const departmentMatches = present?.departmentId === (departmentId || '') || !departmentId;
+        if (!departmentMatches) next.assigneeId = '';
+        return next;
+      });
+    };
     
     const handleInputChange = (
         event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
@@ -409,6 +661,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         ]);
         setNewChecklistTitle('');
         setNewChecklistAssigneeId('');
+        setChecklistAddRowOpen(true);
     };
 
     const removeChecklistItem = (index: number) => {
@@ -470,6 +723,10 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         event.preventDefault();
         
         // Validation for required fields
+        if (!formData.title.trim()) {
+            alert('Title is required');
+            return;
+        }
         if (!formData.projectId) {
             alert('Project is required');
             return;
@@ -496,7 +753,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
         }
 
         // Validation: Specific approval type requires at least one approver
-        if (formData.approvalType === 'specific') {
+        if (!approvalWorkflowLocked && formData.approvalType === 'specific') {
             const validApprovers = manualApprovers.filter(a => a.approverUserId);
             if (validApprovers.length === 0) {
                 alert('Please add at least one approver for "Specific Approver" approval type');
@@ -510,7 +767,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             assigneeId: formData.assigneeId || null,
             departmentId: formData.departmentId || null,
             amount: formData.amount ? parseFloat(formData.amount) : null,
-            approvalType: formData.approvalType,
+            ...(approvalWorkflowLocked ? {} : { approvalType: formData.approvalType }),
             priorityFlag: formData.priorityFlag,
             priorityNotes: formData.priorityNotes || null,
             startDate: formData.startDate ? (() => {
@@ -551,37 +808,53 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
             folderId: formData.folderId || null,
         };
 
-        if (formData.approvalType === 'specific' && manualApprovers.length > 0) {
+        if (!approvalWorkflowLocked) {
+          if (formData.approvalType === 'specific' && manualApprovers.length > 0) {
             payload.manualApprovers = manualApprovers
               .filter((approver) => approver.approverUserId)
               .map((approver) => ({
                 approverUserId: approver.approverUserId,
                 levelOrder: Number(approver.levelOrder) || 1,
-            }));
-        }
+              }));
+          }
 
-        if (formData.approvalType === 'predefined' && formData.approvalTemplateId) {
+          if (formData.approvalType === 'predefined' && formData.approvalTemplateId) {
             payload.approvalTemplateId = formData.approvalTemplateId;
+          }
+        } else {
+          delete payload.approvalType;
         }
 
-        await onSubmit(payload, selectedFiles, initialComment, checklistItems);
+        await onSubmit(
+          payload,
+          isEdit ? [] : selectedFiles,
+          isEdit ? '' : initialComment,
+          isEdit ? [] : checklistItems,
+        );
     };
 
+    const fieldError = (ok: boolean) =>
+      submitAttempted && !ok ? ' border-red-300 dark:border-red-700' : '';
+
+
+    if (loadingData) {
+      return (
+        <div className="flex flex-col gap-6 pt-5">
+          <div className="h-9 w-2/3 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+          <div className="h-20 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="h-14 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+            ))}
+          </div>
+        </div>
+      );
+    }
+
     return (
-        <form
-            id="task-create-form"
-            onSubmit={handleFormSubmit}
-            className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 pt-[128px] py-6 sm:px-6 lg:flex-row"
-        >
-            <div className="flex min-w-0 flex-1 flex-col gap-6 pb-24 lg:pb-0">
-                <SectionCard title="Task Details" subtitle="Core information about this work item">
-                    {/* ... JSX for task details from TaskCreateNew.tsx ... */}
-                    {/* This will be a large block of JSX */}
-                    <div className="space-y-5">
-              <div>
-                <label htmlFor="title" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                  Title <span className="text-rose-500">*</span>
-                </label>
+        <form id={formId ?? 'task-create-form'} onSubmit={handleFormSubmit} className="flex flex-col">
+                {/* ── DEFINE: title → description → placement (mirrors Task Detail's hero block) ── */}
+                <div ref={sectionRef('identity')} className="scroll-mt-28 pb-6">
                 <input
                   id="title"
                   type="text"
@@ -590,62 +863,76 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                   onChange={handleInputChange}
                   required
                   maxLength={200}
-                  placeholder="e.g., Review vendor invoice #453"
-                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400"
+                  placeholder="Task title"
+                  aria-label="Task title"
                   aria-required="true"
-                  aria-describedby="title-help"
+                  className={`w-full border-0 border-b-2 bg-transparent px-0 pb-2 text-[27px] font-semibold leading-tight tracking-tight text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-0 dark:text-slate-100 dark:placeholder:text-slate-500 ${
+                    submitAttempted && !formData.title.trim()
+                      ? 'border-red-400 dark:border-red-500'
+                      : 'border-slate-200 focus:border-indigo-400 dark:border-slate-600 dark:focus:border-indigo-500'
+                  }`}
                 />
-                <p id="title-help" className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-                  Give your task a clear, short identity. Max 200 characters.
-                </p>
-              </div>
 
-              <div>
-                <label htmlFor="description" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                  Description
-                </label>
                 <textarea
                   id="description"
                   name="description"
                   value={formData.description}
                   onChange={handleInputChange}
-                  rows={5}
-                  placeholder="Share context, goals, and expectations. Markdown supported."
-                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400"
-                  aria-describedby="description-help"
+                  rows={3}
+                  placeholder="Add a description…"
+                  aria-label="Description"
+                  className="mt-3 w-full max-w-[70ch] resize-y border-0 bg-transparent px-0 text-sm leading-relaxed text-slate-600 placeholder:text-slate-400 focus:outline-none focus:ring-0 dark:text-slate-300 dark:placeholder:text-slate-600"
                 />
-                <p id="description-help" className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-                  Add details, background, or requirements. Supports <strong>**bold**</strong> and <em>*italic*</em>.
-                </p>
-              </div>
 
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+                  <div>
+                    <FieldLabel required>Project</FieldLabel>
+                    <SearchableSelect
+                      options={projectOptions}
+                      value={formData.projectId || null}
+                      onChange={handleProjectChange}
+                      placeholder="Search project…"
+                      className="mt-1"
+                      hasError={submitAttempted && !formData.projectId}
+                    />
+                  </div>
+
+                  <div>
+                    <FieldLabel>Folder</FieldLabel>
+                    <SearchableSelect
+                      options={folderOptions}
+                      value={formData.folderId || null}
+                      onChange={(folderId) =>
+                        setFormData((prev) => ({ ...prev, folderId: folderId || '' }))
+                      }
+                      placeholder={formData.projectId ? 'Search folder…' : 'Select a project first'}
+                      disabled={!formData.projectId}
+                      className="mt-1"
+                    />
+                  </div>
+                </div>
+                </div>
+
+                <SectionDivider />
+
+                <div ref={sectionRef('ownership')} className="scroll-mt-28 pt-5 pb-6">
+                    <SectionLabel>Ownership &amp; Schedule</SectionLabel>
+              <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
                 {/* Department first (swapped position) */}
                 <div className="relative z-50">
-                  <label htmlFor="departmentId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Department
-                  </label>
-                  <select
-                    id="departmentId"
-                    name="departmentId"
-                    value={formData.departmentId}
-                    onChange={handleInputChange}
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400"
-                  >
-                    <option value="">Select department…</option>
-                    {departments.map((department) => (
-                      <option key={department.id} value={department.id}>
-                        {department.name}
-                      </option>
-                    ))}
-                  </select>
+                  <FieldLabel>Department</FieldLabel>
+                  <SearchableSelect
+                    options={departmentOptions}
+                    value={formData.departmentId || null}
+                    onChange={handleDepartmentChange}
+                    placeholder="Search department…"
+                    className="mt-1"
+                  />
                 </div>
 
                 {/* Assign To second (swapped position) */}
                 <div className="relative z-[100]">
-                  <label htmlFor="assigneeId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Assign To <span className="text-rose-500">*</span>
-                  </label>
+                  <FieldLabel htmlFor="assigneeId" required>Assignee</FieldLabel>
                   <SearchableUserSelect
                     users={filteredAssignees}
                     value={formData.assigneeId}
@@ -662,7 +949,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                       ? "No users in selected department" 
                       : "Select teammate…"}
                     disabled={false}
-                    className="mt-1.5"
+                    className="mt-1"
                   />
                   {filteredAssignees.length === 0 && formData.departmentId && (
                     <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
@@ -671,59 +958,13 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                   )}
                 </div>
 
-                <div className="relative z-50">
-                  <label htmlFor="projectId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Project <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    id="projectId"
-                    name="projectId"
-                    value={formData.projectId}
-                    onChange={handleInputChange}
-                    required
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400"
-                  >
-                    <option value="">Select project…</option>
-                    {projects.filter(p => !p.isArchived).map((project) => (
-                      <option key={project.id} value={project.id}>
-                        {project.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="relative z-50">
-                  <label htmlFor="folderId" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Folder
-                  </label>
-                  <select
-                    id="folderId"
-                    name="folderId"
-                    value={formData.folderId}
-                    onChange={handleInputChange}
-                    disabled={!formData.projectId}
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-cyan-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-600"
-                  >
-                    <option value="">
-                      {formData.projectId ? 'Select folder…' : 'Select a project first'}
-                    </option>
-                    {filteredFolders.map((folder) => (
-                      <option key={folder.id} value={folder.id}>
-                        {folder.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
                 {/* Date Range and Priority Flag in a single row */}
                 <div className="sm:col-span-2">
-                  <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 sm:gap-8">
+                  <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
                     {/* Date Range */}
                     <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Date Range
-                  </label>
-                      <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
+                  <FieldLabel required>Start &amp; Due</FieldLabel>
+                      <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
                     <div className="flex-1">
                       <label htmlFor="startDate" className="sr-only">Start Date</label>
                       <ModernCalendar
@@ -758,10 +999,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
 
                     {/* Priority Flag */}
                     <div>
-                      <label htmlFor="priorityFlag" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                        Priority Flag
-                      </label>
-                      <div className="mt-1.5">
+                      <FieldLabel htmlFor="priorityFlag">Priority</FieldLabel>
+                      <div className="mt-1">
                         <PriorityFlagDropdown
                           value={formData.priorityFlag as TaskFlag}
                           onChange={(flag) => setFormData(prev => ({ ...prev, priorityFlag: flag }))}
@@ -770,13 +1009,19 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                     </div>
                   </div>
                 </div>
+              </div>
+                </div>
 
+                <SectionDivider />
+
+                <Disclosure
+                  label="Scheduling Options"
+                  open={schedulingOpen}
+                  onToggle={() => setSchedulingOpen((v) => !v)}
+                  innerRef={sectionRef('scheduling')}
+                >
                 {/* Recurrence & Reminder Configuration */}
-                <div className="sm:col-span-2">
-                  <label className="block text-sm font-medium text-slate-600 dark:text-slate-300 mb-2">
-                    Recurrence & Reminder
-                  </label>
-                  
+                <div>
                   {/* Buttons Row - Show when both are 'none' */}
                   {recurrence.type === 'none' && reminder.type === 'none' && (
                     <div className="flex items-center gap-3">
@@ -786,21 +1031,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                           setReminder((prev) => ({ ...prev, type: 'none' }));
                           setRecurrence((prev) => ({ ...prev, type: 'daily' }));
                         }}
-                        className="inline-flex items-center gap-2 rounded-lg border border-indigo-300 bg-white px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50 transition focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-700 dark:bg-slate-900 dark:text-indigo-400 dark:hover:bg-indigo-900/20"
+                        className={detailPage.btnSecondary}
                       >
-                        <svg
-                          className="h-4 w-4"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={2}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M12 4v16m8-8H4"
-                          />
-                        </svg>
                         Add Recurrence
                       </button>
                       <button
@@ -814,21 +1046,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                             endDate: formData.dueDate ? new Date(formData.dueDate) : null,
                           }));
                         }}
-                        className="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-white px-4 py-2 text-sm font-medium text-amber-700 hover:bg-amber-50 transition focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-400 dark:hover:bg-amber-900/20"
+                        className={detailPage.btnSecondary}
                       >
-                        <svg
-                          className="h-4 w-4"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={2}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M12 4v16m8-8H4"
-                          />
-                        </svg>
                         Add Reminder
                       </button>
                     </div>
@@ -862,14 +1081,11 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                         </button>
                       ))}
                     </div>
-                    {recurrence.type !== 'none' && (
-                      <>
+                    <>
                         {/* Repeat every, Task Completion Duration, and Day of month in same row */}
                         <div className={`grid grid-cols-1 gap-4 ${recurrence.type === 'monthly' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
                           <div>
-                            <label className="block text-sm font-medium text-slate-600 dark:text-slate-300">
-                              Repeat every
-                            </label>
+                            <FieldLabel>Repeat every</FieldLabel>
                             <div className="mt-1 flex items-center gap-2">
                               <input
                                 type="number"
@@ -900,12 +1116,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                               const isRequired = (recurrence.type === 'weekly' || recurrence.type === 'monthly');
                               return (
                                 <>
-                                  <label className={`block text-sm font-medium ${isRequired ? 'text-slate-900 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'}`}>
-                              Task Completion Duration
-                                    {isRequired && (
-                                <span className="text-red-500 ml-1">*</span>
-                              )}
-                            </label>
+                                  <FieldLabel required={isRequired}>Task Completion Duration</FieldLabel>
                             <div className="mt-1 flex items-center gap-2">
                               <input
                                 type="number"
@@ -939,9 +1150,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                           {/* Day of month - only shown for monthly recurrence, on same row */}
                           {recurrence.type === 'monthly' && (
                             <div>
-                              <label className="block text-sm font-medium text-slate-600 dark:text-slate-300">
-                                Day of month
-                              </label>
+                              <FieldLabel>Day of month</FieldLabel>
                               <input
                                 type="number"
                                 min={1}
@@ -998,9 +1207,9 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                         )}
 
                         <div>
-                          <label className="block text-sm font-medium text-slate-600 dark:text-slate-300 mb-2">
-                            Recurrence ends
-                          </label>
+                          <div className="mb-2">
+                            <FieldLabel>Recurrence ends</FieldLabel>
+                          </div>
                           <div className="grid grid-cols-3 gap-2">
                             {(['never', 'on_date', 'after'] as RecurrenceEnds[]).map((endType) => (
                               <button
@@ -1025,9 +1234,9 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                           </div>
                           {recurrence.ends === 'on_date' && (
                             <div className="mt-3">
-                              <label className="block text-sm font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-                                End date
-                              </label>
+                              <div className="mb-1.5">
+                                <FieldLabel>End date</FieldLabel>
+                              </div>
                               <ModernCalendar
                                 id="recurrenceEndDate"
                                 name="recurrenceEndDate"
@@ -1045,9 +1254,9 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                           )}
                           {recurrence.ends === 'after' && (
                             <div className="mt-3">
-                              <label className="block text-sm font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-                                Number of occurrences
-                              </label>
+                              <div className="mb-1.5">
+                                <FieldLabel>Number of occurrences</FieldLabel>
+                              </div>
                               <div className="flex items-center gap-2">
                                 <input
                                   type="number"
@@ -1073,15 +1282,14 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                           )}
                         </div>
                       </>
-                    )}
                   </div>
                   )}
 
                   {/* Reminder Form */}
                   {reminder.type !== 'none' && (
-                    <div ref={reminderRef} className="mt-2 space-y-3 rounded-lg border border-amber-200 bg-amber-50/50 p-3 dark:border-amber-800 dark:bg-amber-900/20">
+                    <div ref={reminderRef} className="mt-2 space-y-3 rounded-lg border border-slate-100 bg-slate-50/60 p-3 dark:border-slate-700 dark:bg-slate-900/40">
                       <div className="flex items-center justify-between">
-                        <h4 className="text-sm font-medium text-amber-900 dark:text-amber-200">
+                        <h4 className="text-sm font-medium text-slate-700 dark:text-slate-200">
                           Reminder Settings
                         </h4>
                         <button
@@ -1090,11 +1298,13 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                             setReminder({
                               type: 'none',
                               frequency: 1,
+                              weekdays: [],
+                              monthlyDay: 1,
                               startDate: null,
                               endDate: null,
                             });
                           }}
-                          className="text-amber-600 hover:text-amber-700 dark:text-amber-400"
+                          className="text-slate-400 transition hover:text-slate-600 dark:hover:text-slate-300"
                           title="Remove reminder"
                         >
                           <svg
@@ -1113,7 +1323,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                         </button>
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                        <label className="mb-1.5 block text-[11px] font-normal uppercase tracking-wider text-slate-400">
                           Frequency
                         </label>
                         <select
@@ -1124,7 +1334,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                             weekdays: e.target.value === 'weekly' ? prev.weekdays : [],
                             monthlyDay: e.target.value === 'monthly' ? prev.monthlyDay : 1,
                           }))}
-                          className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         >
                           <option value="none">No reminders</option>
                           <option value="daily">Daily</option>
@@ -1132,10 +1342,9 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                           <option value="monthly">Monthly</option>
                         </select>
                       </div>
-                      {reminder.type !== 'none' && (
-                        <>
+                      <>
                           <div>
-                            <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                            <label className="mb-1.5 block text-[11px] font-normal uppercase tracking-wider text-slate-400">
                               Every
                             </label>
                             <div className="flex items-center gap-2">
@@ -1148,9 +1357,9 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                   ...prev, 
                                   frequency: Math.max(1, parseInt(e.target.value) || 1) 
                                 }))}
-                                className="w-20 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                                className="w-20 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                               />
-                              <span className="text-xs text-amber-700 dark:text-amber-300">
+                              <span className="text-xs text-slate-600 dark:text-slate-300">
                                 {reminder.type === 'daily' ? 'day(s)' :
                                  reminder.type === 'weekly' ? 'week(s)' :
                                  'month(s)'}
@@ -1161,7 +1370,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                           {/* Day of month - only shown for monthly reminders */}
                           {reminder.type === 'monthly' && (
                             <div>
-                              <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                              <label className="mb-1.5 block text-[11px] font-normal uppercase tracking-wider text-slate-400">
                                 Day of month
                               </label>
                               <input
@@ -1173,7 +1382,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                   ...prev,
                                   monthlyDay: Math.min(Math.max(Number(e.target.value) || 1, 1), 31),
                                 }))}
-                                className="w-24 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+                                className="w-24 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                               />
                             </div>
                           )}
@@ -1181,7 +1390,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                           {/* Weekday selection - only shown for weekly reminders */}
                           {reminder.type === 'weekly' && (
                             <div>
-                              <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                              <label className="mb-1.5 block text-[11px] font-normal uppercase tracking-wider text-slate-400">
                                 On
                               </label>
                               <div className="mt-2 flex flex-wrap gap-2">
@@ -1192,10 +1401,10 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                       key={day.value}
                                       type="button"
                                       onClick={() => toggleReminderWeekday(day.value)}
-                                      className={`rounded-full border px-3 py-1 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-amber-200 ${
+                                      className={`rounded-full border px-3 py-1 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
                                         active
-                                          ? 'border-amber-500 bg-amber-50 text-amber-700 dark:border-amber-400 dark:bg-amber-900/30 dark:text-amber-300'
-                                          : 'border-amber-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                                          ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
+                                          : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
                                       }`}
                                     >
                                       {day.label}
@@ -1208,7 +1417,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
 
                           <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                              <label className="mb-1.5 block text-[11px] font-normal uppercase tracking-wider text-slate-400">
                                 Start Date
                               </label>
                               <ModernCalendar
@@ -1221,7 +1430,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1.5">
+                              <label className="mb-1.5 block text-[11px] font-normal uppercase tracking-wider text-slate-400">
                                 End Date
                               </label>
                               <ModernCalendar
@@ -1235,22 +1444,49 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                             </div>
                           </div>
                         </>
-                      )}
                     </div>
                   )}
                 </div>
+                </Disclosure>
 
+                <SectionDivider />
+
+                <Disclosure
+                  label="Approval Workflow"
+                  open={approvalOpen}
+                  onToggle={() => setApprovalOpen((v) => !v)}
+                  innerRef={sectionRef('approval')}
+                >
+                {approvalWorkflowLocked ? (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-700 dark:bg-slate-800/40">
+                    <p className="text-sm text-slate-600 dark:text-slate-400">
+                      {approvalLockHint ||
+                        'The approval type and approver list cannot be changed in the current task state.'}
+                    </p>
+                    <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">
+                      Current:{' '}
+                      <span className="font-medium capitalize">{formData.approvalType}</span>
+                      {formData.approvalType === 'predefined' && formData.approvalTemplateId && (
+                        <span className="text-slate-500">
+                          {' '}
+                          (
+                          {approvalTemplates.find((t) => t.id === formData.approvalTemplateId)?.name ||
+                            'template selected'}
+                          )
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                ) : (
+                <>
                 {/* Approval Type + Manual Approvers inline */}
-                <div className="sm:col-span-2">
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Approval Type
-                  </label>
-                  <div className="mt-2 space-y-2.5">
+                <div>
+                  <div className="space-y-2">
                     {/* 360 Approval Option */}
-                    <label className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3.5 transition-all duration-150 ${
+                    <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
                       formData.approvalType === '360'
-                        ? 'border-violet-500 bg-violet-50/60 shadow-sm dark:border-violet-400 dark:bg-violet-900/20'
-                        : 'border-slate-200 bg-white hover:border-violet-300 dark:border-slate-700 dark:bg-slate-900/50 dark:hover:border-violet-600'
+                        ? detailPage.optionSelected
+                        : detailPage.optionIdle
                     }`}>
                       <input
                         type="radio"
@@ -1262,14 +1498,14 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                           setManualApprovers([]);
                           setFormData(prev => ({ ...prev, approvalTemplateId: '' }));
                         }}
-                        className="mt-0.5 h-4 w-4 flex-shrink-0 border-slate-300 text-violet-600 focus:ring-2 focus:ring-violet-500 focus:ring-offset-2"
+                        className="mt-0.5 h-4 w-4 flex-shrink-0 border-slate-300 text-indigo-600 focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                             360° Approval
                           </span>
-                          <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-700 dark:bg-violet-900/50 dark:text-violet-300">
+                          <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
                             Auto
                           </span>
                         </div>
@@ -1280,10 +1516,10 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                     </label>
 
                     {/* Specific Approvers Option */}
-                    <label className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3.5 transition-all duration-150 ${
+                    <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
                       formData.approvalType === 'specific'
-                        ? 'border-violet-500 bg-violet-50/60 shadow-sm dark:border-violet-400 dark:bg-violet-900/20'
-                        : 'border-slate-200 bg-white hover:border-violet-300 dark:border-slate-700 dark:bg-slate-900/50 dark:hover:border-violet-600'
+                        ? detailPage.optionSelected
+                        : detailPage.optionIdle
                     }`}>
                       <input
                         type="radio"
@@ -1294,14 +1530,14 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                           handleInputChange(event);
                           setFormData(prev => ({ ...prev, approvalTemplateId: '' }));
                         }}
-                        className="mt-0.5 h-4 w-4 flex-shrink-0 border-slate-300 text-violet-600 focus:ring-2 focus:ring-violet-500 focus:ring-offset-2"
+                        className="mt-0.5 h-4 w-4 flex-shrink-0 border-slate-300 text-indigo-600 focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                             Specific Approvers
                           </span>
-                          <span className="rounded-full bg-cyan-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-cyan-700 dark:bg-cyan-900/50 dark:text-cyan-300">
+                          <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
                             Manual
                           </span>
                         </div>
@@ -1312,10 +1548,10 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                     </label>
 
                     {/* Predefined Template Option */}
-                    <label className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3.5 transition-all duration-150 ${
+                    <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
                       formData.approvalType === 'predefined'
-                        ? 'border-violet-500 bg-violet-50/60 shadow-sm dark:border-violet-400 dark:bg-violet-900/20'
-                        : 'border-slate-200 bg-white hover:border-violet-300 dark:border-slate-700 dark:bg-slate-900/50 dark:hover:border-violet-600'
+                        ? detailPage.optionSelected
+                        : detailPage.optionIdle
                     }`}>
                       <input
                         type="radio"
@@ -1326,14 +1562,14 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                           handleInputChange(event);
                           setManualApprovers([]);
                         }}
-                        className="mt-0.5 h-4 w-4 flex-shrink-0 border-slate-300 text-violet-600 focus:ring-2 focus:ring-violet-500 focus:ring-offset-2"
+                        className="mt-0.5 h-4 w-4 flex-shrink-0 border-slate-300 text-indigo-600 focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                             Predefined Template
                           </span>
-                          <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300">
+                          <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
                             Template
                           </span>
                         </div>
@@ -1345,38 +1581,25 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
 
                     {/* Template Selection Dropdown - shown when predefined is selected */}
                     {formData.approvalType === 'predefined' && (
-                      <div className="mt-3 rounded-xl border-2 border-indigo-200 bg-gradient-to-br from-indigo-50/60 to-violet-50/40 p-5 shadow-sm dark:border-indigo-800/50 dark:from-indigo-900/20 dark:to-violet-900/20">
-                        <div className="flex items-center gap-2 mb-3">
-                          <svg className="h-5 w-5 text-indigo-600 dark:text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                          </svg>
-                          <h4 className="text-sm font-bold text-indigo-900 dark:text-indigo-200">
-                            Select Approval Template
-                          </h4>
-                        </div>
+                      <div className="mt-3 pl-7">
                         {approvalTemplates.length === 0 ? (
-                          <div className="rounded-lg border-2 border-dashed border-indigo-300 bg-white/50 px-4 py-6 text-center dark:border-indigo-700/50 dark:bg-slate-900/30">
-                            <svg className="mx-auto h-10 w-10 text-indigo-400 dark:text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                            </svg>
-                            <p className="mt-3 text-sm font-medium text-indigo-900 dark:text-indigo-200">
+                          <div className="rounded-lg border border-dashed border-slate-200 px-4 py-5 text-center dark:border-slate-700">
+                            <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
                               No active templates available
                             </p>
-                            <p className="mt-1 text-xs text-indigo-700/80 dark:text-indigo-300/80">
+                            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                               Contact your administrator to create approval templates.
                             </p>
                           </div>
                         ) : (
                           <div className="relative z-50">
-                            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
-                              Choose Template <span className="text-rose-500">*</span>
-                            </label>
+                            <FieldLabel required>Choose Template</FieldLabel>
                             <select
                               name="approvalTemplateId"
                               value={formData.approvalTemplateId}
                               onChange={handleInputChange}
                               required={formData.approvalType === 'predefined'}
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-indigo-400"
+                              className={`${detailPage.fieldSelect} mt-1`}
                             >
                               <option value="">-- Select a template --</option>
                               {approvalTemplates.map((template) => (
@@ -1389,7 +1612,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                               ))}
                             </select>
                             {formData.approvalTemplateId && (
-                              <div className="mt-3 rounded-lg bg-white/60 p-3 dark:bg-slate-800/60">
+                              <div className="mt-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60">
                                 {(() => {
                                   const selectedTemplate = approvalTemplates.find(t => t.id === formData.approvalTemplateId);
                                   if (!selectedTemplate || !selectedTemplate.stages || selectedTemplate.stages.length === 0) {
@@ -1409,7 +1632,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                           .sort((a, b) => a.levelOrder - b.levelOrder)
                                           .map((stage, idx) => (
                                             <div key={idx} className="flex items-center gap-2 text-xs">
-                                              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-100 text-[10px] font-bold text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300">
+                                              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-200 text-[10px] font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
                                                 {stage.levelOrder}
                                               </span>
                                               <span className="text-slate-600 dark:text-slate-400">
@@ -1429,10 +1652,10 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                     )}
 
                     {/* None (No Approval) Option */}
-                    <label className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3.5 transition-all duration-150 ${
+                    <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
                       formData.approvalType === 'none'
-                        ? 'border-violet-500 bg-violet-50/60 shadow-sm dark:border-violet-400 dark:bg-violet-900/20'
-                        : 'border-slate-200 bg-white hover:border-violet-300 dark:border-slate-700 dark:bg-slate-900/50 dark:hover:border-violet-600'
+                        ? detailPage.optionSelected
+                        : detailPage.optionIdle
                     }`}>
                       <input
                         type="radio"
@@ -1444,14 +1667,14 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                           setManualApprovers([]);
                           setFormData(prev => ({ ...prev, approvalTemplateId: '' }));
                         }}
-                        className="mt-0.5 h-4 w-4 flex-shrink-0 border-slate-300 text-violet-600 focus:ring-2 focus:ring-violet-500 focus:ring-offset-2"
+                        className="mt-0.5 h-4 w-4 flex-shrink-0 border-slate-300 text-indigo-600 focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                             No Approval Required
                           </span>
-                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">
+                          <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
                             None
                           </span>
                         </div>
@@ -1463,57 +1686,41 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                   </div>
                 </div>
                 {formData.approvalType === 'specific' && (
-                  <div className="sm:col-span-2 rounded-xl border-2 border-violet-200 bg-gradient-to-br from-violet-50/60 to-indigo-50/40 p-5 shadow-sm dark:border-violet-800/50 dark:from-violet-900/20 dark:to-indigo-900/20">
+                  <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                       <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <svg className="h-5 w-5 text-violet-600 dark:text-violet-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                          </svg>
-                          <h4 className="text-sm font-bold text-violet-900 dark:text-violet-200">
-                            Approval Chain
-                          </h4>
-                        </div>
-                        <p className="mt-1.5 text-xs leading-relaxed text-violet-700/80 dark:text-violet-300/80">
-                          Define reviewers in sequence. Lower level numbers are reviewed first.
+                        <SectionLabel className="mb-1">Approval Chain</SectionLabel>
+                        <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                          Reviewed in sequence. Lower level numbers are reviewed first.
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={addManualApprover}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-all duration-150 hover:bg-violet-700 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-violet-500 focus:ring-offset-2 dark:bg-violet-500 dark:hover:bg-violet-600"
+                        className={detailPage.btnSecondary}
                       >
-                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-                        </svg>
                         Add Approver
                       </button>
                     </div>
 
                     <div className="mt-4 space-y-3">
                       {manualApprovers.length === 0 ? (
-                        <div className="rounded-xl border-2 border-dashed border-violet-300 bg-white/50 px-4 py-8 text-center dark:border-violet-700/50 dark:bg-slate-900/30">
-                          <svg className="mx-auto h-10 w-10 text-violet-400 dark:text-violet-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-                          </svg>
-                          <p className="mt-3 text-sm font-medium text-violet-900 dark:text-violet-200">
+                        <div className="rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center dark:border-slate-700">
+                          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
                             No approvers added yet
                           </p>
-                          <p className="mt-1 text-xs text-violet-600 dark:text-violet-400">
-                            Click "Add Approver" to build your approval chain
+                          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                            Use "Add Approver" to build the chain.
                           </p>
                         </div>
                       ) : (
                         <>
                           {/* Approval Chain Preview */}
                           {manualApprovers.length > 0 && (
-                            <div className="rounded-lg border border-violet-200 bg-white/70 p-3 backdrop-blur-sm dark:border-violet-700/50 dark:bg-slate-900/50">
-                              <div className="flex items-center gap-2">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400">
-                                  Preview
-                                </span>
-                                <div className="h-px flex-1 bg-gradient-to-r from-violet-300 to-transparent dark:from-violet-700"></div>
-                              </div>
+                            <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60">
+                              <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                                Preview
+                              </span>
                               <div className="mt-2 flex flex-wrap items-center gap-2">
                                 {[...manualApprovers]
                                   .sort((a, b) => a.levelOrder - b.levelOrder)
@@ -1521,8 +1728,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                     const user = users.find((u) => u.id === approver.approverUserId);
                                     return (
                                       <div key={approver.id} className="flex items-center gap-2">
-                                        <div className="group relative flex items-center gap-2 rounded-full bg-violet-100 px-3 py-1.5 text-xs font-medium text-violet-900 dark:bg-violet-900/40 dark:text-violet-200">
-                                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-violet-600 text-[10px] font-bold text-white dark:bg-violet-500">
+                                        <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-200 text-[10px] font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
                                             {approver.levelOrder}
                                           </span>
                                           <span className="max-w-[120px] truncate">
@@ -1530,7 +1737,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                           </span>
                                         </div>
                                         {index < manualApprovers.length - 1 && (
-                                          <svg className="h-4 w-4 text-violet-400 dark:text-violet-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                          <svg className="h-4 w-4 text-slate-300 dark:text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                                           </svg>
                                         )}
@@ -1545,25 +1752,21 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                           {manualApprovers.map((approver, index) => (
                             <div
                               key={approver.id}
-                              className="group rounded-xl border border-violet-200 bg-white p-4 shadow-sm transition-all duration-150 hover:shadow-md dark:border-violet-700/50 dark:bg-slate-900/70"
+                              className="rounded-lg border border-slate-200 p-3 dark:border-slate-700"
                             >
                               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
                                 {/* Level Badge */}
-                                <div className="flex items-center gap-3 sm:flex-col sm:items-center sm:gap-2">
-                                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-violet-500 to-indigo-600 text-sm font-bold text-white shadow-md">
+                                <div className="flex flex-shrink-0 items-center gap-3 pt-5 sm:pt-6">
+                                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                                     {approver.levelOrder}
                                   </div>
-                                  <span className="text-xs font-medium text-violet-600 dark:text-violet-400 sm:text-center">
-                                    Level {approver.levelOrder}
-                                  </span>
                                 </div>
 
                                 {/* Approver Selection */}
                                 <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-start">
                                   <div className="flex-1 relative z-50">
-                                    <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400">
-                                      Approver
-                                    </label>
+                                    <FieldLabel>Approver</FieldLabel>
+                                    <div className="mt-1" />
                                     <SearchableUserSelect
                                       users={users}
                                       value={approver.approverUserId}
@@ -1580,10 +1783,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                     />
                                   </div>
 
-                                  <div className="w-full sm:w-28">
-                                    <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400">
-                                      Order
-                                    </label>
+                                  <div className="w-full sm:w-24">
+                                    <FieldLabel>Order</FieldLabel>
                                     <input
                                       type="number"
                                       min={1}
@@ -1595,7 +1796,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                           Number(event.target.value) || 1
                                         )
                                       }
-                                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-center text-sm text-slate-900 shadow-sm transition-all duration-150 focus:border-violet-400 focus:outline-none focus:ring-2 focus:ring-violet-400/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-violet-500"
+                                      className={`${detailPage.fieldInput} mt-1 text-center`}
                                     />
                                   </div>
                                 </div>
@@ -1604,12 +1805,9 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                                 <button
                                   type="button"
                                   onClick={() => removeManualApprover(approver.id)}
-                                  className="inline-flex items-center gap-1.5 self-start rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-medium text-red-600 shadow-sm transition-all duration-150 hover:border-red-300 hover:bg-red-50 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 dark:border-red-800/50 dark:bg-slate-800 dark:text-red-400 dark:hover:border-red-700 dark:hover:bg-red-900/20"
+                                  className="self-start rounded-md px-2 py-1.5 text-xs font-medium text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 sm:mt-5 dark:hover:bg-rose-900/20 dark:hover:text-rose-400"
                                   title="Remove this approver"
                                 >
-                                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                  </svg>
                                   Remove
                                 </button>
                               </div>
@@ -1620,156 +1818,204 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                     </div>
                   </div>
                 )}
-              </div>
-            </div>
-                </SectionCard>
+                </>
+                )}
+                </Disclosure>
 
-                <SectionCard title="Checklist" subtitle="Add to-do items for this task">
-                    <div className="space-y-4">
-                        {/* Progress Bar */}
-                        {checklistItems.length > 0 && (
-                            <div>
-                                <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700">
-                                    <div
-                                        className="h-2 rounded-full bg-indigo-600 transition-all duration-300"
-                                        style={{ width: '0%' }} // Always 0% in creation mode since items aren't completed yet
-                                    />
-                                </div>
-                            </div>
+                <SectionDivider />
+
+                {/* Checklist — create: local list; edit: live ChecklistCard like Task Detail */}
+                {isEdit && taskId ? (
+                  <div ref={sectionRef('execution')} className="scroll-mt-28 pt-5 pb-6">
+                    <ChecklistCard
+                      taskId={taskId}
+                      canEdit
+                      users={users}
+                      onItemsChange={refreshEditChecklistCount}
+                    />
+                  </div>
+                ) : !isEdit ? (
+                <>
+                <div ref={sectionRef('execution')} className="scroll-mt-28 pt-5 pb-6">
+                  <SectionLabel className="mb-3">
+                    Checklist
+                    {checklistItems.length > 0 && (
+                      <span className="ml-1 font-normal normal-case tabular-nums text-slate-400">
+                        ({checklistItems.length})
+                      </span>
+                    )}
+                  </SectionLabel>
+
+                  <div className="space-y-0.5">
+                    {checklistItems.length === 0 ? (
+                      <div className="py-1">
+                        <p className="text-sm text-slate-400 dark:text-slate-500">No checklist yet</p>
+                        {!checklistAddRowOpen && (
+                          <button
+                            type="button"
+                            onClick={() => setChecklistAddRowOpen(true)}
+                            className="mt-1 text-sm font-medium text-indigo-600 transition hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-200"
+                          >
+                            + Add first checklist item
+                          </button>
                         )}
-
-                        {/* Checklist Items - Single Line with Assignee */}
-                        <div className="space-y-1.5">
-                            {checklistItems.length === 0 ? (
-                                <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-4">
-                                    No checklist items yet. Add one below to get started.
-                                </p>
-                            ) : (
-                                checklistItems.map((item, index) => (
-                                    <div
-                                        key={index}
-                                        className="group flex items-center gap-2 rounded px-2 py-1.5 transition hover:bg-slate-50 dark:hover:bg-slate-900/50"
-                                    >
-                                        {/* Checkbox (disabled in creation mode) */}
-                                        <input
-                                            type="checkbox"
-                                            disabled
-                                            className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
-                                        />
-                                        
-                                        {/* Title - Single Line or Edit Mode */}
-                                        {editingIndex === index ? (
-                                            <div className="flex items-center gap-2 flex-1">
-                                                <input
-                                                    type="text"
-                                                    value={editingTitle}
-                                                    onChange={(e) => setEditingTitle(e.target.value)}
-                                                    className="flex-1 rounded border border-slate-300 px-2 py-1 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
-                                                    autoFocus
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === 'Enter') handleSaveEdit(index);
-                                                        if (e.key === 'Escape') handleCancelEdit();
-                                                    }}
-                                                />
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleSaveEdit(index)}
-                                                    className="rounded px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400"
-                                                >
-                                                    Save
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={handleCancelEdit}
-                                                    className="rounded px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-400"
-                                                >
-                                                    Cancel
-                                                </button>
-                                            </div>
-                                        ) : (
-                                            <>
-                                                <span className="flex-1 text-sm text-slate-900 dark:text-slate-100">
-                                                    {item.title}
-                                                </span>
-
-                                                {/* Assignee Badge - Compact */}
-                                                {item.assigneeId && (
-                                                    <span className="text-xs px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
-                                                        {users.find((u) => u.id === item.assigneeId)?.name || '—'}
-                                                    </span>
-                                                )}
-
-                                                {/* Actions - Only show on hover */}
-                                                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleStartEdit(index)}
-                                                        className="p-1 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
-                                                        title="Edit"
-                                                    >
-                                                        <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                                                        </svg>
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => removeChecklistItem(index)}
-                                                        className="p-1 text-xs text-rose-400 hover:text-rose-600"
-                                                        title="Delete"
-                                                    >
-                                                        <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                        </svg>
-                                                    </button>
-                                                </div>
-                                            </>
-                                        )}
-                                    </div>
-                                ))
-                            )}
-                        </div>
-
-                        {/* Add New Item - Single Line Form (always visible) */}
-                        <div className="flex items-center gap-2 rounded-lg border border-slate-300 p-2 dark:border-slate-600">
-                            <input
+                      </div>
+                    ) : (
+                      checklistItems.map((item, index) => (
+                        <div
+                          key={index}
+                          className="group flex items-center gap-2.5 rounded-md px-2 py-2 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                        >
+                          <span className="h-4 w-4 flex-shrink-0 rounded border border-slate-300 dark:border-slate-600" />
+                          {editingIndex === index ? (
+                            <div className="flex min-w-0 flex-1 items-center gap-2">
+                              <input
                                 type="text"
-                                value={newChecklistTitle}
-                                onChange={(e) => setNewChecklistTitle(e.target.value)}
+                                value={editingTitle}
+                                onChange={(e) => setEditingTitle(e.target.value)}
+                                className="min-w-0 flex-1 rounded border border-slate-300 px-2 py-1 text-sm focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-400/30 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                                autoFocus
                                 onKeyDown={(e) => {
-                                    if (e.key === 'Enter' && newChecklistTitle.trim()) {
-                                        e.preventDefault();
-                                        addChecklistItem();
-                                    }
+                                  if (e.key === 'Enter') handleSaveEdit(index);
+                                  if (e.key === 'Escape') handleCancelEdit();
                                 }}
-                                placeholder="Add checklist item..."
-                                className="flex-1 rounded border border-slate-300 px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
-                            />
-                            <div className="w-40">
-                                <SearchableUserSelect
-                                    users={users}
-                                    value={newChecklistAssigneeId || null}
-                                    onChange={(userId) => setNewChecklistAssigneeId(userId || '')}
-                                    placeholder="Assign (optional)"
-                                />
-                            </div>
-                            <button
+                              />
+                              <button
                                 type="button"
-                                onClick={addChecklistItem}
-                                disabled={!newChecklistTitle.trim()}
-                                className="rounded bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                                Add
-                            </button>
+                                onClick={() => handleSaveEdit(index)}
+                                className="text-xs font-medium text-indigo-600 transition hover:text-indigo-800 dark:text-indigo-400"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleCancelEdit}
+                                className="text-xs font-medium text-slate-500 transition hover:text-slate-700 dark:text-slate-400"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <span className="min-w-0 flex-1 text-sm leading-snug text-slate-700 dark:text-slate-300">
+                                {item.title}
+                              </span>
+                              {item.assigneeId && (
+                                <span className="max-w-[80px] flex-shrink-0 truncate text-[11px] font-normal text-slate-400 dark:text-slate-500">
+                                  {users.find((u) => u.id === item.assigneeId)?.name?.split(' ')[0] || '—'}
+                                </span>
+                              )}
+                              <div className="flex flex-shrink-0 items-center gap-0.5 opacity-0 transition-all group-hover:opacity-100">
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartEdit(index)}
+                                  className="rounded p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-700 dark:hover:text-slate-300"
+                                  title="Edit"
+                                >
+                                  <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                  </svg>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removeChecklistItem(index)}
+                                  className="rounded p-1 text-slate-300 transition hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-900/20"
+                                  title="Delete"
+                                >
+                                  <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                  </svg>
+                                </button>
+                              </div>
+                            </>
+                          )}
                         </div>
-                    </div>
-                </SectionCard>
+                      ))
+                    )}
+                  </div>
 
-                <SectionCard title="Attachments & Supporting Docs">
-                    {/* ... JSX for attachments from TaskCreateNew.tsx ... */}
+                  <div className="mt-2">
+                    {checklistAddRowOpen ? (
+                      <div className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50/50 px-2 py-2 dark:border-slate-700/50 dark:bg-slate-800/30">
+                        <svg className="h-3.5 w-3.5 flex-shrink-0 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                        </svg>
+                        <input
+                          type="text"
+                          value={newChecklistTitle}
+                          onChange={(e) => setNewChecklistTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && newChecklistTitle.trim()) {
+                              e.preventDefault();
+                              addChecklistItem();
+                            }
+                            if (e.key === 'Escape') {
+                              setChecklistAddRowOpen(false);
+                              setNewChecklistTitle('');
+                              setNewChecklistAssigneeId('');
+                            }
+                          }}
+                          placeholder="Add checklist item…"
+                          className="min-w-0 flex-1 bg-transparent text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none dark:text-slate-300 dark:placeholder:text-slate-500"
+                          autoFocus
+                        />
+                        <div className="w-32 flex-shrink-0">
+                          <SearchableUserSelect
+                            users={users}
+                            value={newChecklistAssigneeId || null}
+                            onChange={(userId) => setNewChecklistAssigneeId(userId || '')}
+                            placeholder="Assign"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={addChecklistItem}
+                          disabled={!newChecklistTitle.trim()}
+                          className="flex-shrink-0 rounded bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-50"
+                        >
+                          Add
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setChecklistAddRowOpen(false);
+                            setNewChecklistTitle('');
+                            setNewChecklistAssigneeId('');
+                          }}
+                          className="flex-shrink-0 text-xs text-slate-400 transition hover:text-slate-600"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : checklistItems.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setChecklistAddRowOpen(true)}
+                        className="flex items-center gap-1.5 py-1 text-[11px] font-medium text-slate-400 transition hover:text-slate-600 dark:hover:text-slate-300"
+                      >
+                        <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                        </svg>
+                        Add checklist item
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                <SectionDivider />
+
+                <Disclosure
+                  label="Attachments & Kick-off"
+                  open={executionOpen}
+                  onToggle={() => setExecutionOpen((v) => !v)}
+                >
+                    <div className="space-y-8">
+                    <div>
+                    <p className={detailPage.sectionLabel}>Attachments</p>
                     <div
               onDragOver={(event) => event.preventDefault()}
               onDrop={handleDrop}
-              className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-white px-4 py-10 text-center transition hover:border-indigo-400 hover:bg-indigo-50/40 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-indigo-400/70"
+              className="mt-2 flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/50 px-4 py-10 text-center transition hover:border-cyan-300 dark:border-slate-700 dark:bg-slate-900/40"
             >
               <svg
                 className="h-10 w-10 text-indigo-400"
@@ -1840,96 +2086,22 @@ export const TaskForm: React.FC<TaskFormProps> = ({ initialData, onSubmit, isSub
                 ))}
               </ul>
             )}
-                </SectionCard>
+                    </div>
 
-                <SectionCard title="Kick-off Comment (optional)">
+                    <div>
+                    <p className={detailPage.sectionLabel}>Kick-off Comment</p>
                     <textarea
                         value={initialComment}
                         onChange={(event) => setInitialComment(event.target.value)}
                         rows={3}
                         placeholder="Leave a note for the assignee or approvers…"
-                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        className={`${detailPage.fieldTextarea} mt-2`}
                     />
-                </SectionCard>
-            </div>
-
-            <aside className="flex w-full flex-shrink-0 flex-col gap-6 lg:w-80">
-                <SectionCard title="Summary">
-                    {/* ... JSX for summary from TaskCreateNew.tsx ... */}
-                    <ul className="space-y-3 text-sm text-slate-600 dark:text-slate-300">
-              <li className="flex items-center justify-between">
-                <span>Assignee</span>
-                <span className="font-medium text-slate-900 dark:text-slate-100">
-                  {users.find((u) => u.id === formData.assigneeId)?.name || '—'}
-                </span>
-              </li>
-              <li className="flex items-center justify-between">
-                <span>Department</span>
-                <span className="font-medium text-slate-900 dark:text-slate-100">
-                  {departments.find((d) => d.id === formData.departmentId)?.name || '—'}
-                </span>
-              </li>
-              <li className="flex items-center justify-between">
-                <span>Project</span>
-                <span className="font-medium text-slate-900 dark:text-slate-100">
-                  {formData.projectId && formData.projectId !== 'all'
-                    ? (projects.find((p) => p.id === formData.projectId)?.name || '—')
-                    : '—'}
-                </span>
-              </li>
-              <li className="flex items-center justify-between">
-                <span>Folder</span>
-                <span className="font-medium text-slate-900 dark:text-slate-100">
-                  {folders.find((f) => f.id === formData.folderId)?.name || '—'}
-                </span>
-              </li>
-              <li className="flex items-center justify-between">
-                <span>Start → Due</span>
-                <span className="font-medium text-slate-900 dark:text-slate-100">
-                  {formData.startDate ? format(formData.startDate, 'MMM d') : '—'} → {formData.dueDate ? format(formData.dueDate, 'MMM d') : '—'}
-                </span>
-              </li>
-              <li className="flex items-center justify-between">
-                <span>Priority</span>
-                <span className="font-medium text-slate-900 capitalize dark:text-slate-100">
-                  {formData.priorityFlag.toLowerCase()}
-                </span>
-              </li>
-              <li className="flex items-center justify-between">
-                <span>Approval</span>
-                <span className="font-medium text-slate-900 dark:text-slate-100">
-                  {formData.approvalType}
-                </span>
-              </li>
-              <li className="flex items-center justify-between">
-                <span>Attachments</span>
-                <span className="font-medium text-slate-900 dark:text-slate-100">
-                  {selectedFiles.length}
-                </span>
-              </li>
-            </ul>
-                </SectionCard>
-
-                {!isMobile && selectedFiles.length > 0 && (
-                    <SectionCard title="Attachment Preview">
-                        <ul className="space-y-2">
-                            {selectedFiles.slice(0, 3).map((file, index) => (
-                                <li
-                                    key={`${file.name}-preview-${index}`}
-                                    className="truncate text-sm text-slate-600 dark:text-slate-300"
-                                >
-                                    • {file.name}
-                                </li>
-                            ))}
-                            {selectedFiles.length > 3 && (
-                                <li className="text-xs text-slate-400">
-                                    + {selectedFiles.length - 3} more file(s)
-                                </li>
-                            )}
-                        </ul>
-                    </SectionCard>
-                )}
-            </aside>
+                    </div>
+                    </div>
+                </Disclosure>
+                </>
+                ) : null}
         </form>
     );
 };

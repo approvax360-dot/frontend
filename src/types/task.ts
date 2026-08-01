@@ -12,6 +12,7 @@ export interface Project {
   key?: string;
   color?: string | null;
   isArchived?: boolean;
+  pcsEnabled?: boolean;
 }
 
 export interface TaskListQuery {

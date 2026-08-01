@@ -78,25 +78,36 @@ const OrganizationDetail = () => {
   const handleFeatureToggle = async (featureKey: string, enabled: boolean) => {
     try {
       setSaving(true);
-      const updatedFeatures = features.map((f) =>
-        f.featureKey === featureKey ? { ...f, enabled } : f
-      );
+      const exists = features.some((f) => f.featureKey === featureKey);
+      const updatedFeatures = exists
+        ? features.map((f) => (f.featureKey === featureKey ? { ...f, enabled } : f))
+        : [
+            ...features,
+            {
+              id: '',
+              organizationId: id!,
+              featureKey,
+              enabled,
+              createdAt: '',
+              updatedAt: '',
+            },
+          ];
       setFeatures(updatedFeatures);
 
+      // Upsert single feature — backend supports partial updates
       await api.put(`/super-admin/organizations/${id}/features`, {
-        features: updatedFeatures.map((f) => ({
-          featureKey: f.featureKey,
-          enabled: f.enabled,
-        })),
+        features: [{ featureKey, enabled }],
       });
     } catch (error: any) {
       console.error('Failed to update feature:', error);
-      // Revert on error
       fetchOrganizationData();
     } finally {
       setSaving(false);
     }
   };
+
+  const getFeatureEnabled = (featureKey: string, defaultEnabled = false) =>
+    features.find((f) => f.featureKey === featureKey)?.enabled ?? defaultEnabled;
 
   const handleStatusChange = async (status: 'active' | 'suspended') => {
     try {
@@ -339,9 +350,14 @@ const OrganizationDetail = () => {
                   { key: 'approval_bucket', label: 'Approval Bucket', description: 'Approval management system' },
                   { key: 'waiting_on', label: 'Waiting On', description: 'Track tasks waiting on others' },
                   { key: 'resubmission', label: 'Resubmission', description: 'Resubmission workflow' },
+                  {
+                    key: 'project_control',
+                    label: 'Project Control (PCS)',
+                    description:
+                      'Planning Units, Work Packages, Workfronts, and project control APIs (/api/pcs)',
+                  },
                 ].map((feature) => {
-                  const featureData = features.find((f) => f.featureKey === feature.key);
-                  const enabled = featureData?.enabled ?? true;
+                  const enabled = getFeatureEnabled(feature.key, feature.key !== 'project_control');
 
                   return (
                     <div

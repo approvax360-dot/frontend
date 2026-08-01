@@ -1,18 +1,36 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { format } from 'date-fns';
 import api from '../services/api';
 import { meetingRoute } from '../utils/meetingsV2';
+import { composeSessionNotes, parseSessionNotes } from '../utils/meetingSessionNotes';
 import { useToast } from '../hooks/useToast';
+import { useMeetingKeyboard } from '../hooks/useMeetingKeyboard';
+import { useMeetingTimer } from '../hooks/useMeetingTimer';
 import ToastContainer from '../components/ToastContainer';
+import DetailPageSkeleton from '../components/detail/DetailPageSkeleton';
+import { detailPage } from '../components/detail/styles';
+import MeetingControlBar from '../components/meeting/MeetingControlBar';
+import ActiveTopicPanel from '../components/meeting/ActiveTopicPanel';
+import CollapsedTopicRow from '../components/meeting/CollapsedTopicRow';
+import NewTopicCapture from '../components/meeting/NewTopicCapture';
+import MeetingShortcutsOverlay from '../components/meeting/MeetingShortcutsOverlay';
+import MeetingMemoryStrip from '../components/meeting/MeetingMemoryStrip';
+import ParkingLotPanel from '../components/meeting/ParkingLotPanel';
+import MeetingCommandPalette, { type MeetingCommand } from '../components/meeting/MeetingCommandPalette';
+import MeetingTimelinePeek from '../components/meeting/MeetingTimelinePeek';
 import PreReadPanel from '../components/mom/PreReadPanel';
 import MeetingSessionOverduePanel from '../components/mom/MeetingSessionOverduePanel';
 import CarriedForwardSection, {
   getCarriedItems,
   isCarriedOrContainer,
 } from '../components/mom/CarriedForwardSection';
-import SearchableUserSelect from '../components/SearchableUserSelect';
-import ModernCalendar from '../components/shared/ModernCalendar';
-import { format } from 'date-fns';
+import type { ActionDraft } from '../components/meeting/ActionCapture';
+import {
+  recentDecisions,
+  type ParkingLotItem,
+  type SessionEvent,
+} from '../utils/meetingSessionState';
 
 interface User {
   id: string;
@@ -45,6 +63,9 @@ interface DocumentRow {
   title: string;
   meetingPhase?: string;
   meetingDate?: string | null;
+  meetingStartedAt?: string | null;
+  sessionEvents?: SessionEvent[] | null;
+  parkingLotItems?: ParkingLotItem[] | null;
   agendaItems: AgendaItemRow[];
 }
 
@@ -63,10 +84,31 @@ type UndiscussedTopic = {
   candidateType: 'topic';
 };
 
+type TopicDraft = {
+  discussionNotes: string;
+  decision: string;
+};
+
+const emptyActionDraft = (): ActionDraft => ({
+  title: '',
+  assignedToId: '',
+  dueDate: null,
+});
+
+function draftsFromDocument(items: AgendaItemRow[]): Record<string, TopicDraft> {
+  const out: Record<string, TopicDraft> = {};
+  for (const item of items) {
+    if (item.category === 'action_item' || item.parentAgendaItemId) continue;
+    out[item.id] = parseSessionNotes(item.discussionNotes);
+  }
+  return out;
+}
+
 export default function MeetingSessionPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { toasts, showToast, removeToast } = useToast();
+
   const [document, setDocument] = useState<DocumentRow | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -75,18 +117,46 @@ export default function MeetingSessionPage() {
   const [undiscussedTopics, setUndiscussedTopics] = useState<UndiscussedTopic[]>([]);
   const [selectedCarryIds, setSelectedCarryIds] = useState<Set<string>>(new Set());
   const [finishing, setFinishing] = useState(false);
-  const [actionDraft, setActionDraft] = useState<
-    Record<string, { title: string; assignedToId: string; reportToId: string; dueDate: Date | null }>
-  >({});
+  const [actionDraft, setActionDraft] = useState<ActionDraft>(emptyActionDraft());
   const [newTopicTitle, setNewTopicTitle] = useState('');
   const [newTopicDescription, setNewTopicDescription] = useState('');
   const [addingTopic, setAddingTopic] = useState(false);
-
-  // Keyboard navigation: the "active" topic that Space / `a` act on.
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showPrepPanels, setShowPrepPanels] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
-  const blockRefs = useRef<Record<string, HTMLElement | null>>({});
-  const actionInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const [topicDrafts, setTopicDrafts] = useState<Record<string, TopicDraft>>({});
+  const [sessionEvents, setSessionEvents] = useState<SessionEvent[]>([]);
+  const [parkingLotItems, setParkingLotItems] = useState<ParkingLotItem[]>([]);
+  const [meetingStartedAt, setMeetingStartedAt] = useState<string | null>(null);
+  const [addingParking, setAddingParking] = useState(false);
+  const [promotingId, setPromotingId] = useState<string | null>(null);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+
+  const notesRef = useRef<HTMLTextAreaElement | null>(null);
+  const decisionRef = useRef<HTMLInputElement | null>(null);
+  const actionTitleRef = useRef<HTMLInputElement | null>(null);
   const topicInputRef = useRef<HTMLInputElement | null>(null);
+  const parkingInputRef = useRef<HTMLInputElement | null>(null);
+
+  const refreshSessionState = useCallback(async () => {
+    if (!id) return;
+    try {
+      const res = await api.get(`/documents/${id}/session-context`);
+      setSessionEvents(res.data.sessionEvents ?? []);
+      setParkingLotItems(res.data.parkingLotItems ?? []);
+      if (res.data.meetingStartedAt) {
+        setMeetingStartedAt(res.data.meetingStartedAt);
+      }
+    } catch {
+      /* non-blocking */
+    }
+  }, [id]);
+
+  const applyDocumentSessionFields = useCallback((doc: DocumentRow) => {
+    setSessionEvents(Array.isArray(doc.sessionEvents) ? doc.sessionEvents : []);
+    setParkingLotItems(Array.isArray(doc.parkingLotItems) ? doc.parkingLotItems : []);
+    setMeetingStartedAt(doc.meetingStartedAt ?? null);
+  }, []);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -97,13 +167,16 @@ export default function MeetingSessionPage() {
         api.get('/users'),
       ]);
       setDocument(docRes.data);
+      setTopicDrafts(draftsFromDocument(docRes.data.agendaItems || []));
+      applyDocumentSessionFields(docRes.data);
       setUsers(usersRes.data || []);
+      void refreshSessionState();
     } catch {
       navigate(meetingRoute(id));
     } finally {
       setLoading(false);
     }
-  }, [id, navigate]);
+  }, [id, navigate, applyDocumentSessionFields, refreshSessionState]);
 
   useEffect(() => {
     load();
@@ -115,13 +188,13 @@ export default function MeetingSessionPage() {
       (i) =>
         i.category !== 'action_item' &&
         !i.parentAgendaItemId &&
-        !isCarriedOrContainer(i)
+        !isCarriedOrContainer(i),
     );
   }, [document]);
 
   const carriedItems = useMemo(
     () => (document?.agendaItems ? getCarriedItems(document.agendaItems) : []),
-    [document]
+    [document],
   );
 
   const actionsByParent = useMemo(() => {
@@ -136,17 +209,24 @@ export default function MeetingSessionPage() {
     return map;
   }, [document]);
 
-  const discussedCount = discussionBlocks.filter((b) => b.discussedAt).length;
+  const activeBlock = discussionBlocks[activeIdx] ?? null;
+  const activeDraft = activeBlock ? topicDrafts[activeBlock.id] ?? { discussionNotes: '', decision: '' } : null;
 
-  const jumpToBlock = useCallback(
-    (idx: number) => {
-      const block = discussionBlocks[idx];
-      if (!block) return;
-      setActiveIdx(idx);
-      blockRefs.current[block.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    },
-    [discussionBlocks],
-  );
+  const discussedCount = discussionBlocks.filter((b) => b.discussedAt).length;
+  const pendingActions = document?.agendaItems.filter((i) => i.category === 'action_item').length ?? 0;
+  const decisionCount =
+    sessionEvents.filter((e) => e.type === 'decision_recorded').length ||
+    Object.values(topicDrafts).filter((d) => d.decision.trim()).length;
+  const memoryDecisions = useMemo(() => recentDecisions(sessionEvents), [sessionEvents]);
+  const elapsedLabel = useMeetingTimer(meetingStartedAt);
+
+  const setActiveDraft = useCallback((patch: Partial<TopicDraft>) => {
+    if (!activeBlock) return;
+    setTopicDrafts((prev) => ({
+      ...prev,
+      [activeBlock.id]: { ...(prev[activeBlock.id] ?? { discussionNotes: '', decision: '' }), ...patch },
+    }));
+  }, [activeBlock]);
 
   const patchItem = useCallback(
     async (itemId: string, patch: { discussed?: boolean; discussionNotes?: string }) => {
@@ -164,78 +244,65 @@ export default function MeetingSessionPage() {
                         discussedAt: res.data.discussedAt,
                         discussionNotes: res.data.discussionNotes,
                       }
-                    : a
+                    : a,
                 ),
               }
-            : prev
+            : prev,
         );
+        void refreshSessionState();
       } catch {
         showToast('Failed to save', 'error');
       } finally {
         setSavingId(null);
       }
     },
-    [showToast]
+    [showToast, refreshSessionState],
   );
 
-  // Keyboard shortcuts: j/k or arrows to move, Space toggles discussed,
-  // `a` focuses the active topic's add-action input, `t` focuses add-topic.
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
-        return;
-      }
-      if (finishWarnings || discussionBlocks.length === 0) return;
+  const saveActiveNotes = useCallback(async () => {
+    if (!activeBlock || !activeDraft) return;
+    const composed = composeSessionNotes(activeDraft.decision, activeDraft.discussionNotes);
+    const stored = activeBlock.discussionNotes || '';
+    if (composed === stored.trim()) return;
+    await patchItem(activeBlock.id, { discussionNotes: composed || undefined });
+  }, [activeBlock, activeDraft, patchItem]);
 
-      if (e.key === 'j' || e.key === 'ArrowDown') {
-        e.preventDefault();
-        jumpToBlock(Math.min(activeIdx + 1, discussionBlocks.length - 1));
-      } else if (e.key === 'k' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        jumpToBlock(Math.max(activeIdx - 1, 0));
-      } else if (e.key === ' ') {
-        e.preventDefault();
-        const block = discussionBlocks[activeIdx];
-        if (block) patchItem(block.id, { discussed: !block.discussedAt });
-      } else if (e.key === 'a') {
-        e.preventDefault();
-        const block = discussionBlocks[activeIdx];
-        if (block) {
-          blockRefs.current[block.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          actionInputRefs.current[block.id]?.focus();
-        }
-      } else if (e.key === 't') {
-        e.preventDefault();
-        topicInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        topicInputRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [activeIdx, discussionBlocks, finishWarnings, jumpToBlock, patchItem]);
+  const goToTopic = useCallback(
+    async (idx: number) => {
+      if (idx < 0 || idx >= discussionBlocks.length) return;
+      await saveActiveNotes();
+      setActiveIdx(idx);
+      setActionDraft(emptyActionDraft());
+    },
+    [discussionBlocks.length, saveActiveNotes],
+  );
 
-  const addAction = async (parentId: string) => {
-    const draft = actionDraft[parentId];
-    if (!draft?.title?.trim() || !id) return;
+  const toggleDiscussed = useCallback(
+    (discussed?: boolean) => {
+      const block = discussionBlocks[activeIdx];
+      if (!block) return;
+      const next = discussed ?? !block.discussedAt;
+      patchItem(block.id, { discussed: next });
+    },
+    [activeIdx, discussionBlocks, patchItem],
+  );
+
+  const addAction = async () => {
+    if (!actionDraft.title.trim() || !id || !activeBlock) return;
     try {
       const res = await api.post(`/documents/${id}/session-actions`, {
-        parentAgendaItemId: parentId,
-        title: draft.title.trim(),
-        assignedToId: draft.assignedToId || undefined,
-        reportToId: draft.reportToId || undefined,
-        dueDate: draft.dueDate ? format(draft.dueDate, 'yyyy-MM-dd') : undefined,
+        parentAgendaItemId: activeBlock.id,
+        title: actionDraft.title.trim(),
+        assignedToId: actionDraft.assignedToId || undefined,
+        dueDate: actionDraft.dueDate ? format(actionDraft.dueDate, 'yyyy-MM-dd') : undefined,
       });
       setDocument((prev) =>
-        prev ? { ...prev, agendaItems: [...prev.agendaItems, res.data] } : prev
+        prev ? { ...prev, agendaItems: [...prev.agendaItems, res.data] } : prev,
       );
-      setActionDraft((prev) => {
-        const n = { ...prev };
-        delete n[parentId];
-        return n;
-      });
+      setActionDraft(emptyActionDraft());
       showToast('Action added', 'success');
+      actionTitleRef.current?.focus();
+      void refreshSessionState();
     } catch {
       showToast('Failed to add action item', 'error');
     }
@@ -249,12 +316,21 @@ export default function MeetingSessionPage() {
         title: newTopicTitle.trim(),
         description: newTopicDescription.trim() || undefined,
       });
-      setDocument((prev) =>
-        prev ? { ...prev, agendaItems: [...prev.agendaItems, res.data] } : prev
-      );
+      setDocument((prev) => {
+        if (!prev) return prev;
+        const next = { ...prev, agendaItems: [...prev.agendaItems, res.data] };
+        setTopicDrafts((drafts) => ({
+          ...drafts,
+          [res.data.id]: parseSessionNotes(res.data.discussionNotes),
+        }));
+        return next;
+      });
       setNewTopicTitle('');
       setNewTopicDescription('');
       showToast('Topic added', 'success');
+      const newBlocks = [...discussionBlocks, res.data];
+      setActiveIdx(newBlocks.length - 1);
+      void refreshSessionState();
     } catch {
       showToast('Failed to add topic', 'error');
     } finally {
@@ -262,8 +338,75 @@ export default function MeetingSessionPage() {
     }
   };
 
+  const addParkingItem = async (title: string) => {
+    if (!id || !title.trim()) return;
+    setAddingParking(true);
+    try {
+      const res = await api.post(`/documents/${id}/parking-lot`, {
+        title: title.trim(),
+        sourceAgendaItemId: activeBlock?.id,
+      });
+      setParkingLotItems(res.data.parkingLotItems ?? []);
+      void refreshSessionState();
+      showToast('Added to parking lot', 'success');
+      parkingInputRef.current?.focus();
+    } catch {
+      showToast('Failed to add parking lot item', 'error');
+    } finally {
+      setAddingParking(false);
+    }
+  };
+
+  const removeParkingItem = async (itemId: string) => {
+    if (!id) return;
+    try {
+      const res = await api.delete(`/documents/${id}/parking-lot/${itemId}`);
+      setParkingLotItems(res.data.parkingLotItems ?? []);
+      void refreshSessionState();
+    } catch {
+      showToast('Failed to remove parking lot item', 'error');
+    }
+  };
+
+  const promoteParkingItem = async (itemId: string) => {
+    if (!id) return;
+    setPromotingId(itemId);
+    try {
+      const res = await api.post(`/documents/${id}/parking-lot/${itemId}/promote`);
+      setParkingLotItems(res.data.parkingLotItems ?? []);
+      if (res.data.topic) {
+        const topicRes = await api.get(`/documents/${id}`);
+        setDocument(topicRes.data);
+        setTopicDrafts(draftsFromDocument(topicRes.data.agendaItems || []));
+        const blocks = topicRes.data.agendaItems.filter(
+          (i: AgendaItemRow) =>
+            i.category !== 'action_item' && !i.parentAgendaItemId && !isCarriedOrContainer(i),
+        );
+        const idx = blocks.findIndex((b: AgendaItemRow) => b.id === res.data.topic.id);
+        if (idx >= 0) setActiveIdx(idx);
+      }
+      void refreshSessionState();
+      showToast('Promoted to agenda topic', 'success');
+    } catch {
+      showToast('Failed to promote item', 'error');
+    } finally {
+      setPromotingId(null);
+    }
+  };
+
+  const insertDecisionReference = (text: string) => {
+    if (!activeDraft) return;
+    const prefix = activeDraft.discussionNotes.trim();
+    const snippet = `(Ref: ${text})`;
+    setActiveDraft({
+      discussionNotes: prefix ? `${prefix}\n${snippet}` : snippet,
+    });
+    notesRef.current?.focus();
+  };
+
   const finishMeeting = async (force = false, carryIds?: Set<string>) => {
     if (!id) return;
+    await saveActiveNotes();
     setFinishing(true);
     try {
       const carryForwardOnFinish =
@@ -273,7 +416,7 @@ export default function MeetingSessionPage() {
               .map((t) => ({
                 agendaItemId: t.id,
                 documentId: t.documentId,
-                candidateType: 'topic',
+                candidateType: 'topic' as const,
               }))
           : undefined;
 
@@ -284,8 +427,6 @@ export default function MeetingSessionPage() {
       });
       setFinishWarnings(null);
       setUndiscussedTopics([]);
-      // Resolve in place: land on the meeting workspace in its Wrap-up state,
-      // not the edit form.
       navigate(meetingRoute(id));
     } catch (err: any) {
       if (err.response?.status === 409 && err.response?.data?.warnings) {
@@ -301,258 +442,254 @@ export default function MeetingSessionPage() {
     }
   };
 
+  const meetingCommands = useMemo((): MeetingCommand[] => {
+    const cmds: MeetingCommand[] = [
+      {
+        id: 'action',
+        label: 'Capture action',
+        shortcut: 'A',
+        keywords: 'add action task',
+        onSelect: () => actionTitleRef.current?.focus(),
+      },
+      {
+        id: 'decision',
+        label: 'Capture decision',
+        shortcut: 'D',
+        keywords: 'decide',
+        onSelect: () => decisionRef.current?.focus(),
+      },
+      {
+        id: 'topic',
+        label: 'Add topic',
+        shortcut: 'N',
+        keywords: 'new agenda',
+        onSelect: () => topicInputRef.current?.focus(),
+      },
+      {
+        id: 'parking',
+        label: 'Parking lot',
+        shortcut: 'P',
+        keywords: 'defer later',
+        onSelect: () => parkingInputRef.current?.focus(),
+      },
+      {
+        id: 'discussed',
+        label: 'Mark topic discussed',
+        shortcut: 'Space',
+        onSelect: () => toggleDiscussed(),
+      },
+      {
+        id: 'shortcuts',
+        label: 'Keyboard shortcuts',
+        shortcut: '?',
+        onSelect: () => setShowShortcuts(true),
+      },
+      {
+        id: 'finish',
+        label: 'Finish meeting',
+        keywords: 'end close',
+        onSelect: () => void finishMeeting(false),
+      },
+      {
+        id: 'exit',
+        label: 'Exit live session',
+        keywords: 'leave workspace',
+        onSelect: () => navigate(meetingRoute(id!)),
+      },
+    ];
+    discussionBlocks.forEach((block, idx) => {
+      cmds.unshift({
+        id: `topic-${block.id}`,
+        label: `Go to: ${block.displayNumber ?? idx + 1}. ${block.title}`,
+        keywords: `jump navigate topic ${block.title}`,
+        onSelect: () => void goToTopic(idx),
+      });
+    });
+    return cmds;
+  }, [discussionBlocks, id, navigate, toggleDiscussed, goToTopic]);
+
+  useMeetingKeyboard({
+    enabled: !finishWarnings && discussionBlocks.length > 0,
+    allowInTextarea: true,
+    onNextTopic: () => goToTopic(Math.min(activeIdx + 1, discussionBlocks.length - 1)),
+    onPrevTopic: () => goToTopic(Math.max(activeIdx - 1, 0)),
+    onToggleDiscussed: () => toggleDiscussed(),
+    onFocusAction: () => actionTitleRef.current?.focus(),
+    onFocusDecision: () => decisionRef.current?.focus(),
+    onFocusNewTopic: () => topicInputRef.current?.focus(),
+    onFocusParking: () => parkingInputRef.current?.focus(),
+    onShowShortcuts: () => setShowShortcuts(true),
+    onOpenCommandPalette: () => setShowCommandPalette(true),
+    onSaveAndNext: async () => {
+      await saveActiveNotes();
+      if (activeIdx < discussionBlocks.length - 1) {
+        setActiveIdx((i) => i + 1);
+        setActionDraft(emptyActionDraft());
+      }
+    },
+  });
+
+  useEffect(() => {
+    if (!showShortcuts) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowShortcuts(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showShortcuts]);
+
   if (loading || !document) {
-    return (
-      <div className="flex h-full items-center justify-center bg-slate-50 dark:bg-slate-900">
-        <div className="h-10 w-10 animate-spin rounded-full border-2 border-indigo-400 border-t-transparent" />
-      </div>
-    );
+    return <DetailPageSkeleton variant="live" />;
   }
 
+  const topicProgress = discussionBlocks.map((block, idx) => ({
+    id: block.id,
+    title: block.title,
+    displayNumber: block.displayNumber,
+    discussed: Boolean(block.discussedAt),
+    active: idx === activeIdx,
+  }));
+
   return (
-    <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
+    <div className={`flex h-full flex-col ${detailPage.bgMuted}`}>
       <ToastContainer toasts={toasts} onRemove={removeToast} />
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 sm:px-6">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
-              Live meeting
-            </p>
-            <h1 className="truncate text-lg font-semibold text-slate-900 dark:text-slate-100">
-              {document.title}
-            </h1>
-            <p className="text-xs text-slate-500">
-              {discussedCount}/{discussionBlocks.length} topics discussed
-              <span className="ml-2 hidden text-slate-400 sm:inline">
-                Space discussed · A add action · T add topic · J/K move
-              </span>
-            </p>
-          </div>
-          <div className="flex shrink-0 gap-2">
-            <button
-              type="button"
-              onClick={() => navigate(meetingRoute(id!))}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 dark:border-slate-600 dark:text-slate-200"
-            >
-              Exit
-            </button>
-            <button
-              type="button"
-              onClick={() => finishMeeting(false)}
-              disabled={finishing}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-            >
-              {finishing ? 'Finishing…' : 'Finish meeting'}
-            </button>
-          </div>
-        </div>
-        {/* Persistent topic progress rail */}
-        {discussionBlocks.length > 0 && (
-          <div className="mx-auto mt-2 flex max-w-4xl items-center gap-1 overflow-x-auto">
-            {discussionBlocks.map((block, idx) => (
-              <button
-                key={block.id}
-                type="button"
-                onClick={() => jumpToBlock(idx)}
-                title={block.title}
-                className={`h-1.5 min-w-[1.25rem] flex-1 rounded-full transition-colors ${
-                  block.discussedAt
-                    ? 'bg-emerald-500'
-                    : idx === activeIdx
-                      ? 'bg-indigo-500'
-                      : 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600'
-                }`}
-              />
-            ))}
-          </div>
-        )}
-      </header>
 
-      <main className="mx-auto w-full max-w-4xl flex-1 space-y-6 overflow-y-auto px-4 py-6 sm:px-6">
-        <PreReadPanel documentId={id!} defaultCollapsed hideOverdueSection />
+      <MeetingControlBar
+        title={document.title}
+        elapsedLabel={elapsedLabel}
+        activeTopicIndex={activeIdx + 1}
+        discussedCount={discussedCount}
+        totalTopics={discussionBlocks.length}
+        pendingActions={pendingActions}
+        decisionCount={decisionCount}
+        parkingCount={parkingLotItems.length}
+        finishing={finishing}
+        topicProgress={topicProgress}
+        onTopicSelect={goToTopic}
+        onExit={() => navigate(meetingRoute(id!))}
+        onFinish={() => finishMeeting(false)}
+        onMarkDiscussed={() => toggleDiscussed()}
+        onFocusAction={() => actionTitleRef.current?.focus()}
+        onFocusDecision={() => decisionRef.current?.focus()}
+        onFocusNewTopic={() => topicInputRef.current?.focus()}
+        onFocusParking={() => parkingInputRef.current?.focus()}
+        onShowShortcuts={() => setShowShortcuts(true)}
+      />
 
-        <CarriedForwardSection
-          items={carriedItems}
-          variant="session"
-          savingId={savingId}
-          onToggleReviewed={(itemId, reviewed) => patchItem(itemId, { discussed: reviewed })}
-          onSaveNote={(itemId, note) => patchItem(itemId, { discussionNotes: note })}
+      <main className={`${detailPage.container} flex-1 space-y-4 overflow-y-auto py-6`}>
+        <MeetingMemoryStrip
+          decisions={memoryDecisions}
+          onInsertDecision={insertDecisionReference}
         />
 
-        <MeetingSessionOverduePanel documentId={id!} />
+        <MeetingTimelinePeek events={sessionEvents} />
 
-        {discussionBlocks.map((block, idx) => {
-          const actions = actionsByParent.get(block.id) || [];
-          const draft = actionDraft[block.id] || {
-            title: '',
-            assignedToId: '',
-            reportToId: '',
-            dueDate: null,
-          };
-          const isDiscussed = Boolean(block.discussedAt);
-          const isActive = idx === activeIdx;
-
-          return (
-            <section
-              key={block.id}
-              ref={(el) => (blockRefs.current[block.id] = el)}
-              onClick={() => setActiveIdx(idx)}
-              className={`rounded-xl border bg-white p-4 shadow-sm transition-shadow dark:bg-slate-800/80 ${
-                isDiscussed
-                  ? 'border-emerald-200 dark:border-emerald-800/50'
-                  : 'border-slate-200 dark:border-slate-700'
-              } ${isActive ? 'ring-2 ring-indigo-400/40' : ''}`}
+        <ParkingLotPanel
+          items={parkingLotItems}
+          adding={addingParking}
+          promotingId={promotingId}
+          inputRef={parkingInputRef}
+          onAdd={(title) => void addParkingItem(title)}
+          onRemove={(itemId) => void removeParkingItem(itemId)}
+          onPromote={(itemId) => void promoteParkingItem(itemId)}
+        />
+        {(carriedItems.length > 0 || id) && (
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowPrepPanels((v) => !v)}
+              className="text-xs font-medium text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
             >
-              <div className="flex items-start gap-3">
-                <input
-                  type="checkbox"
-                  checked={isDiscussed}
-                  onChange={(e) => patchItem(block.id, { discussed: e.target.checked })}
-                  className="mt-1 h-5 w-5 rounded border-slate-300 text-indigo-600"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {block.displayNumber && (
-                      <span className="text-xs font-bold text-indigo-600">{block.displayNumber}</span>
-                    )}
-                    {block.isCarriedForward && (
-                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-800">
-                        Carried forward
-                      </span>
-                    )}
-                    <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                      {block.title}
-                    </h2>
-                    {savingId === block.id && (
-                      <span className="text-xs text-slate-400">Saving…</span>
-                    )}
-                  </div>
-                  {block.description && (
-                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{block.description}</p>
-                  )}
-                  <textarea
-                    className="mt-3 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900"
-                    rows={3}
-                    placeholder="Discussion notes…"
-                    defaultValue={block.discussionNotes || ''}
-                    onBlur={(e) => {
-                      const v = e.target.value;
-                      if (v !== (block.discussionNotes || '')) {
-                        patchItem(block.id, { discussionNotes: v });
-                      }
-                    }}
+              {showPrepPanels ? 'Hide' : 'Show'} prep panels
+              {carriedItems.length > 0 ? ` (${carriedItems.length} carried forward)` : ''}
+            </button>
+            {showPrepPanels && (
+              <div className="mt-3 space-y-4">
+                <PreReadPanel documentId={id!} defaultCollapsed hideOverdueSection />
+                {carriedItems.length > 0 && (
+                  <CarriedForwardSection
+                    items={carriedItems}
+                    variant="session"
+                    savingId={savingId}
+                    onToggleReviewed={(itemId, reviewed) =>
+                      patchItem(itemId, { discussed: reviewed })
+                    }
+                    onSaveNote={(itemId, note) =>
+                      patchItem(itemId, { discussionNotes: note })
+                    }
                   />
-
-                  {actions.length > 0 && (
-                    <ul className="mt-3 space-y-1 border-t border-slate-100 pt-3 dark:border-slate-700">
-                      {actions.map((a) => (
-                        <li key={a.id} className="flex flex-wrap gap-2 text-xs text-slate-600 dark:text-slate-300">
-                          <span className="font-medium text-slate-800 dark:text-slate-100">{a.title}</span>
-                          {a.isCarriedForward && (
-                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">Carried forward</span>
-                          )}
-                          {a.assignedTo?.name && <span>→ {a.assignedTo.name}</span>}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  <div className="mt-3 rounded-lg border border-dashed border-slate-200 p-3 dark:border-slate-600">
-                    <p className="mb-2 text-xs font-semibold uppercase text-slate-500">Add action</p>
-                    <input
-                      type="text"
-                      ref={(el) => (actionInputRefs.current[block.id] = el)}
-                      value={draft.title}
-                      onChange={(e) =>
-                        setActionDraft((prev) => ({
-                          ...prev,
-                          [block.id]: { ...draft, title: e.target.value },
-                        }))
-                      }
-                      placeholder="Action title"
-                      className="mb-2 w-full rounded border border-slate-200 px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900"
-                    />
-                    <div className="grid gap-2 sm:grid-cols-3">
-                      <SearchableUserSelect
-                        users={users}
-                        value={draft.assignedToId || null}
-                        onChange={(uid) =>
-                          setActionDraft((prev) => ({
-                            ...prev,
-                            [block.id]: { ...draft, assignedToId: uid || '' },
-                          }))
-                        }
-                        placeholder="Assignee"
-                        className="w-full"
-                      />
-                      <SearchableUserSelect
-                        users={users}
-                        value={draft.reportToId || null}
-                        onChange={(uid) =>
-                          setActionDraft((prev) => ({
-                            ...prev,
-                            [block.id]: { ...draft, reportToId: uid || '' },
-                          }))
-                        }
-                        placeholder="Report to"
-                        className="w-full"
-                      />
-                      <ModernCalendar
-                        value={draft.dueDate}
-                        onChange={(d) =>
-                          setActionDraft((prev) => ({
-                            ...prev,
-                            [block.id]: { ...draft, dueDate: d },
-                          }))
-                        }
-                        placeholder="Due date"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => addAction(block.id)}
-                      disabled={!draft.title.trim()}
-                      className="mt-2 rounded bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-                    >
-                      Add action
-                    </button>
-                  </div>
-                </div>
+                )}
+                <MeetingSessionOverduePanel documentId={id!} />
               </div>
-            </section>
-          );
-        })}
+            )}
+          </div>
+        )}
 
-        <section className="rounded-xl border border-dashed border-indigo-300 bg-indigo-50/30 p-4 dark:border-indigo-800 dark:bg-indigo-950/20">
-          <h3 className="text-sm font-semibold text-indigo-900 dark:text-indigo-200">Add discussion topic</h3>
-          <p className="mt-1 text-xs text-indigo-700/80 dark:text-indigo-300/80">
-            For items raised during the meeting that were not on the original agenda.
-          </p>
-          <input
-            type="text"
-            ref={topicInputRef}
-            value={newTopicTitle}
-            onChange={(e) => setNewTopicTitle(e.target.value)}
-            placeholder="Topic title"
-            className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900"
+        {activeBlock && activeDraft ? (
+          <ActiveTopicPanel
+            displayNumber={activeBlock.displayNumber}
+            title={activeBlock.title}
+            description={activeBlock.description}
+            isDiscussed={Boolean(activeBlock.discussedAt)}
+            isSaving={savingId === activeBlock.id}
+            isCarriedForward={activeBlock.isCarriedForward}
+            discussionNotes={activeDraft.discussionNotes}
+            decision={activeDraft.decision}
+            actions={actionsByParent.get(activeBlock.id) || []}
+            users={users}
+            actionDraft={actionDraft}
+            notesRef={notesRef}
+            decisionRef={decisionRef}
+            actionTitleRef={actionTitleRef}
+            onToggleDiscussed={(discussed) => toggleDiscussed(discussed)}
+            onNotesChange={(value) => setActiveDraft({ discussionNotes: value })}
+            onNotesBlur={() => void saveActiveNotes()}
+            onDecisionChange={(value) => setActiveDraft({ decision: value })}
+            onDecisionBlur={() => void saveActiveNotes()}
+            onActionDraftChange={setActionDraft}
+            onAddAction={() => void addAction()}
           />
-          <textarea
-            value={newTopicDescription}
-            onChange={(e) => setNewTopicDescription(e.target.value)}
-            placeholder="Optional context"
-            rows={2}
-            className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900"
-          />
-          <button
-            type="button"
-            onClick={addTopic}
-            disabled={!newTopicTitle.trim() || addingTopic}
-            className="mt-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-          >
-            {addingTopic ? 'Adding…' : 'Add topic'}
-          </button>
-        </section>
+        ) : (
+          <div className="rounded-xl border border-dashed border-slate-200 px-6 py-12 text-center dark:border-slate-700">
+            <p className="text-sm text-slate-500">No discussion topics yet.</p>
+          </div>
+        )}
+
+        <div className="space-y-2">
+          {discussionBlocks.map((block, idx) => {
+            if (idx === activeIdx) return null;
+            const actions = actionsByParent.get(block.id) || [];
+            return (
+              <CollapsedTopicRow
+                key={block.id}
+                displayNumber={block.displayNumber}
+                title={block.title}
+                isDiscussed={Boolean(block.discussedAt)}
+                isNext={idx === activeIdx + 1}
+                actionCount={actions.length}
+                onClick={() => void goToTopic(idx)}
+              />
+            );
+          })}
+        </div>
+
+        <NewTopicCapture
+          title={newTopicTitle}
+          description={newTopicDescription}
+          adding={addingTopic}
+          titleRef={topicInputRef}
+          onTitleChange={setNewTopicTitle}
+          onDescriptionChange={setNewTopicDescription}
+          onSubmit={() => void addTopic()}
+        />
       </main>
+
+      <MeetingShortcutsOverlay open={showShortcuts} onClose={() => setShowShortcuts(false)} />
+      <MeetingCommandPalette
+        open={showCommandPalette}
+        commands={meetingCommands}
+        onClose={() => setShowCommandPalette(false)}
+      />
 
       {finishWarnings && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
@@ -567,8 +704,8 @@ export default function MeetingSessionPage() {
             </ul>
 
             {undiscussedTopics.length > 0 && (
-              <div className="mt-4 rounded-lg border border-violet-200 bg-violet-50/50 p-3 dark:border-violet-800 dark:bg-violet-950/30">
-                <p className="text-sm font-medium text-violet-900 dark:text-violet-200">
+              <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900/40">
+                <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
                   Carry undiscussed topics to next meeting?
                 </p>
                 <ul className="mt-2 space-y-2">
@@ -585,7 +722,7 @@ export default function MeetingSessionPage() {
                             return next;
                           });
                         }}
-                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600"
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600"
                       />
                       <span>{t.title}</span>
                     </li>
@@ -601,7 +738,7 @@ export default function MeetingSessionPage() {
                   setFinishWarnings(null);
                   setUndiscussedTopics([]);
                 }}
-                className="rounded-lg border px-4 py-2 text-sm"
+                className={detailPage.btnSecondary}
               >
                 Go back
               </button>
@@ -609,7 +746,7 @@ export default function MeetingSessionPage() {
                 type="button"
                 onClick={() => finishMeeting(true, selectedCarryIds)}
                 disabled={finishing}
-                className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white"
+                className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-500 disabled:opacity-60"
               >
                 Finish anyway
                 {selectedCarryIds.size > 0 ? ` & carry ${selectedCarryIds.size}` : ''}

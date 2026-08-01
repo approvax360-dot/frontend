@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from 'react-query';
 import api from '../services/api';
@@ -6,134 +6,194 @@ import { format } from 'date-fns';
 import RejectionModal from '../components/RejectionModal';
 import { useToast } from '../hooks/useToast';
 import ToastContainer from '../components/ToastContainer';
-import {
-  ApprovalAttentionItem,
-  useApprovalCount,
-  useApprovalHistory,
-  useApprovalPending,
-} from '../hooks/useApprovalAttention';
+import { invalidateTaskListQueries } from '../utils/invalidateTaskListQueries';
 
 type FilterStatus = 'all' | 'pending' | 'approved' | 'rejected' | 'changes_requested';
+
+interface ApprovalItem {
+  id: string;
+  type: 'task' | 'document' | 'due_date_change';
+  status: 'pending' | 'approved' | 'rejected' | 'changes_requested';
+  levelOrder: number | null;
+  actionAt?: string | null;
+  task?: any;
+  document?: any;
+  dueDateChangeRequest?: {
+    id: string;
+    newDueDate: string;
+    reason: string | null;
+    requestedBy: {
+      id: string;
+      name: string;
+      email: string;
+    } | null;
+    requestedDate: string;
+    status: string;
+  };
+  approver?: {
+    id: string;
+    name: string;
+    email: string;
+  } | null;
+}
 
 const ApprovalBucket = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { toasts, showToast, removeToast } = useToast();
+  const [allApprovals, setAllApprovals] = useState<ApprovalItem[]>([]);
+  const [filteredApprovals, setFilteredApprovals] = useState<ApprovalItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<FilterStatus>('pending');
   const [showRejectionModal, setShowRejectionModal] = useState(false);
   const [showSuggestChangesModal, setShowSuggestChangesModal] = useState(false);
-  const [selectedItem, setSelectedItem] = useState<{
-    id: string;
-    type: 'task' | 'document' | 'due_date_change';
-    requestId?: string;
-  } | null>(null);
-  const [approveTarget, setApproveTarget] = useState<{
-    id: string;
-    type: 'task' | 'document' | 'due_date_change';
-    requestId?: string;
-    title: string;
-  } | null>(null);
-  const [approveBusy, setApproveBusy] = useState(false);
+  const [selectedItem, setSelectedItem] = useState<{ id: string; type: 'task' | 'document' | 'due_date_change'; requestId?: string } | null>(null);
   const [rejectBusy, setRejectBusy] = useState(false);
   const [suggestChangesText, setSuggestChangesText] = useState('');
+  
+  // Section expansion state
   const [expandedSections, setExpandedSections] = useState({
     tasks: true,
     documents: true,
     dueDateChanges: true,
   });
 
-  const isPendingView = activeFilter === 'pending';
-  const countQuery = useApprovalCount();
-  const pendingQuery = useApprovalPending(undefined);
-  const historyQuery = useApprovalHistory(activeFilter, !isPendingView);
+  useEffect(() => {
+    fetchApprovals();
+  }, []);
 
-  const activeQuery = isPendingView ? pendingQuery : historyQuery;
-  const items: ApprovalAttentionItem[] =
-    activeQuery.data?.pages.flatMap((p) => p.items) ?? [];
+  useEffect(() => {
+    filterApprovals();
+  }, [activeFilter, allApprovals]);
 
-  const needsAttention = isPendingView
-    ? (pendingQuery.data?.pages[0]?.needsAttention ?? countQuery.data?.count ?? 0)
-    : (historyQuery.data?.pages[0]?.total ?? items.length);
-
-  const loading = activeQuery.isLoading;
-  const error = activeQuery.error as Error | null;
-
-  const invalidateApprovals = () => {
-    queryClient.invalidateQueries(['approvals']);
-  };
-
-  const handleAction = async (
-    itemId: string,
-    itemType: 'task' | 'document' | 'due_date_change',
-    action: 'reject' | 'suggest_changes',
-    requestId?: string,
-  ) => {
-    if (action === 'suggest_changes') {
-      setSelectedItem({ id: itemId, type: itemType });
-      setShowSuggestChangesModal(true);
-    } else {
-      setSelectedItem({ id: itemId, type: itemType, requestId });
-      setShowRejectionModal(true);
+  const fetchApprovals = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const response = await api.get('/tasks/approval/bucket?all=true');
+      // Ensure response.data is an array
+      const approvals = Array.isArray(response.data) ? response.data : [];
+      
+      setAllApprovals(approvals);
+    } catch (error: any) {
+      console.error('Failed to fetch approvals:', error);
+      setError(error.response?.data?.error || 'Failed to load approvals');
+      setAllApprovals([]);
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handleApproveConfirm = async () => {
-    if (!approveTarget) return;
-    const { id: itemId, type: itemType, requestId } = approveTarget;
-    setApproveBusy(true);
+  const filterApprovals = () => {
+    let filtered = [];
+    if (activeFilter === 'all') {
+      filtered = allApprovals;
+    } else {
+      filtered = allApprovals.filter((approval) => approval.status === activeFilter);
+    }
+    
+    // No validation - backend already ensures data exists
+    const validFiltered = filtered;
+    
+    setFilteredApprovals(validFiltered);
+  };
+
+  // Separate approvals by type
+  const taskApprovals = filteredApprovals.filter(a => a.type === 'task');
+  const documentApprovals = filteredApprovals.filter(a => a.type === 'document');
+  const dueDateChangeApprovals = filteredApprovals.filter(a => a.type === 'due_date_change');
+
+  // Get counts for each section based on active filter
+  const getSectionCount = (type: 'task' | 'document' | 'due_date_change') => {
+    const items = allApprovals.filter((approval) => {
+      if (approval.type !== type) return false;
+      
+      // Filter by active filter
+      if (activeFilter !== 'all' && approval.status !== activeFilter) return false;
+      
+      // No validation - backend already ensures data exists
+      return true;
+    });
+    return items.length;
+  };
+
+  const toggleSection = (section: 'tasks' | 'documents' | 'dueDateChanges') => {
+    setExpandedSections(prev => ({
+      ...prev,
+      [section]: !prev[section],
+    }));
+  };
+
+  const refreshAfterTaskStatusChange = (taskId?: string) => {
+    invalidateTaskListQueries(queryClient, taskId);
+    fetchApprovals();
+  };
+
+  const handleAction = async (itemId: string, itemType: 'task' | 'document' | 'due_date_change', action: 'approve' | 'reject' | 'suggest_changes', requestId?: string) => {
     try {
-      if (itemType === 'due_date_change' && requestId) {
-        await api.post(`/tasks/${itemId}/due-date-change-requests/${requestId}/approve`);
-        showToast('Due date change request approved successfully', 'success');
-      } else if (itemType === 'task') {
-        await api.post(`/tasks/${itemId}/approve`);
-        showToast('Task approved successfully', 'success');
+      if (action === 'approve') {
+        if (itemType === 'due_date_change' && requestId) {
+          await api.post(`/tasks/${itemId}/due-date-change-requests/${requestId}/approve`);
+          showToast('Due date change request approved successfully', 'success');
+          refreshAfterTaskStatusChange(itemId);
+        } else if (itemType === 'task') {
+          await api.post(`/tasks/${itemId}/approve`);
+          showToast('Task approved successfully', 'success');
+          refreshAfterTaskStatusChange(itemId);
+        } else {
+          await api.post(`/documents/${itemId}/approve`, { action: 'approve' });
+          showToast('Document approved successfully', 'success');
+          fetchApprovals();
+        }
+      } else if (action === 'suggest_changes') {
+        setSelectedItem({ id: itemId, type: itemType });
+        setShowSuggestChangesModal(true);
       } else {
-        await api.post(`/documents/${itemId}/approve`, { action: 'approve' });
-        showToast('Document approved successfully', 'success');
+        if (itemType === 'due_date_change' && requestId) {
+          // For due date change requests, we'll use the rejection modal
+          setSelectedItem({ id: itemId, type: itemType, requestId });
+          setShowRejectionModal(true);
+      } else {
+        setSelectedItem({ id: itemId, type: itemType });
+        setShowRejectionModal(true);
+        }
       }
-      invalidateApprovals();
-      setApproveTarget(null);
-    } catch (err: unknown) {
-      const message =
-        err && typeof err === 'object' && 'response' in err
-          ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
-          : undefined;
-      showToast(message || 'Action failed', 'error');
-    } finally {
-      setApproveBusy(false);
+    } catch (error: any) {
+      showToast(error.response?.data?.error || 'Action failed', 'error');
     }
   };
 
   const handleRejectConfirm = async (reason: string) => {
     if (!selectedItem) return;
+    
     setRejectBusy(true);
     try {
       if (selectedItem.type === 'due_date_change' && selectedItem.requestId) {
-        await api.post(
-          `/tasks/${selectedItem.id}/due-date-change-requests/${selectedItem.requestId}/reject`,
-          { reason: reason || undefined },
-        );
+        await api.post(`/tasks/${selectedItem.id}/due-date-change-requests/${selectedItem.requestId}/reject`, {
+          reason: reason || undefined
+        });
         showToast('Due date change request rejected successfully', 'success');
       } else if (selectedItem.type === 'task') {
         await api.post(`/tasks/${selectedItem.id}/reject`, { reason: reason || undefined });
         showToast('Task rejected successfully', 'success');
       } else {
-        await api.post(`/documents/${selectedItem.id}/approve`, {
+        await api.post(`/documents/${selectedItem.id}/approve`, { 
           action: 'reject',
-          comments: reason || undefined,
+          comments: reason || undefined 
         });
         showToast('Document rejected successfully', 'success');
       }
       setShowRejectionModal(false);
+      const rejectedItem = selectedItem;
       setSelectedItem(null);
-      invalidateApprovals();
-    } catch (err: unknown) {
-      const message =
-        err && typeof err === 'object' && 'response' in err
-          ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
-          : undefined;
-      showToast(message || 'Failed to reject', 'error');
+      if (rejectedItem?.type === 'task' || rejectedItem?.type === 'due_date_change') {
+        refreshAfterTaskStatusChange(rejectedItem.id);
+      } else {
+        fetchApprovals();
+      }
+    } catch (error: any) {
+      showToast(error.response?.data?.error || 'Failed to reject', 'error');
     } finally {
       setRejectBusy(false);
     }
@@ -144,23 +204,20 @@ const ApprovalBucket = () => {
       showToast('Please describe the changes you would like', 'error');
       return;
     }
+    
     setRejectBusy(true);
     try {
-      await api.post(`/documents/${selectedItem.id}/approve`, {
+      await api.post(`/documents/${selectedItem.id}/approve`, { 
         action: 'suggest_changes',
-        comments: suggestChangesText.trim(),
+        comments: suggestChangesText.trim()
       });
-      showToast('Changes suggested successfully!', 'success');
+      showToast('Changes suggested successfully! The comment has been added.', 'success');
       setShowSuggestChangesModal(false);
       setSuggestChangesText('');
       setSelectedItem(null);
-      invalidateApprovals();
-    } catch (err: unknown) {
-      const message =
-        err && typeof err === 'object' && 'response' in err
-          ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
-          : undefined;
-      showToast(message || 'Failed to suggest changes', 'error');
+      fetchApprovals();
+    } catch (error: any) {
+      showToast(error.response?.data?.error || 'Failed to suggest changes', 'error');
     } finally {
       setRejectBusy(false);
     }
@@ -174,148 +231,237 @@ const ApprovalBucket = () => {
       changes_requested: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300',
     };
     return (
-      <span
-        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${badges[status] || badges.pending}`}
-      >
-        {status === 'changes_requested'
-          ? 'Changes Requested'
-          : status.charAt(0).toUpperCase() + status.slice(1)}
+      <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${badges[status] || badges.pending}`}>
+        {status === 'changes_requested' ? 'Changes Requested' : status.charAt(0).toUpperCase() + status.slice(1)}
       </span>
     );
   };
 
-  const toggleSection = (section: 'tasks' | 'documents' | 'dueDateChanges') => {
-    setExpandedSections((prev) => ({ ...prev, [section]: !prev[section] }));
+  const getTaskStatusBadge = (status: string) => {
+    const badges: Record<string, string> = {
+      open: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',
+      in_progress: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300',
+      pending_approval: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300',
+      approved: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
+      rejected: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300',
+    };
+    return (
+      <span className={`inline-flex rounded-md px-2 py-1 text-xs font-medium ${badges[status] || 'bg-slate-100 text-slate-700 dark:bg-slate-800/60 dark:text-slate-300'}`}>
+        {status.replace(/_/g, ' ').toUpperCase()}
+      </span>
+    );
   };
 
-  const taskApprovals = items.filter((a) => a.type === 'task');
-  const documentApprovals = items.filter((a) => a.type === 'document');
-  const dueDateChangeApprovals = items.filter((a) => a.type === 'due_date_change');
+  const getFilterCount = (filter: FilterStatus) => {
+    // No validation - backend already ensures data exists
+    if (filter === 'all') return allApprovals.length;
+    return allApprovals.filter((a) => a.status === filter).length;
+  };
 
-  const getSectionCount = (type: ApprovalAttentionItem['type']) =>
-    items.filter((a) => a.type === type).length;
-
-  const renderApprovalItem = (approval: ApprovalAttentionItem) => {
+  // Render a single approval item (extracted for reuse)
+  const renderApprovalItem = (approval: ApprovalItem) => {
     const isTask = approval.type === 'task';
     const isDueDateChange = approval.type === 'due_date_change';
-    const itemId = approval.targetId;
-    const itemType = approval.type;
-    const requestId = approval.requestId;
+    const item = isTask ? approval.task : isDueDateChange ? approval.task : approval.document;
+    
+    // Simplified validation - just check if item exists (backend ensures data)
+    if (!item) {
+      console.warn('[ApprovalBucket] renderApprovalItem - Missing item:', { type: approval.type, approvalId: approval.id });
+      return null;
+    }
+    
+    // For due date change requests, also check for dueDateChangeRequest
+    if (isDueDateChange && !approval.dueDateChangeRequest) {
+      console.warn('[ApprovalBucket] renderApprovalItem - Missing dueDateChangeRequest:', { approvalId: approval.id });
+      return null;
+    }
+    
+    const itemId = item.id || item._id;
+    const itemType = isTask ? 'task' : isDueDateChange ? 'due_date_change' : 'document';
+    const requestId = isDueDateChange ? approval.dueDateChangeRequest?.id : undefined;
 
     return (
       <div
-        key={`${approval.type}-${approval.id}`}
+        key={approval.id}
         className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md dark:border-slate-700 dark:bg-slate-800"
       >
         <div className="px-4 py-4 sm:px-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="min-w-0 flex-1">
+            <div className="flex-1 min-w-0">
+              {/* Type Badge */}
               <div className="mb-2 flex items-center gap-2">
-                <span
-                  className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                    isTask
-                      ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300'
-                      : isDueDateChange
-                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300'
-                        : 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300'
-                  }`}
-                >
+                <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                  isTask 
+                    ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300'
+                    : isDueDateChange
+                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300'
+                    : 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300'
+                }`}>
                   {isTask ? 'Task' : isDueDateChange ? 'Due Date Change Request' : 'Document'}
                 </span>
               </div>
 
+              {/* Title */}
               <button
-                onClick={() => navigate(approval.targetUrl)}
-                className="text-left text-lg font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
+                onClick={() => navigate(isTask || isDueDateChange ? `/tasks/${itemId}` : `/documents/${itemId}`)}
+                className="text-left text-lg font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
               >
-                {isDueDateChange ? `Due Date Change: ${approval.title}` : approval.title}
+                {isDueDateChange ? `Due Date Change: ${item.title}` : item.title}
               </button>
 
+              {/* Status Badges */}
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {getStatusBadge(approval.status)}
-                {approval.approvalStep && (
+                {isTask && item.status && getTaskStatusBadge(item.status)}
+                {!isTask && !isDueDateChange && item.status && (
+                  <span className={`inline-flex rounded-md px-2 py-1 text-xs font-medium ${
+                    item.status === 'submitted' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' :
+                    item.status === 'approved' ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300' :
+                    item.status === 'rejected' ? 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' :
+                    item.status === 'changes_requested' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300' :
+                    'bg-slate-100 text-slate-700 dark:bg-slate-800/60 dark:text-slate-300'
+                  }`}>
+                    {item.status.replace('_', ' ').toUpperCase()}
+                  </span>
+                )}
+                {approval.levelOrder !== null && (
                   <span className="inline-flex items-center rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-medium text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300">
-                    Step {approval.approvalStep}
+                    Level {approval.levelOrder}
                   </span>
                 )}
               </div>
 
+              {/* Details */}
               <div className="mt-3 space-y-1.5 text-sm">
-                {isDueDateChange && (
-                  <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-900/20">
-                    <div className="space-y-1.5 text-sm text-amber-800 dark:text-amber-300">
-                      {approval.currentDueDate && (
-                        <div>
-                          <span className="font-medium">Current: </span>
-                          {format(new Date(approval.currentDueDate), 'MMM d, yyyy')}
+                {isDueDateChange && approval.dueDateChangeRequest && (
+                  <>
+                    <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 dark:bg-amber-900/20 dark:border-amber-800 mb-3">
+                      <div className="flex items-center gap-2 mb-2">
+                        <svg className="h-4 w-4 text-amber-600 dark:text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                        </svg>
+                        <span className="font-semibold text-amber-900 dark:text-amber-200">Due Date Change Request</span>
+                      </div>
+                      <div className="space-y-1.5 text-sm">
+                        <div className="flex items-center text-amber-800 dark:text-amber-300">
+                          <span className="font-medium mr-2">Current Due Date:</span>
+                          <span>{item.dueDate ? format(new Date(item.dueDate), 'MMM d, yyyy') : 'Not set'}</span>
                         </div>
-                      )}
-                      {approval.newDueDate && (
-                        <div>
-                          <span className="font-medium">New: </span>
-                          {format(new Date(approval.newDueDate), 'MMM d, yyyy')}
+                        <div className="flex items-center text-amber-800 dark:text-amber-300">
+                          <span className="font-medium mr-2">New Due Date:</span>
+                          <span className="font-semibold">{format(new Date(approval.dueDateChangeRequest.newDueDate), 'MMM d, yyyy')}</span>
                         </div>
-                      )}
-                      {approval.reason && (
-                        <p className="mt-1 text-amber-700 dark:text-amber-400">{approval.reason}</p>
-                      )}
+                        {approval.dueDateChangeRequest.reason && (
+                          <div className="mt-2 pt-2 border-t border-amber-200 dark:border-amber-700">
+                            <span className="font-medium text-amber-800 dark:text-amber-300">Reason:</span>
+                            <p className="text-amber-700 dark:text-amber-400 mt-1">{approval.dueDateChangeRequest.reason}</p>
+                          </div>
+                        )}
+                        <div className="mt-2 pt-2 border-t border-amber-200 dark:border-amber-700 text-xs text-amber-600 dark:text-amber-400">
+                          Requested by <strong>{approval.dueDateChangeRequest.requestedBy?.name || 'Unknown'}</strong> on {format(new Date(approval.dueDateChangeRequest.requestedDate), 'MMM d, yyyy')}
+                        </div>
+                      </div>
                     </div>
+                  </>
+                )}
+                
+                <div className="flex items-center text-slate-600 dark:text-slate-300">
+                  <svg className="mr-2 h-4 w-4 flex-shrink-0 text-slate-400" fill="currentColor" viewBox="0 0 20 20">
+                    <path fillRule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clipRule="evenodd" />
+                  </svg>
+                  Created by <strong className="ml-1">{isTask || isDueDateChange ? item.creator?.name : item.createdBy?.name}</strong>
+                  {item.createdAt && (
+                    <span className="ml-2 text-slate-400">
+                      • {format(new Date(item.createdAt), 'MMM d, yyyy')}
+                    </span>
+                  )}
+                </div>
+
+                {isTask && item.department && (
+                  <div className="flex items-center text-slate-600 dark:text-slate-300">
+                    <svg className="mr-2 h-4 w-4 flex-shrink-0 text-slate-400" fill="currentColor" viewBox="0 0 20 20">
+                      <path fillRule="evenodd" d="M4 4a2 2 0 012-2h8a2 2 0 012 2v12a1 1 0 110 2h-3a1 1 0 01-1-1v-2a1 1 0 00-1-1H9a1 1 0 00-1 1v2a1 1 0 01-1 1H4a1 1 0 110-2V4zm3 1h2v2H7V5zm2 4H7v2h2V9zm2-4h2v2h-2V5zm2 4h-2v2h2V9z" clipRule="evenodd" />
+                    </svg>
+                    {item.department.name}
                   </div>
                 )}
-                <div className="text-slate-600 dark:text-slate-300">
-                  From <strong>{approval.requesterName}</strong>
-                  <span className="ml-2 text-slate-400">
-                    · {format(new Date(approval.submittedAt), 'MMM d, yyyy')}
-                  </span>
-                </div>
+
+                {!isTask && !isDueDateChange && item.documentType && (
+                  <div className="flex items-center text-slate-600 dark:text-slate-300">
+                    <svg className="mr-2 h-4 w-4 flex-shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    {item.documentType.displayName}
+                  </div>
+                )}
+
+                {isTask && item.amount && (
+                  <div className="flex items-center text-slate-600 dark:text-slate-300">
+                    <svg className="mr-2 h-4 w-4 flex-shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    ${item.amount.toLocaleString()}
+                  </div>
+                )}
+
+                {isTask && item.description && (
+                  <p className="mt-2 line-clamp-2 text-slate-600 dark:text-slate-400">
+                    {item.description}
+                  </p>
+                )}
+
                 {approval.actionAt && (
-                  <div className="text-xs text-slate-400">
-                    Action: {format(new Date(approval.actionAt), 'MMM d, yyyy HH:mm')}
+                  <div className="mt-1 text-xs text-slate-400">
+                    Action taken: {format(new Date(approval.actionAt), 'MMM d, yyyy HH:mm')}
                   </div>
                 )}
               </div>
             </div>
 
+            {/* Action Buttons */}
             <div className="flex flex-row gap-2 sm:flex-col sm:flex-shrink-0">
-              {approval.status === 'pending' && approval.canActNow && (
+              {approval.status === 'pending' && (
                 <>
                   <button
-                    onClick={() =>
-                      setApproveTarget({
-                        id: itemId,
-                        type: itemType,
-                        requestId,
-                        title: isDueDateChange ? `Due Date Change: ${approval.title}` : approval.title,
-                      })
-                    }
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 sm:flex-initial"
+                    onClick={() => handleAction(itemId, itemType, 'approve', requestId)}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 sm:flex-initial"
                   >
+                    <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                    </svg>
                     Approve
                   </button>
                   {!isTask && !isDueDateChange && (
                     <button
                       onClick={() => handleAction(itemId, itemType, 'suggest_changes')}
-                      className="flex flex-1 items-center justify-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 sm:flex-initial"
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 sm:flex-initial"
                     >
+                      <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                      </svg>
                       Suggest Changes
                     </button>
                   )}
                   <button
                     onClick={() => handleAction(itemId, itemType, 'reject', requestId)}
                     disabled={!isTask && !isDueDateChange}
-                    className={`flex flex-1 items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold sm:flex-initial ${
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold shadow-sm transition sm:flex-initial ${
                       !isTask && !isDueDateChange
-                        ? 'cursor-not-allowed bg-slate-300 text-slate-500 opacity-50'
+                        ? 'cursor-not-allowed bg-slate-300 text-slate-500 opacity-50 dark:bg-slate-700 dark:text-slate-400'
                         : 'bg-rose-600 text-white hover:bg-rose-700'
                     }`}
+                    title={!isTask && !isDueDateChange ? 'Reject is not available for documents' : 'Reject this item'}
                   >
+                    <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                    </svg>
                     Reject
                   </button>
                 </>
               )}
               <button
-                onClick={() => navigate(approval.targetUrl)}
-                className="flex flex-1 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 sm:flex-initial dark:border-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300"
+                onClick={() => navigate(isTask || isDueDateChange ? `/tasks/${itemId}` : `/documents/${itemId}`)}
+                className="flex flex-1 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 shadow-sm transition hover:border-indigo-300 hover:bg-indigo-100 dark:border-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 sm:flex-initial"
               >
                 View Details
               </button>
@@ -326,7 +472,7 @@ const ApprovalBucket = () => {
     );
   };
 
-  if (loading && items.length === 0) {
+  if (loading) {
     return (
       <div className="flex h-full items-center justify-center bg-slate-50 dark:bg-slate-900">
         <div className="flex flex-col items-center gap-3">
@@ -337,15 +483,13 @@ const ApprovalBucket = () => {
     );
   }
 
-  if (error && items.length === 0) {
+  if (error) {
     return (
       <div className="flex h-full items-center justify-center bg-slate-50 dark:bg-slate-900">
         <div className="flex flex-col items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-6 dark:border-red-800 dark:bg-red-900/20">
-          <p className="text-sm font-medium text-red-800 dark:text-red-300">
-            {error.message || 'Failed to load approvals'}
-          </p>
+          <p className="text-sm font-medium text-red-800 dark:text-red-300">{error}</p>
           <button
-            onClick={() => activeQuery.refetch()}
+            onClick={fetchApprovals}
             className="mt-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
           >
             Retry
@@ -355,55 +499,51 @@ const ApprovalBucket = () => {
     );
   }
 
-  const filterCount = (filter: FilterStatus) => {
-    if (filter === 'pending') return countQuery.data?.count ?? needsAttention;
-    if (filter === activeFilter && historyQuery.data?.pages[0]) {
-      return historyQuery.data.pages[0].total;
-    }
-    return '—';
-  };
-
   return (
     <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
       <ToastContainer toasts={toasts} onRemove={removeToast} />
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
         <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 py-4 sm:px-6">
           <div>
-            <p className="text-xs uppercase tracking-wide text-slate-400">Approvals</p>
-            <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Approval Bucket</h1>
-            {isPendingView && (
-              <p className="mt-1 text-sm font-medium text-indigo-600 dark:text-indigo-400">
-                Needs attention: {needsAttention} item{needsAttention !== 1 ? 's' : ''}
-              </p>
-            )}
+            <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
+              Approvals
+            </p>
+            <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
+              Approval Bucket
+            </h1>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
               Review and approve tasks, documents, and due date change requests
             </p>
           </div>
 
+          {/* Filter Tabs */}
           <div className="border-b border-slate-200 dark:border-slate-700">
             <nav className="-mb-px flex space-x-6 overflow-x-auto">
-              {(
-                [
-                  { key: 'pending' as FilterStatus, label: 'Pending' },
-                  { key: 'approved' as FilterStatus, label: 'Approved' },
-                  { key: 'rejected' as FilterStatus, label: 'Rejected' },
-                  { key: 'changes_requested' as FilterStatus, label: 'Changes Requested' },
-                  { key: 'all' as FilterStatus, label: 'All' },
-                ] as const
-              ).map((filter) => (
+              {[
+                { key: 'pending' as FilterStatus, label: 'Pending' },
+                { key: 'approved' as FilterStatus, label: 'Approved' },
+                { key: 'rejected' as FilterStatus, label: 'Rejected' },
+                { key: 'changes_requested' as FilterStatus, label: 'Changes Requested' },
+                { key: 'all' as FilterStatus, label: 'All' },
+              ].map((filter) => (
                 <button
                   key={filter.key}
                   onClick={() => setActiveFilter(filter.key)}
                   className={`whitespace-nowrap border-b-2 px-1 pb-3 text-sm font-medium transition ${
                     activeFilter === filter.key
-                      ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400'
-                      : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
+                      ? 'border-indigo-500 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
+                      : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-300'
                   }`}
                 >
                   {filter.label}
-                  <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs dark:bg-slate-800">
-                    {filterCount(filter.key)}
+                  <span
+                    className={`ml-2 rounded-full px-2 py-0.5 text-xs ${
+                      activeFilter === filter.key
+                        ? 'bg-indigo-100 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-300'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {getFilterCount(filter.key)}
                   </span>
                 </button>
               ))}
@@ -414,93 +554,156 @@ const ApprovalBucket = () => {
 
       <main className="mx-auto w-full max-w-7xl flex-1 overflow-y-auto px-4 py-6 sm:px-6">
         <div className="space-y-4">
-          {/* Task section */}
+          {/* Task Approvals Section */}
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
             <button
-              type="button"
               onClick={() => toggleSection('tasks')}
-              className="flex w-full items-center justify-between px-6 py-4 transition-colors hover:bg-slate-50 dark:hover:bg-slate-700/50"
+              className="w-full flex items-center justify-between px-6 py-4 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors"
             >
-              <span className="text-sm font-semibold text-blue-800 dark:text-blue-300">
-                Task Approvals ({getSectionCount('task')})
-              </span>
+              <div className="flex items-center gap-3">
+                <svg
+                  className={`h-5 w-5 text-blue-600 dark:text-blue-400 transition-transform ${expandedSections.tasks ? 'rotate-90' : ''}`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300">
+                    Task Approvals
+                  </span>
+                  <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800 dark:bg-blue-900/30 dark:text-blue-300">
+                    {getSectionCount('task')}
+                  </span>
+                </div>
+              </div>
             </button>
             {expandedSections.tasks && (
-              <div className="border-t border-slate-200 px-6 py-4 dark:border-slate-700">
+              <div className="border-t border-slate-200 dark:border-slate-700 px-6 py-4">
                 {taskApprovals.length > 0 ? (
-                  <div className="space-y-4">{taskApprovals.map(renderApprovalItem)}</div>
+                  <div className="space-y-4">
+                    {taskApprovals.map((approval) => renderApprovalItem(approval))}
+                  </div>
                 ) : (
-                  <p className="py-8 text-center text-sm text-slate-500">No task approvals</p>
+                  <div className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                    No {activeFilter !== 'all' ? activeFilter : ''} task approvals
+                  </div>
                 )}
               </div>
             )}
           </div>
 
-          {/* Document section */}
+          {/* Document Approvals Section */}
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
             <button
-              type="button"
               onClick={() => toggleSection('documents')}
-              className="flex w-full items-center justify-between px-6 py-4 transition-colors hover:bg-slate-50 dark:hover:bg-slate-700/50"
+              className="w-full flex items-center justify-between px-6 py-4 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors"
             >
-              <span className="text-sm font-semibold text-purple-800 dark:text-purple-300">
-                Document Approvals ({getSectionCount('document')})
-              </span>
+              <div className="flex items-center gap-3">
+                <svg
+                  className={`h-5 w-5 text-purple-600 dark:text-purple-400 transition-transform ${expandedSections.documents ? 'rotate-90' : ''}`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300">
+                    Document Approvals
+                  </span>
+                  <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-xs font-semibold text-purple-800 dark:bg-purple-900/30 dark:text-purple-300">
+                    {getSectionCount('document')}
+                  </span>
+                </div>
+              </div>
             </button>
             {expandedSections.documents && (
-              <div className="border-t border-slate-200 px-6 py-4 dark:border-slate-700">
+              <div className="border-t border-slate-200 dark:border-slate-700 px-6 py-4">
                 {documentApprovals.length > 0 ? (
-                  <div className="space-y-4">{documentApprovals.map(renderApprovalItem)}</div>
+                  <div className="space-y-4">
+                    {documentApprovals.map((approval) => renderApprovalItem(approval))}
+                  </div>
                 ) : (
-                  <p className="py-8 text-center text-sm text-slate-500">No document approvals</p>
+                  <div className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                    No {activeFilter !== 'all' ? activeFilter : ''} document approvals
+                  </div>
                 )}
               </div>
             )}
           </div>
 
-          {/* Due date section */}
+          {/* Due Date Change Requests Section */}
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
             <button
-              type="button"
               onClick={() => toggleSection('dueDateChanges')}
-              className="flex w-full items-center justify-between px-6 py-4 transition-colors hover:bg-slate-50 dark:hover:bg-slate-700/50"
+              className="w-full flex items-center justify-between px-6 py-4 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors"
             >
-              <span className="text-sm font-semibold text-amber-800 dark:text-amber-300">
-                Due Date Changes ({getSectionCount('due_date_change')})
-              </span>
+              <div className="flex items-center gap-3">
+                <svg
+                  className={`h-5 w-5 text-amber-600 dark:text-amber-400 transition-transform ${expandedSections.dueDateChanges ? 'rotate-90' : ''}`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
+                    Due Date Change Requests
+                  </span>
+                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
+                    {getSectionCount('due_date_change')}
+                  </span>
+                </div>
+              </div>
             </button>
             {expandedSections.dueDateChanges && (
-              <div className="border-t border-slate-200 px-6 py-4 dark:border-slate-700">
+              <div className="border-t border-slate-200 dark:border-slate-700 px-6 py-4">
                 {dueDateChangeApprovals.length > 0 ? (
-                  <div className="space-y-4">{dueDateChangeApprovals.map(renderApprovalItem)}</div>
+                  <div className="space-y-4">
+                    {dueDateChangeApprovals.map((approval) => renderApprovalItem(approval))}
+                  </div>
                 ) : (
-                  <p className="py-8 text-center text-sm text-slate-500">No due date requests</p>
+                  <div className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                    No {activeFilter !== 'all' ? activeFilter : ''} due date change requests
+                  </div>
                 )}
               </div>
             )}
           </div>
 
-          {items.length === 0 && (
+          {/* Empty State - Show only if all sections are empty */}
+          {filteredApprovals.length === 0 && (
             <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center shadow-sm dark:border-slate-700 dark:bg-slate-800">
-              <p className="text-slate-500 dark:text-slate-400">No approvals in this view</p>
-            </div>
-          )}
-
-          {activeQuery.hasNextPage && (
-            <div className="flex justify-center pt-4">
-              <button
-                type="button"
-                onClick={() => activeQuery.fetchNextPage()}
-                disabled={activeQuery.isFetchingNextPage}
-                className="rounded-lg bg-indigo-600 px-6 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              <svg
+                className="mx-auto h-12 w-12 text-slate-400"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
               >
-                {activeQuery.isFetchingNextPage ? 'Loading…' : 'Load more'}
-              </button>
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+                />
+              </svg>
+              <h3 className="mt-2 text-sm font-medium text-slate-900 dark:text-slate-100">
+                No {activeFilter !== 'all' ? activeFilter : ''} approvals
+              </h3>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                {activeFilter === 'pending'
+                  ? "You don't have any pending approvals at the moment."
+                  : `No ${activeFilter !== 'all' ? activeFilter : ''} approvals found.`}
+              </p>
             </div>
           )}
         </div>
       </main>
 
+      {/* Rejection Modal */}
       <RejectionModal
         isOpen={showRejectionModal}
         onClose={() => {
@@ -509,93 +712,41 @@ const ApprovalBucket = () => {
         }}
         onConfirm={handleRejectConfirm}
         isLoading={rejectBusy}
-        title="Reject"
-        placeholder="Please provide a reason for rejection (optional):"
+        title={selectedItem?.type === 'task' ? 'Reject Task' : selectedItem?.type === 'due_date_change' ? 'Reject Due Date Change Request' : 'Reject Document'}
+        placeholder="Please provide a reason for rejection (optional)..."
       />
 
-      {approveTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={() => !approveBusy && setApproveTarget(null)}
-        >
-          <div
-            className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-slate-800"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/30">
-                <svg
-                  className="h-5 w-5 text-emerald-600 dark:text-emerald-400"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-              </div>
-              <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Confirm approval</h3>
-            </div>
-            <p className="text-sm text-slate-600 dark:text-slate-300">
-              Are you sure you want to approve{' '}
-              <span className="font-medium text-slate-900 dark:text-slate-100">{approveTarget.title}</span>?
-              This action cannot be undone.
-            </p>
-            <div className="mt-6 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setApproveTarget(null)}
-                disabled={approveBusy}
-                className="rounded-lg px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-700"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleApproveConfirm}
-                disabled={approveBusy}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-              >
-                {approveBusy ? 'Approving…' : 'Approve'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
+      {/* Suggest Changes Modal */}
       {showSuggestChangesModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-slate-800">
-            <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Suggest Changes</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 dark:bg-slate-800">
+            <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
+              Suggest Changes
+            </h3>
             <textarea
               value={suggestChangesText}
               onChange={(e) => setSuggestChangesText(e.target.value)}
-              className="mt-4 w-full rounded-lg border border-slate-300 p-3 text-sm dark:border-slate-600 dark:bg-slate-900"
+              placeholder="Please describe the changes you would like..."
+              className="w-full rounded-lg border border-slate-300 p-3 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100"
               rows={4}
-              placeholder="Describe the changes needed…"
             />
-            <div className="mt-4 flex justify-end gap-2">
+            <div className="mt-4 flex gap-2">
               <button
-                type="button"
                 onClick={() => {
                   setShowSuggestChangesModal(false);
                   setSuggestChangesText('');
+                  setSelectedItem(null);
                 }}
-                className="rounded-lg px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300"
+                className="flex-1 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300"
               >
                 Cancel
               </button>
               <button
-                type="button"
                 onClick={handleSuggestChangesConfirm}
-                disabled={rejectBusy}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                disabled={rejectBusy || !suggestChangesText.trim()}
+                className="flex-1 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
               >
-                Submit
+                {rejectBusy ? 'Submitting...' : 'Submit'}
               </button>
             </div>
           </div>
@@ -606,3 +757,6 @@ const ApprovalBucket = () => {
 };
 
 export default ApprovalBucket;
+
+
+

@@ -57,6 +57,10 @@ import AdminTemplates from '../pages/AdminTemplates';
 import HolidayCalendar from '../pages/Admin/HolidayCalendar';
 import ChequeWorkflowTemplates from '../pages/Admin/ChequeWorkflowTemplates';
 import ApprovalManagement from '../pages/Admin/ApprovalManagement';
+import PcsHubPage from '../pcs/pages/PcsHubPage';
+import PcsProjectSetupPage from '../pcs/pages/PcsProjectSetupPage';
+import PcsProjectPackagesPage from '../pcs/pages/PcsProjectPackagesPage';
+import PcsWorkPackageLibraryPage from '../pcs/pages/PcsWorkPackageLibraryPage';
 import ProfilePage from '../pages/Settings/ProfilePage';
 import WebsiteLayout from '../components/website/WebsiteLayout';
 import WebsiteHome from '../pages/Website/Home';
@@ -395,6 +399,11 @@ const EagleEyeApp = () => {
             }
           />
           <Route path="/settings/profile" element={<ProfilePage />} />
+          {/* Project Control (PCS Phase 1A) */}
+          <Route path="/pcs" element={<PcsHubPage />} />
+          <Route path="/pcs/library" element={<PcsWorkPackageLibraryPage />} />
+          <Route path="/pcs/projects/:projectId/setup" element={<PcsProjectSetupPage />} />
+          <Route path="/pcs/projects/:projectId/packages" element={<PcsProjectPackagesPage />} />
         </Route>
         {/* Catch-all - redirect to homepage (portfolio) */}
         <Route path="*" element={<Navigate to="/" replace />} />

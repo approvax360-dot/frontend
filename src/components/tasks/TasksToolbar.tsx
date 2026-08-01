@@ -12,8 +12,6 @@ interface TasksToolbarProps {
   showColumnsButton?: boolean;
   hideSearch?: boolean;
   compact?: boolean;
-  /** Render only the filter bar (for workspace header). */
-  filtersOnly?: boolean;
   meMode?: boolean;
   onToggleMeMode?: () => void;
   onRefresh?: () => void;
@@ -55,16 +53,14 @@ const DropdownCaret = ({ open }: { open: boolean }) => (
   </svg>
 );
 
-const MAX_VISIBLE_FILTER_CHIPS = 8;
-
 const FilterChip = ({ label, onRemove }: { label: string; onRemove: () => void }) => (
   <button
     type="button"
     onClick={onRemove}
-    className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-caption font-medium text-ink-secondary transition-colors duration-fast hover:bg-surface-raised hover:text-ink-primary focus:outline-none focus:ring-2 focus:ring-primary/30 dark:bg-slate-800"
+    className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-slate-600/60 bg-white dark:bg-slate-800/60 px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 shadow-sm shadow-slate-900/40 transition hover:border-cyan-500 dark:hover:border-cyan-400 hover:text-cyan-600 dark:hover:text-cyan-200 focus:outline-none focus:ring-2 focus:ring-cyan-400"
   >
     {label}
-    <span className="text-ink-caption">✕</span>
+    <span className="text-slate-500 dark:text-slate-400">✕</span>
   </button>
 );
 
@@ -84,7 +80,7 @@ const FilterButton = ({
   <button
     type="button"
     onClick={onClick}
-    className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-slate-900 ${
+    className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-slate-900 ${
       active
         ? 'border-cyan-500/60 dark:border-cyan-500/60 bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-200'
         : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800/80'
@@ -110,7 +106,6 @@ const TasksToolbar = ({
   showColumnsButton = false,
   hideSearch = false,
   compact = false,
-  filtersOnly = false,
   meMode,
   onToggleMeMode,
   onRefresh,
@@ -165,12 +160,7 @@ const TasksToolbar = ({
   const [departmentsLoading, setDepartmentsLoading] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [showExportMenu, setShowExportMenu] = useState(false);
-  const [isImporting, setIsImporting] = useState(false);
-  const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
-  const exportMenuRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const { enqueueSnackbar } = useSnackbar();
   const { selectedProjectId, selectedFolderId } = useProjectStore();
 
@@ -243,120 +233,6 @@ const TasksToolbar = ({
       setIsExporting(false);
     }
   }, [buildExportParams, enqueueSnackbar]);
-
-  const handleImport = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    try {
-      setIsImporting(true);
-      setShowExportMenu(false);
-      const result = await api.importTasks(file);
-      enqueueSnackbar(
-        `Import completed: ${result.success?.length || 0} successful, ${result.errors?.length || 0} errors`,
-        { variant: result.errors?.length > 0 ? 'warning' : 'success', autoHideDuration: 5000 },
-      );
-      window.location.reload();
-    } catch (error: any) {
-      enqueueSnackbar(error.response?.data?.error || 'Failed to import tasks', { variant: 'error' });
-    } finally {
-      setIsImporting(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  }, [enqueueSnackbar]);
-
-  const handleDownloadTemplate = useCallback(async () => {
-    try {
-      setIsDownloadingTemplate(true);
-      setShowExportMenu(false);
-      const blob = await api.downloadTaskTemplate();
-      const url = window.URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = 'task_import_template.xlsx';
-      document.body.appendChild(anchor);
-      anchor.click();
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(anchor);
-      enqueueSnackbar('Template downloaded successfully', { variant: 'success' });
-    } catch (error: any) {
-      enqueueSnackbar(error.response?.data?.error || 'Failed to download template', { variant: 'error' });
-    } finally {
-      setIsDownloadingTemplate(false);
-    }
-  }, [enqueueSnackbar]);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
-        setShowExportMenu(false);
-      }
-    };
-    if (showExportMenu) {
-      document.addEventListener('mousedown', handleClickOutside);
-      return () => document.removeEventListener('mousedown', handleClickOutside);
-    }
-  }, [showExportMenu]);
-
-  const excelMenu = (
-    <div className="relative shrink-0" ref={exportMenuRef}>
-      <button
-        type="button"
-        onClick={() => setShowExportMenu((open) => !open)}
-        disabled={isExporting || isImporting || isDownloadingTemplate}
-        title="Excel export / import"
-        className="rounded-lg border border-slate-300 bg-white p-2 text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-      >
-        <svg
-          className={`h-4 w-4 ${isExporting || isDownloadingTemplate ? 'animate-pulse' : ''}`}
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-          />
-        </svg>
-      </button>
-      {showExportMenu && (
-        <div className="absolute right-0 top-full z-50 mt-1 w-44 rounded-lg border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-800">
-          <button
-            type="button"
-            onClick={() => { setShowExportMenu(false); void handleExport(); }}
-            disabled={isExporting}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
-          >
-            Export Tasks
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleDownloadTemplate()}
-            disabled={isDownloadingTemplate}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
-          >
-            Download Template
-          </button>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={isImporting}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
-          >
-            Import Tasks
-          </button>
-        </div>
-      )}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-        onChange={handleImport}
-        className="hidden"
-      />
-    </div>
-  );
 
   // Detect mobile
   useEffect(() => {
@@ -559,9 +435,9 @@ const TasksToolbar = ({
   const hasMoreFilters = moreFiltersCount > 0;
 
   return (
-    <div className={filtersOnly ? '' : compact ? 'space-y-1 px-3 py-1.5 sm:px-4' : 'space-y-3 px-4 py-4 sm:px-6'}>
-      {/* Mobile Layout — hidden when filters live in workspace header */}
-      {!filtersOnly && isMobile ? (
+    <div className="space-y-3 px-4 py-4 sm:px-6">
+      {/* Mobile Layout */}
+      {isMobile ? (
         <>
           {/* Note: Search bar is now in EagleEyeHome.tsx for mobile, so we skip it here */}
           
@@ -945,34 +821,45 @@ const TasksToolbar = ({
                 </svg>
               </button>
             )}
-            {excelMenu}
+            <button
+              type="button"
+              onClick={handleExport}
+              disabled={isExporting}
+              title="Export tasks to Excel"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-3 text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
+            >
+              <svg
+                className={`h-5 w-5 ${isExporting ? 'animate-pulse' : ''}`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+                />
+              </svg>
+            </button>
           </div>
 
           {/* Filter Chips */}
           {hasFilters && (
             <div className="flex flex-wrap items-center gap-2">
-              {filterChips.slice(0, MAX_VISIBLE_FILTER_CHIPS).map((chip) => (
+              {filterChips.map((chip) => (
                 <FilterChip key={chip.key} label={chip.label} onRemove={chip.remove} />
               ))}
-              {filterChips.length > MAX_VISIBLE_FILTER_CHIPS && (
-                <span className="rounded-full bg-surface px-3 py-1 text-caption font-medium text-ink-caption dark:bg-slate-800">
-                  +{filterChips.length - MAX_VISIBLE_FILTER_CHIPS} more
-                </span>
-              )}
             </div>
           )}
         </>
       ) : (
         /* Desktop Layout - Keep existing */
         <>
-          {/* Compact/embedded (workspace bar) toolbar wraps instead of scrolling
-              horizontally, since `overflow-x-auto` clips vertically-positioned dropdown
-              popups (Quick Filters, Status, etc.) — CSS treats a non-visible overflow-x
-              as forcing overflow-y to `auto` too, cropping anything below the row. */}
-          <div className={filtersOnly || compact ? 'overflow-visible' : 'overflow-x-auto'}>
-          <div className={`flex items-center ${filtersOnly || compact ? 'flex-wrap gap-2 px-4 py-1.5' : 'min-w-max gap-3 px-4 py-3'}`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-1 flex-wrap items-center gap-3">
               {!hideSearch && (
-              <div className="relative w-56 shrink-0 overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/70">
+              <div className="relative min-w-[220px] flex-1 overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/70">
                 <input
                   ref={searchRef}
                   type="text"
@@ -996,13 +883,7 @@ const TasksToolbar = ({
               </div>
               )}
 
-          <div
-            className={`flex flex-wrap items-center gap-2 ${
-              compact
-                ? 'rounded-lg bg-surface px-2 py-0.5 dark:bg-slate-800/50'
-                : ''
-            }`}
-          >
+          <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
               <FilterButton
                 label="Status"
@@ -1397,9 +1278,6 @@ const TasksToolbar = ({
                 </>
               )}
             </div>
-          </div>
-
-          <div className="mx-1 hidden h-6 w-px shrink-0 bg-slate-300 dark:bg-slate-600 sm:block" aria-hidden />
 
             {/* Quick Filters Dropdown - Desktop */}
             <div className="relative">
@@ -1498,13 +1376,15 @@ const TasksToolbar = ({
                 </>
               )}
             </div>
+          </div>
+        </div>
 
-        {/* Me Mode, Refresh, Excel */}
-        <div className="flex shrink-0 items-center gap-2">
+        {/* Me Mode, Refresh, and Columns buttons - aligned to the right */}
+        <div className="flex items-center gap-2 flex-shrink-0">
           {onToggleMeMode && (
             <button
               onClick={onToggleMeMode}
-              className={`whitespace-nowrap rounded-lg border px-3 py-1.5 text-sm font-medium transition ${
+              className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition whitespace-nowrap ${
                 meMode
                   ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
                   : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
@@ -1518,7 +1398,7 @@ const TasksToolbar = ({
             <button
               onClick={onRefresh}
               disabled={isLoading}
-              className="rounded-lg border border-slate-300 bg-white p-2 text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
               title="Refresh tasks"
             >
               <svg
@@ -1536,7 +1416,27 @@ const TasksToolbar = ({
               </svg>
             </button>
           )}
-          {excelMenu}
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={isExporting}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
+            title="Export tasks to Excel"
+          >
+            <svg
+              className={`h-4 w-4 ${isExporting ? 'animate-pulse' : ''}`}
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+              />
+            </svg>
+          </button>
           {showColumnsButton && (
             <button
               type="button"
@@ -1546,19 +1446,12 @@ const TasksToolbar = ({
             </button>
           )}
         </div>
-          </div>
-          </div>
+      </div>
 
-      {hasFilters && (
-      <div className={`flex flex-wrap items-center gap-2 ${filtersOnly ? 'px-4 pb-2' : 'px-4 pb-2'}`}>
-        {filterChips.slice(0, MAX_VISIBLE_FILTER_CHIPS).map((chip) => (
+      <div className="flex flex-wrap items-center gap-2">
+        {filterChips.map((chip) => (
           <FilterChip key={chip.key} label={chip.label} onRemove={chip.remove} />
         ))}
-        {filterChips.length > MAX_VISIBLE_FILTER_CHIPS && (
-          <span className="rounded-full bg-surface px-3 py-1 text-caption font-medium text-ink-caption dark:bg-slate-800">
-            +{filterChips.length - MAX_VISIBLE_FILTER_CHIPS} more
-          </span>
-        )}
         {hasFilters && (
           <button
             type="button"
@@ -1576,7 +1469,6 @@ const TasksToolbar = ({
           </button>
         )}
       </div>
-      )}
         </>
       )}
     </div>

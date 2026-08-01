@@ -88,7 +88,8 @@ export default function MOMProgressRail({ items, saveStatus, savedAt }: Props) {
             <button
               type="button"
               onClick={it.onClick}
-              className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition hover:bg-slate-50 dark:hover:bg-slate-700/40"
+              disabled={!it.onClick}
+              className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition hover:bg-slate-50 disabled:cursor-default disabled:hover:bg-transparent dark:hover:bg-slate-700/40"
             >
               <span className={`mt-1.5 inline-block h-2 w-2 flex-shrink-0 rounded-full ${dotClass(it.status)}`} />
               <span className="flex-1">

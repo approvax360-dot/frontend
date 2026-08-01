@@ -1,0 +1,139 @@
+import { Link } from 'react-router-dom';
+import { cn } from '../../../lib/cn';
+import { detailPage } from '../../detail/styles';
+import SectionLabel from '../../detail/SectionLabel';
+import MetaCell from '../../detail/MetaCell';
+import DetailStickyHeader from '../../detail/DetailStickyHeader';
+import PreReadPanel from '../../mom/PreReadPanel';
+import { fmtDate, internalParticipantCount } from './meetingWorkspaceSections';
+import type { MeetingWorkspaceDto } from '../../../hooks/useMeetingWorkspaceQuery';
+
+interface MeetingPrepareLayoutProps {
+  meeting: MeetingWorkspaceDto['meeting'];
+  permissions: MeetingWorkspaceDto['permissions'];
+  busy: string | null;
+  onStart: () => void;
+  onBack: () => void;
+  onEdit: () => void;
+  headerActions?: React.ReactNode;
+}
+
+export default function MeetingPrepareLayout({
+  meeting,
+  permissions,
+  busy,
+  onStart,
+  onBack,
+  onEdit,
+  headerActions,
+}: MeetingPrepareLayoutProps) {
+  const topics = meeting.agendaItems.filter(
+    (i) =>
+      i.category !== 'action_item' &&
+      !i.parentAgendaItemId &&
+      !['Carried Forward Items', 'Carried Forward Topics'].includes(i.title),
+  );
+  const participantCount = internalParticipantCount(meeting.participants);
+  const rsvpAccepted = meeting.participants.filter(
+    (p) => p.userId && p.invitationStatus === 'accepted',
+  ).length;
+
+  return (
+    <div className={cn('min-h-full', detailPage.bgMuted)}>
+      <DetailStickyHeader
+        onBack={onBack}
+        breadcrumb={
+          <>
+            <Link to="/meetings" className="shrink-0 font-medium hover:text-slate-800 dark:hover:text-slate-200">
+              Meetings
+            </Link>
+            <span className="shrink-0 text-slate-300 dark:text-slate-600">/</span>
+            <span className="truncate font-medium text-slate-800 dark:text-slate-200">{meeting.title}</span>
+          </>
+        }
+        actions={headerActions}
+      />
+
+      <main className={cn(detailPage.container, 'mx-auto max-w-3xl pb-12 pt-[88px]')}>
+        <span className="inline-flex rounded-full bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-800 dark:bg-blue-900/30 dark:text-blue-300">
+          Prepare
+        </span>
+        <h1 className="mt-3 text-[27px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          {meeting.title}
+        </h1>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+          Review the agenda and participants, then start the live session when ready.
+        </p>
+
+        <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3">
+          <MetaCell label="Date" emphasis="high">
+            {fmtDate(meeting.meetingDate) || 'Not set'}
+          </MetaCell>
+          <MetaCell label="Time">{meeting.meetingTime || '—'}</MetaCell>
+          <MetaCell label="Participants">{participantCount}</MetaCell>
+          {rsvpAccepted > 0 && (
+            <MetaCell label="Confirmed">{rsvpAccepted} accepted</MetaCell>
+          )}
+        </div>
+
+        {permissions.canStartSession && (
+          <div className="mt-6 print:hidden">
+            <button
+              type="button"
+              onClick={onStart}
+              disabled={busy === 'start'}
+              className={detailPage.btnPrimary}
+            >
+              {busy === 'start' ? 'Starting…' : 'Start meeting'}
+            </button>
+          </div>
+        )}
+
+        <section className="mt-8">
+          <SectionLabel as="h2">Agenda · {topics.length} topic{topics.length !== 1 ? 's' : ''}</SectionLabel>
+          {topics.length === 0 ? (
+            <p className="mt-2 text-sm text-slate-400">No topics yet.</p>
+          ) : (
+            <ol className="mt-3 space-y-2">
+              {topics.map((item) => (
+                <li
+                  key={item.id}
+                  className="rounded-lg border border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900/60"
+                >
+                  <span className="text-xs tabular-nums text-slate-400">{item.displayNumber ?? item.itemNumber}.</span>{' '}
+                  <span className="text-sm font-medium text-slate-800 dark:text-slate-200">{item.title}</span>
+                  {item.description && (
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{item.description}</p>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+          {permissions.canEdit && (
+            <button type="button" onClick={onEdit} className={cn(detailPage.btnGhost, 'mt-3 !px-0')}>
+              Edit agenda →
+            </button>
+          )}
+        </section>
+
+        <section className="mt-8">
+          <SectionLabel as="h2">Participants</SectionLabel>
+          <ul className="mt-2 space-y-1.5">
+            {meeting.participants.map((p) => (
+              <li key={p.id} className="flex items-baseline gap-2 text-sm">
+                <span className="min-w-0 flex-1 text-slate-800 dark:text-slate-200">
+                  {p.user?.name ?? p.name ?? p.email ?? 'External'}
+                </span>
+                <span className="text-xs text-slate-400">{p.role.replace(/_/g, ' ')}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <div className="mt-8 print:hidden">
+          <PreReadPanel documentId={meeting.id} defaultCollapsed autoHideWhenEmpty />
+        </div>
+      </main>
+    </div>
+  );
+}

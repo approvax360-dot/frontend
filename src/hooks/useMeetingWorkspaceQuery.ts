@@ -70,6 +70,20 @@ export interface MeetingWorkspaceDto {
     rejectedAt?: string | null;
     rejectionReason?: string | null;
     meetingFinishedAt?: string | null;
+    meetingStartedAt?: string | null;
+    sessionEvents?: Array<{
+      id: string;
+      type: string;
+      at: string;
+      payload?: Record<string, string | undefined>;
+    }> | null;
+    parkingLotItems?: Array<{
+      id: string;
+      title: string;
+      notes?: string | null;
+      createdAt: string;
+      promotedAt?: string | null;
+    }> | null;
     createdAt: string;
     updatedAt: string;
     project?: { id: string; name: string; color?: string | null } | null;

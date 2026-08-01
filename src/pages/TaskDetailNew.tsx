@@ -12,6 +12,7 @@ import {
   mapWorkspaceToTask,
   scrollAppToTop,
 } from '../utils/taskWorkspace';
+import { invalidateTaskListQueries } from '../utils/invalidateTaskListQueries';
 import { formatDueDateDisplay } from '../utils/taskSummary';
 import {
   canPreviewAttachment,
@@ -672,6 +673,7 @@ const TaskDetailNew = () => {
         rejectionType: 'suggest_changes'
       });
       await Promise.all([fetchTask(), fetchTimeline(), fetchApprovers(), fetchApprovalBucket()]);
+      invalidateTaskListQueries(queryClient, id);
       setShowRejectionModal(false);
     } catch (error: any) {
       const errorMsg = error.response?.data?.error || 'Failed to suggest changes';
@@ -1321,11 +1323,25 @@ const TaskDetailNew = () => {
   };
 
   const updateStatus = async (status: string) => {
-    if (!id) return;
+    if (!id || !task) return;
+    if (['pending_approval', 'completed'].includes(task.status)) {
+      alert(
+        task.status === 'pending_approval'
+          ? 'This task is awaiting approval. Use the Approve button instead of changing status.'
+          : 'Completed tasks cannot be changed back from here.',
+      );
+      return;
+    }
+    const patchable = ['open', 'in_progress', 'rejected'];
+    if (!patchable.includes(status)) {
+      alert(`Status "${status}" must be set through the task workflow (e.g. Submit for Approval).`);
+      return;
+    }
     try {
       setStatusBusy(true);
       await api.patch(`/tasks/${id}/status`, { status });
       await Promise.all([fetchTask(), fetchTimeline()]);
+      invalidateTaskListQueries(queryClient, id);
     } catch (error: any) {
       alert(error.response?.data?.error || 'Failed to update status');
     } finally {
@@ -1337,6 +1353,10 @@ const TaskDetailNew = () => {
     setStatusMenuOpen(false);
     if (!task || !id) return;
     if (task.status === nextStatus) return;
+    if (['pending_approval', 'completed'].includes(task.status)) {
+      alert('This task is in a workflow state that cannot be changed here.');
+      return;
+    }
 
     const previousStatus = task.status;
     setStatusBusy(true);
@@ -1345,6 +1365,7 @@ const TaskDetailNew = () => {
     try {
       await api.patch(`/tasks/${id}/status`, { status: nextStatus });
       await Promise.all([fetchTask(), fetchTimeline()]);
+      invalidateTaskListQueries(queryClient, id);
     } catch (error: any) {
       setTask((current) => (current ? { ...current, status: previousStatus } : current));
       alert(error.response?.data?.error || 'Failed to update status');
@@ -1494,8 +1515,9 @@ const TaskDetailNew = () => {
     
     setApproveBusy(true);
     try {
-      const response = await api.post(`/tasks/${id}/approve`);
+      await api.post(`/tasks/${id}/approve`);
       await Promise.all([fetchTask(), fetchTimeline()]);
+      invalidateTaskListQueries(queryClient, id);
     } catch (error: any) {
       const errorMsg = error.response?.data?.error || error.response?.data?.message || 'Failed to approve task';
       alert(errorMsg);
@@ -1608,6 +1630,7 @@ const TaskDetailNew = () => {
         rejectionType: 'reject'
       });
       await Promise.all([fetchTask(), fetchTimeline(), fetchApprovers(), fetchApprovalBucket()]);
+      invalidateTaskListQueries(queryClient, id);
       setShowRejectionModal(false); // Close modal on success
     } catch (error: any) {
       const errorMsg = error.response?.data?.error || error.response?.data?.message || 'Failed to reject task';

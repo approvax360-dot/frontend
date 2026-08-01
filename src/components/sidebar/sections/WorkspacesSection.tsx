@@ -809,6 +809,7 @@ const WorkspacesSection = () => {
               name: project.name,
               description: project.description,
               color: project.color,
+              pcsEnabled: project.pcsEnabled,
             }}
           />
         );

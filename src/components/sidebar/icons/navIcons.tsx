@@ -144,6 +144,12 @@ const ICONS: Record<string, () => JSX.Element> = {
       <path d="M3 7a2 2 0 012-2h5l2 2h9a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
     </Svg>
   ),
+  control: () => (
+    <Svg>
+      <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" />
+      <circle cx="12" cy="12" r="4" />
+    </Svg>
+  ),
   default: () => (
     <Svg>
       <circle cx="12" cy="12" r="2" />

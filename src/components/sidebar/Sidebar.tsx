@@ -7,14 +7,15 @@ import WorkspacesSection from './sections/WorkspacesSection';
 
 const Sidebar = () => {
   const { isCollapsed, toggleCollapse } = useSidebarStore();
-  const { currentOrganization, fetchOrganization } = useOrganizationStore();
+  const { currentOrganization, fetchOrganization, fetchFeatures } = useOrganizationStore();
 
-  // Fetch organization on mount
+  // Fetch organization + feature flags on mount
   useEffect(() => {
     if (!currentOrganization) {
       fetchOrganization();
     }
-  }, [currentOrganization, fetchOrganization]);
+    fetchFeatures();
+  }, [currentOrganization, fetchOrganization, fetchFeatures]);
 
   // Get organization name with fallback
   const organizationName = currentOrganization?.name || 'TaskFlow';

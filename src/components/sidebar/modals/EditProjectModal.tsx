@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useProjectStore } from '../../../stores/projectStore';
-import api from '../../../services/api';
+import { useOrganizationStore } from '../../../stores/organizationStore';
+import { useAuth } from '../../../contexts/AuthContext';
+import { PCS_FEATURE_KEY } from '../../../pcs/types';
 
 interface EditProjectModalProps {
   isOpen: boolean;
@@ -11,36 +13,50 @@ interface EditProjectModalProps {
     name: string;
     description?: string | null;
     color?: string | null;
+    pcsEnabled?: boolean;
   };
 }
 
 const PRESET_COLORS = [
-  '#6366f1', // indigo
-  '#8b5cf6', // violet
-  '#ec4899', // pink
-  '#f43f5e', // rose
-  '#f97316', // orange
-  '#eab308', // yellow
-  '#84cc16', // lime
-  '#10b981', // emerald
-  '#06b6d4', // cyan
-  '#3b82f6', // blue
+  '#6366f1',
+  '#8b5cf6',
+  '#ec4899',
+  '#f43f5e',
+  '#f97316',
+  '#eab308',
+  '#84cc16',
+  '#10b981',
+  '#06b6d4',
+  '#3b82f6',
 ];
 
 const EditProjectModal = ({ isOpen, onClose, projectId, initialData }: EditProjectModalProps) => {
-  const { updateProject, fetchProjects } = useProjectStore();
+  const { updateProject } = useProjectStore();
+  const { isFeatureEnabled, fetchFeatures } = useOrganizationStore();
+  const { user } = useAuth();
   const [name, setName] = useState(initialData.name);
   const [description, setDescription] = useState(initialData.description || '');
   const [color, setColor] = useState(initialData.color || PRESET_COLORS[0]);
+  const [pcsEnabled, setPcsEnabled] = useState(initialData.pcsEnabled ?? false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Update form when initialData changes
+  const orgHasPcs = isFeatureEnabled(PCS_FEATURE_KEY);
+  const isAdmin = user?.role === 'admin';
+  const showPcsToggle = isAdmin && orgHasPcs;
+
+  useEffect(() => {
+    if (isOpen) {
+      fetchFeatures();
+    }
+  }, [isOpen, fetchFeatures]);
+
   useEffect(() => {
     if (isOpen) {
       setName(initialData.name);
       setDescription(initialData.description || '');
       setColor(initialData.color || PRESET_COLORS[0]);
+      setPcsEnabled(initialData.pcsEnabled ?? false);
       setError(null);
     }
   }, [isOpen, initialData]);
@@ -51,18 +67,19 @@ const EditProjectModal = ({ isOpen, onClose, projectId, initialData }: EditProje
 
     setIsSubmitting(true);
     setError(null);
-    
+
     try {
       await updateProject(projectId, {
         name: name.trim(),
         description: description.trim() || undefined,
         color,
+        ...(showPcsToggle && { pcsEnabled }),
       });
-      
-      // Note: Parent component will refresh projects list
+
       onClose();
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to update project');
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { error?: string } } };
+      setError(axiosErr.response?.data?.error || 'Failed to update project');
     } finally {
       setIsSubmitting(false);
     }
@@ -73,15 +90,10 @@ const EditProjectModal = ({ isOpen, onClose, projectId, initialData }: EditProje
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50">
       <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl dark:bg-slate-800">
-        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-          Edit Project
-        </h2>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Update project details
-        </p>
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Edit Project</h2>
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Update project details</p>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          {/* Project Name */}
           <div>
             <label
               htmlFor="edit-project-name"
@@ -100,7 +112,6 @@ const EditProjectModal = ({ isOpen, onClose, projectId, initialData }: EditProje
             />
           </div>
 
-          {/* Description (optional) */}
           <div>
             <label
               htmlFor="edit-project-description"
@@ -118,18 +129,35 @@ const EditProjectModal = ({ isOpen, onClose, projectId, initialData }: EditProje
             />
           </div>
 
-          {/* Error display */}
+          {showPcsToggle && (
+            <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-4 dark:border-indigo-900/50 dark:bg-indigo-950/30">
+              <label className="flex cursor-pointer items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={pcsEnabled}
+                  onChange={(e) => setPcsEnabled(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <div>
+                  <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    Enable Project Control
+                  </span>
+                  <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                    Allows Planning Units, Work Packages, and PCS setup for this project.
+                  </p>
+                </div>
+              </label>
+            </div>
+          )}
+
           {error && (
             <div className="rounded-md bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-900/20 dark:text-rose-400">
               {error}
             </div>
           )}
 
-          {/* Color Picker */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-              Color
-            </label>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Color</label>
             <div className="mt-2 flex flex-wrap gap-2">
               {PRESET_COLORS.map((presetColor) => (
                 <button
@@ -146,7 +174,6 @@ const EditProjectModal = ({ isOpen, onClose, projectId, initialData }: EditProje
             </div>
           </div>
 
-          {/* Actions */}
           <div className="flex gap-3 pt-2">
             <button
               type="button"
@@ -171,4 +198,3 @@ const EditProjectModal = ({ isOpen, onClose, projectId, initialData }: EditProje
 };
 
 export default EditProjectModal;
-
