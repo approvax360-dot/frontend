@@ -8,6 +8,14 @@ export interface AdminUser {
   role: string;
   additionalRoles?: string[];
   departmentId?: string;
+  departmentMemberships?: Array<{
+    id?: string;
+    departmentId: string;
+    accessProfileId: string;
+    isPrimary: boolean;
+    department?: { id: string; name: string };
+    accessProfile?: { id: string; name: string };
+  }>;
   active: boolean;
   createdAt: string;
 }
@@ -19,6 +27,11 @@ export interface AdminUserPayload {
   role: string;
   additionalRoles?: string[];
   departmentId?: string;
+  departmentMemberships?: Array<{
+    departmentId: string;
+    accessProfileId: string;
+    isPrimary: boolean;
+  }>;
   active: boolean;
 }
 
@@ -29,6 +42,7 @@ export const createEmptyUserPayload = (): AdminUserPayload => ({
   role: 'assignee',
   additionalRoles: [],
   departmentId: '',
+  departmentMemberships: [],
   active: true,
 });
 
@@ -65,7 +79,11 @@ export const useAdminUsers = () => {
 
   const updateUser = useCallback(
     async (userId: string, payload: AdminUserPayload) => {
-      await api.put(`/users/${userId}`, payload);
+      const updatePayload = { ...payload };
+      if (!updatePayload.password?.trim()) {
+        delete updatePayload.password;
+      }
+      await api.put(`/users/${userId}`, updatePayload);
       await fetchUsers();
     },
     [fetchUsers]

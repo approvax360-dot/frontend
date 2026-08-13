@@ -1105,7 +1105,7 @@ const TaskDetailNew = () => {
 
   const isAssignee = task && user?.id === task.assignee?.id;
   const isCreator = task?.creator.id === user?.id;
-  const canEdit = isAdmin || isCreator;
+  const canEdit = workspaceData?.actions?.canEdit ?? (isAdmin || isCreator);
   const canViewPlanningCharts = isAdmin || isCreator;
   const subtaskDependencies = useMemo(() => {
     const deps = subtasks.flatMap((s: any) => s.blockedBy || []);

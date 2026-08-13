@@ -13,6 +13,7 @@ import DepartmentManager from '../components/admin/DepartmentManager';
 import RoleManager from '../components/admin/RoleManager';
 import RecurringTasksManager from '../components/admin/RecurringTasksManager';
 import BroadcastManager from '../components/admin/BroadcastManager';
+import AccessRightsManager from '../components/admin/access/AccessRightsManager';
 import {
   AdminUser,
   AdminUserPayload,
@@ -85,6 +86,11 @@ const AdminPanel = () => {
       role: user.role,
       additionalRoles: user.additionalRoles || [],
       departmentId: user.departmentId || '',
+      departmentMemberships: (user.departmentMemberships || []).map((membership) => ({
+        departmentId: membership.departmentId,
+        accessProfileId: membership.accessProfileId,
+        isPrimary: membership.isPrimary,
+      })),
       active: user.active,
     });
     setModalMode('edit');
@@ -265,6 +271,7 @@ const AdminPanel = () => {
                   {activeModule === 'taskSettings' && 'Task Settings'}
                   {activeModule === 'recurringTasks' && 'Recurring Tasks Management'}
                   {activeModule === 'broadcasts' && 'Broadcast Messages'}
+                  {activeModule === 'accessRights' && 'Access & Rights'}
                 </h1>
                 <p className="mt-2 text-slate-600 dark:text-slate-400">
                   {activeModule === 'users' && 'Manage users, activation, and credentials'}
@@ -275,6 +282,7 @@ const AdminPanel = () => {
                   {activeModule === 'taskSettings' && 'Configure task behavior and rules'}
                   {activeModule === 'recurringTasks' && 'Manage recurring task configurations'}
                   {activeModule === 'broadcasts' && 'Send system-wide announcements to users'}
+                  {activeModule === 'accessRights' && 'Manage profiles, department access, overrides, and authorization history'}
                 </p>
               </div>
               {activeModule === 'users' && (
@@ -343,6 +351,10 @@ const AdminPanel = () => {
               <div className="bg-slate-50 dark:bg-slate-900/50 rounded-lg p-4">
                 <DepartmentManager />
               </div>
+            )}
+
+            {activeModule === 'accessRights' && (
+              <AccessRightsManager onOpenUsers={() => openModule('users')} />
             )}
 
             {activeModule === 'status' && (
@@ -513,6 +525,16 @@ const AdminPanel = () => {
           title="Organisation & Access"
           subtitle="Users, roles, departments, and access control"
         >
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5-6.5L12 3 4 7.5V12c0 4.5 3.2 8.7 8 9.8 4.8-1.1 8-5.3 8-9.8V7.5z" />
+              </svg>
+            }
+            title="Access & Rights"
+            description="Manage access profiles and department authority"
+            onClick={() => openModule('accessRights')}
+          />
           <AdminModuleCard
             icon={
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">

@@ -95,6 +95,7 @@ type TaskRow = {
   lastReminderSentAt?: string | null;
   updatedAt: string;
   canEdit?: boolean;
+  canDelete?: boolean;
   creatorId?: string;
   creator?: { 
     id: string; 
@@ -894,11 +895,9 @@ const TasksTableView = () => {
     return rawTasks.map((task: any) => {
       if (taskSummaryV2) {
         const row = mapTaskSummaryToRow(task, {
-          canEdit:
-            user?.role === 'admin' ||
-            (task.assignee && task.assignee.id === user?.id),
+          canEdit: task.permissions?.canEdit ?? false,
         });
-        return row as TaskRow;
+        return { ...row, canDelete: task.permissions?.canDelete ?? false } as TaskRow;
       }
 
       // Legacy GET /tasks shape
@@ -919,8 +918,9 @@ const TasksTableView = () => {
         ...task,
         flag: flagValue,
         canEdit:
-          user?.role === 'admin' ||
-          (task.assignee && task.assignee.id === user?.id),
+          task.permissions?.canEdit ??
+          (user?.role === 'admin' || (task.assignee && task.assignee.id === user?.id)),
+        canDelete: task.permissions?.canDelete ?? (user?.role === 'admin'),
       };
     });
   }, [rawTasks, user, taskSummaryV2]);
@@ -1405,7 +1405,7 @@ const TasksTableView = () => {
   };
 
   const deleteTask = async (taskId: string) => {
-    if (!window.confirm('Delete this task permanently?')) return;
+    if (!window.confirm('Delete this task permanently? All of its subtasks will also be deleted.')) return;
     try {
       await api.delete(`/tasks/${taskId}`);
       // Invalidate tasks cache to refetch fresh data
@@ -1735,7 +1735,7 @@ const TasksTableView = () => {
                   <EditIcon />
                 </button>
               )}
-              {!task.isSubtask && canDelete && (
+              {!task.isSubtask && (task.canDelete ?? canDelete) && (
                 <button
                   type="button"
                   onClick={() => deleteTask(task.id)}
@@ -1907,7 +1907,7 @@ const TasksTableView = () => {
                     Edit
                   </button>
                 )}
-                {!task.isSubtask && canDelete && (
+                {!task.isSubtask && (task.canDelete ?? canDelete) && (
                   <button
                     type="button"
                     onClick={() => deleteTask(task.id)}

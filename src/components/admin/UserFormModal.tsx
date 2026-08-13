@@ -1,5 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import api from '../../services/api';
+import SearchableSelect from '../SearchableSelect';
+
+const ROLE_OPTIONS = [
+  { id: 'assignee', label: 'Assignee', sublabel: 'Can be assigned tasks' },
+  { id: 'creator', label: 'Creator', sublabel: 'Can create and manage tasks' },
+  { id: 'hod', label: 'HOD', sublabel: 'Department Head and task approver' },
+  { id: 'cfo', label: 'CFO', sublabel: 'Chief Financial Officer and task approver' },
+  { id: 'admin', label: 'Admin', sublabel: 'Full system access' },
+];
 
 interface FormData {
   name: string;
@@ -8,6 +17,11 @@ interface FormData {
   role: string;
   additionalRoles?: string[];
   departmentId?: string;
+  departmentMemberships?: Array<{
+    departmentId: string;
+    accessProfileId: string;
+    isPrimary: boolean;
+  }>;
   active: boolean;
 }
 
@@ -15,6 +29,11 @@ interface Department {
   id: string;
   name: string;
   isDiscontinued?: boolean;
+}
+
+interface AccessProfileOption {
+  id: string;
+  name: string;
 }
 
 interface UserFormModalProps {
@@ -35,6 +54,7 @@ const UserFormModal: React.FC<UserFormModalProps> = ({
   isEditMode = false,
 }) => {
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [accessProfiles, setAccessProfiles] = useState<AccessProfileOption[]>([]);
   const [loadingDepts, setLoadingDepts] = useState(false);
 
   useEffect(() => {
@@ -42,8 +62,12 @@ const UserFormModal: React.FC<UserFormModalProps> = ({
       const fetchDepartments = async () => {
         try {
           setLoadingDepts(true);
-          const response = await api.get('/departments');
-          setDepartments(response.data || []);
+          const [departmentResponse, profileResponse] = await Promise.all([
+            api.get('/departments'),
+            api.get('/access-rights/profiles'),
+          ]);
+          setDepartments(departmentResponse.data || []);
+          setAccessProfiles(profileResponse.data || []);
         } catch (error) {
           console.error('Failed to fetch departments:', error);
         } finally {
@@ -58,7 +82,7 @@ const UserFormModal: React.FC<UserFormModalProps> = ({
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 backdrop-blur-sm">
-      <div className="bg-slate-800 rounded-lg shadow-xl p-6 w-full max-w-md border border-slate-700">
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-slate-700 bg-slate-800 p-6 shadow-xl">
         <h3 className="text-lg font-semibold mb-4 text-slate-100">
           {isEditMode ? 'Edit User' : 'Add New User'}
         </h3>
@@ -106,44 +130,104 @@ const UserFormModal: React.FC<UserFormModalProps> = ({
                   (Primary role - determines main access)
                 </span>
               </label>
-              <select
-                name="role"
+              <SearchableSelect
+                options={ROLE_OPTIONS}
                 value={formData.role}
-                onChange={onInputChange}
-                className="mt-1 block w-full bg-slate-700 border border-slate-600 rounded-md shadow-sm px-3 py-2 text-slate-100 focus:ring-cyan-500 focus:border-cyan-500"
-              >
-                <optgroup label="Task Management Roles">
-                  <option value="assignee">Assignee - Can be assigned tasks</option>
-                  <option value="creator">Creator - Can create and manage tasks</option>
-                  <option value="hod">HOD - Department Head (task approver)</option>
-                  <option value="cfo">CFO - Chief Financial Officer (task approver)</option>
-                </optgroup>
-                <optgroup label="System Roles">
-                  <option value="admin">Admin - Full system access</option>
-                </optgroup>
-              </select>
+                onChange={(value) =>
+                  onInputChange({ target: { name: 'role', value: value || '' } } as any)
+                }
+                placeholder="Search roles…"
+                inputClassName="mt-1 border-slate-600 bg-slate-700 text-slate-100"
+              />
               <p className="mt-1 text-xs text-slate-400">
                 💡 Tip: Cheque management roles (creator, director, accounts, approver, reception) are assigned in Cheque Workflow Templates, not here.
               </p>
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-300">Department</label>
-              <select
-                name="departmentId"
-                value={formData.departmentId || ''}
-                onChange={onInputChange}
-                className="mt-1 block w-full bg-slate-700 border border-slate-600 rounded-md shadow-sm px-3 py-2 text-slate-100 focus:ring-cyan-500 focus:border-cyan-500"
+              <SearchableSelect
+                options={departments
+                  .filter((department) => !department.isDiscontinued)
+                  .map((department) => ({ id: department.id, label: department.name }))}
+                value={formData.departmentId || null}
+                onChange={(value) =>
+                  onInputChange({ target: { name: 'departmentId', value: value || '' } } as any)
+                }
+                placeholder="Search departments…"
                 disabled={loadingDepts}
-              >
-                <option value="">No Department</option>
-                {departments
-                  .filter((dept) => !dept.isDiscontinued)
-                  .map((dept) => (
-                    <option key={dept.id} value={dept.id}>
-                      {dept.name}
-                    </option>
-                  ))}
-              </select>
+                inputClassName="mt-1 border-slate-600 bg-slate-700 text-slate-100"
+              />
+            </div>
+            <div className="border-t border-slate-700 pt-4">
+              <div className="mb-3 flex items-center justify-between">
+                <label className="block text-sm font-medium text-slate-300">Department Access</label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const memberships = formData.departmentMemberships || [];
+                    onInputChange({
+                      target: {
+                        name: 'departmentMemberships',
+                        value: [
+                          ...memberships,
+                          { departmentId: '', accessProfileId: '', isPrimary: false },
+                        ],
+                      },
+                    } as any);
+                  }}
+                  className="text-xs font-medium text-cyan-400 hover:text-cyan-300"
+                >
+                  + Add department
+                </button>
+              </div>
+              <div className="space-y-2">
+                {(formData.departmentMemberships || []).map((membership, index) => (
+                  <div key={`${membership.departmentId}-${index}`} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                    <SearchableSelect
+                      options={departments
+                        .filter((department) => !department.isDiscontinued)
+                        .map((department) => ({ id: department.id, label: department.name }))}
+                      value={membership.departmentId || null}
+                      onChange={(value) => {
+                        const memberships = [...(formData.departmentMemberships || [])];
+                        memberships[index] = {
+                          ...memberships[index],
+                          departmentId: value || '',
+                          isPrimary: value === formData.departmentId,
+                        };
+                        onInputChange({ target: { name: 'departmentMemberships', value: memberships } } as any);
+                      }}
+                      placeholder="Search departments…"
+                      inputClassName="border-slate-600 bg-slate-700 text-slate-100"
+                    />
+                    <SearchableSelect
+                      options={accessProfiles.map((profile) => ({ id: profile.id, label: profile.name }))}
+                      value={membership.accessProfileId || null}
+                      onChange={(value) => {
+                        const memberships = [...(formData.departmentMemberships || [])];
+                        memberships[index] = { ...memberships[index], accessProfileId: value || '' };
+                        onInputChange({ target: { name: 'departmentMemberships', value: memberships } } as any);
+                      }}
+                      placeholder="Search profiles…"
+                      inputClassName="border-slate-600 bg-slate-700 text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const memberships = (formData.departmentMemberships || []).filter((_, itemIndex) => itemIndex !== index);
+                        onInputChange({ target: { name: 'departmentMemberships', value: memberships } } as any);
+                      }}
+                      className="px-2 text-slate-400 hover:text-rose-400"
+                      aria-label="Remove department access"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+                {(formData.departmentMemberships || []).length === 0 && (
+                  <p className="text-xs text-slate-400">Add the primary department and any additional departments this user may access.</p>
+                )}
+              </div>
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-300 mb-2">
