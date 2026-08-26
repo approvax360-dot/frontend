@@ -123,8 +123,12 @@ function MeetingListRow({ meeting }: { meeting: MeetingLight }) {
 
 export default function MeetingListPage() {
   const { user, isAuthenticated } = useAuth();
-  const { projects } = useProjectStore();
+  const { projects, fetchProjects } = useProjectStore();
   const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    void fetchProjects();
+  }, [fetchProjects]);
 
   const bucket = searchParams.get('bucket') || '';
   const status = searchParams.get('status') || '';

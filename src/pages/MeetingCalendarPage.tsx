@@ -57,7 +57,7 @@ export default function MeetingCalendarPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { toasts, showToast, removeToast } = useToast();
-  const { projects } = useProjectStore();
+  const { projects, fetchProjects } = useProjectStore();
 
   const [view, setView] = useState<ViewMode>('month');
   const [anchor, setAnchor] = useState<Date>(new Date());
@@ -65,6 +65,10 @@ export default function MeetingCalendarPage() {
   const [respondingId, setRespondingId] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const { refetch: refetchSyncStatus } = useCalendarSyncQuery();
+
+  useEffect(() => {
+    void fetchProjects();
+  }, [fetchProjects]);
 
   useEffect(() => {
     const sync = searchParams.get('sync');

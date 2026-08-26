@@ -9,6 +9,7 @@ import FloatingChatButton from '../chat/FloatingChatButton';
 import ChatPanel from '../chat/ChatPanel';
 import BroadcastBanner from '../BroadcastBanner';
 import GlobalTaskSearch from './GlobalTaskSearch';
+import { useControlTowerPrefetch } from '../../hooks/useControlTowerPrefetch';
 
 interface AppShellProps {
   header?: ReactNode;
@@ -22,6 +23,7 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
   const location = useLocation();
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  useControlTowerPrefetch();
   const Content = () => <>{children ?? <Outlet />}</>;
 
   const handleLogout = () => {

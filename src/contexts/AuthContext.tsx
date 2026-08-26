@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User } from '../types';
 import api from '../services/api';
+import { clearPrefetchedControlTowerSnapshot } from '../utils/controlTowerPrefetch';
 
 interface AuthContextType {
   user: User | null;
@@ -117,6 +118,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToken(null);
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    clearPrefetchedControlTowerSnapshot();
   };
 
   const applySession = (nextToken: string, nextUser: User) => {

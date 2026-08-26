@@ -92,6 +92,10 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
   const [draftBlock, setDraftBlock] = useState<Partial<AgendaItem>>({ category: 'discussion', followUpRequired: false });
   const [actionDrafts, setActionDrafts] = useState<Map<string, Partial<AgendaItem>>>(new Map());
 
+  // Stable identity for list updates — prefer DB id so new local items don't collide
+  // with saved actions that share the same displayNumber (e.g. "1.1" vs itemNumber 101).
+  const itemKey = (it: AgendaItem) => (it.id ? `id:${it.id}` : `n:${String(it.itemNumber)}`);
+
   // Discussion blocks = parent agenda items (not action_items, no parent)
   const blocks = items.filter((it) => it.category !== 'action_item' && !it.parentAgendaItemId);
 
@@ -111,9 +115,21 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
       keys.forEach((k) => {
         if (!actionsByParent.has(k)) actionsByParent.set(k, []);
         const list = actionsByParent.get(k)!;
-        if (!list.some((x) => x === it)) list.push(it);
+        if (!list.some((x) => itemKey(x) === itemKey(it))) list.push(it);
       });
     });
+
+  const actionsForBlock = (block: AgendaItem): AgendaItem[] => {
+    const byId = block.id ? actionsByParent.get(block.id) || [] : [];
+    const byNum = actionsByParent.get(String(block.itemNumber)) || [];
+    // Merge both — newly added local actions only have parentItemNumber until save,
+    // while server-loaded actions are keyed by parentAgendaItemId.
+    const merged: AgendaItem[] = [];
+    for (const it of [...byId, ...byNum]) {
+      if (!merged.some((x) => itemKey(x) === itemKey(it))) merged.push(it);
+    }
+    return merged;
+  };
 
   const toggleMore = (key: string) => {
     const next = new Set(openMore);
@@ -121,33 +137,34 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
     setOpenMore(next);
   };
 
-  const updateItem = (itemNumber: string | number, field: keyof AgendaItem, value: any) => {
-    const target = String(itemNumber);
-    onItemsChange(
-      items.map((it) => {
-        const num = String(it.itemNumber);
-        const disp = it.displayNumber || num;
-        if (num === target || disp === target) return { ...it, [field]: value };
-        return it;
-      })
-    );
+  const updateItem = (key: string, field: keyof AgendaItem, value: any) => {
+    onItemsChange(items.map((it) => (itemKey(it) === key ? { ...it, [field]: value } : it)));
   };
 
-  const removeItem = (itemNumber: string | number) => {
-    const target = String(itemNumber);
+  const removeItem = (key: string) => {
+    const target = items.find((it) => itemKey(it) === key);
+    if (!target) return;
+
+    const targetNum = String(target.displayNumber || target.itemNumber);
     const remaining = items.filter((it) => {
-      const num = String(it.itemNumber);
-      const disp = it.displayNumber || num;
-      if (num === target || disp === target) return false;
-      if (disp.startsWith(`${target}.`)) return false;
-      if (it.parentItemNumber !== undefined && String(it.parentItemNumber) === target) return false;
+      if (itemKey(it) === key) return false;
+      // Drop children of a removed discussion block
+      if (target.category !== 'action_item' && !target.parentAgendaItemId) {
+        if (it.parentAgendaItemId && target.id && it.parentAgendaItemId === target.id) return false;
+        if (it.parentItemNumber !== undefined && String(it.parentItemNumber) === String(target.itemNumber)) {
+          return false;
+        }
+        const disp = String(it.displayNumber || it.itemNumber);
+        if (disp.startsWith(`${targetNum}.`)) return false;
+      }
       return true;
     });
+
     // Renumber blocks to keep clean 1, 2, 3 sequence
     const remainingBlocks = remaining.filter((it) => it.category !== 'action_item' && !it.parentAgendaItemId);
     const renumbered = remaining.map((it) => {
       if (it.category === 'action_item' || it.parentAgendaItemId) return it;
-      const idx = remainingBlocks.findIndex((b) => String(b.itemNumber) === String(it.itemNumber));
+      const idx = remainingBlocks.findIndex((b) => itemKey(b) === itemKey(it));
       return { ...it, itemNumber: idx + 1, displayNumber: String(idx + 1) };
     });
     onItemsChange(renumbered);
@@ -158,6 +175,7 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
     const itemNumber = String(blocks.length + 1);
     const newBlock: AgendaItem = {
       itemNumber,
+      displayNumber: itemNumber,
       title: draftBlock.title || '',
       description: draftBlock.description || '',
       category: (draftBlock.category as AgendaItem['category']) || 'discussion',
@@ -171,17 +189,20 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
     setAdding(false);
   };
 
-  const addAction = (parentItemNumber: string) => {
+  const addAction = (parent: AgendaItem) => {
+    const parentItemNumber = String(parent.itemNumber);
     const draft = actionDrafts.get(parentItemNumber);
     if (!draft?.title?.trim()) return;
-    const existing = actionsByParent.get(parentItemNumber) || [];
+    const existing = actionsForBlock(parent);
     const subNumber = `${parentItemNumber}.${existing.length + 1}`;
     const newAction: AgendaItem = {
       itemNumber: subNumber,
+      displayNumber: subNumber,
       title: draft.title || '',
       description: draft.description || '',
       category: 'action_item',
       parentItemNumber,
+      parentAgendaItemId: parent.id,
       assignedToId: draft.assignedToId,
       reportToId: draft.reportToId,
       dueDate: draft.dueDate,
@@ -203,12 +224,11 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
       )}
 
       {blocks.map((block) => {
-        const blockKey = String(block.itemNumber);
+        const blockKey = itemKey(block);
+        const parentNumKey = String(block.itemNumber);
         const moreOpen = openMore.has(blockKey);
-        const actionsById = block.id ? actionsByParent.get(block.id) || [] : [];
-        const actionsByNum = actionsByParent.get(blockKey) || [];
-        const actions = actionsById.length > 0 ? actionsById : actionsByNum;
-        const draft = actionDrafts.get(blockKey);
+        const actions = actionsForBlock(block);
+        const draft = actionDrafts.get(parentNumKey);
 
         return (
           <div
@@ -225,13 +245,13 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                     <input
                       type="text"
                       value={block.title}
-                      onChange={(e) => updateItem(block.itemNumber, 'title', e.target.value)}
+                      onChange={(e) => updateItem(blockKey, 'title', e.target.value)}
                       placeholder="Topic title"
                       className="flex-1 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
                     />
                     <select
                       value={block.category}
-                      onChange={(e) => updateItem(block.itemNumber, 'category', e.target.value)}
+                      onChange={(e) => updateItem(blockKey, 'category', e.target.value)}
                       className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
                     >
                       {BLOCK_CATEGORIES.map((c) => (
@@ -247,7 +267,7 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                     )}
                     <button
                       type="button"
-                      onClick={() => removeItem(block.displayNumber || block.itemNumber)}
+                      onClick={() => removeItem(blockKey)}
                       className="rounded-md p-2 text-red-600 transition hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
                       aria-label="Remove block"
                     >
@@ -258,7 +278,7 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                   </div>
                   <textarea
                     value={block.description || ''}
-                    onChange={(e) => updateItem(block.itemNumber, 'description', e.target.value)}
+                    onChange={(e) => updateItem(blockKey, 'description', e.target.value)}
                     rows={2}
                     placeholder="Discussion notes / context (optional)"
                     className="w-full resize-y rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
@@ -268,21 +288,21 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                       <input
                         type="text"
                         value={block.decision || ''}
-                        onChange={(e) => updateItem(block.itemNumber, 'decision', e.target.value)}
+                        onChange={(e) => updateItem(blockKey, 'decision', e.target.value)}
                         placeholder="Decision taken"
                         className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 sm:col-span-3"
                       />
                       <SearchableUserSelect
                         users={users}
                         value={block.decisionMakerId || null}
-                        onChange={(uid) => updateItem(block.itemNumber, 'decisionMakerId', uid || undefined)}
+                        onChange={(uid) => updateItem(blockKey, 'decisionMakerId', uid || undefined)}
                         placeholder="Decision maker"
                         className="text-sm"
                       />
                       <ModernCalendar
                         value={parseDateValue(block.decisionDate)}
                         onChange={(d) =>
-                          updateItem(block.itemNumber, 'decisionDate', d ? format(d, 'yyyy-MM-dd') : undefined)
+                          updateItem(blockKey, 'decisionDate', d ? format(d, 'yyyy-MM-dd') : undefined)
                         }
                         placeholder="Decision date"
                       />
@@ -303,7 +323,7 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                 <div className="space-y-2">
                   {actions.map((ai) => {
                     const r = computeReadiness(ai);
-                    const aiKey = String(ai.itemNumber);
+                    const aiKey = itemKey(ai);
                     const aiMoreOpen = openMore.has(`a:${aiKey}`);
                     return (
                       <div
@@ -317,7 +337,7 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                           <input
                             type="text"
                             value={ai.title}
-                            onChange={(e) => updateItem(ai.itemNumber, 'title', e.target.value)}
+                            onChange={(e) => updateItem(aiKey, 'title', e.target.value)}
                             placeholder="Action title"
                             className="min-w-[200px] flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
                           />
@@ -329,7 +349,7 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                           </span>
                           <button
                             type="button"
-                            onClick={() => removeItem(ai.displayNumber || ai.itemNumber)}
+                            onClick={() => removeItem(aiKey)}
                             className="rounded-md p-1.5 text-red-600 transition hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
                             aria-label="Remove action"
                           >
@@ -342,21 +362,21 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                           <SearchableUserSelect
                             users={users}
                             value={ai.assignedToId || null}
-                            onChange={(uid) => updateItem(ai.itemNumber, 'assignedToId', uid || undefined)}
+                            onChange={(uid) => updateItem(aiKey, 'assignedToId', uid || undefined)}
                             placeholder="Assignee *"
                             className="text-xs"
                           />
                           <ModernCalendar
                             value={parseDateValue(ai.dueDate)}
                             onChange={(d) =>
-                              updateItem(ai.itemNumber, 'dueDate', d ? format(d, 'yyyy-MM-dd') : undefined)
+                              updateItem(aiKey, 'dueDate', d ? format(d, 'yyyy-MM-dd') : undefined)
                             }
                             placeholder="Due date *"
                           />
                           <SearchableUserSelect
                             users={users}
                             value={ai.reportToId || null}
-                            onChange={(uid) => updateItem(ai.itemNumber, 'reportToId', uid || undefined)}
+                            onChange={(uid) => updateItem(aiKey, 'reportToId', uid || undefined)}
                             placeholder="Approver (Report To) *"
                             className="text-xs"
                           />
@@ -387,13 +407,13 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                             <textarea
                               rows={2}
                               value={ai.description || ''}
-                              onChange={(e) => updateItem(ai.itemNumber, 'description', e.target.value)}
+                              onChange={(e) => updateItem(aiKey, 'description', e.target.value)}
                               placeholder="Notes (optional)"
                               className="w-full resize-y rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
                             />
                             <select
                               value={ai.priority || ''}
-                              onChange={(e) => updateItem(ai.itemNumber, 'priority', e.target.value || undefined)}
+                              onChange={(e) => updateItem(aiKey, 'priority', e.target.value || undefined)}
                               className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
                             >
                               <option value="">Priority (optional)</option>
@@ -418,7 +438,7 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                     value={draft.title || ''}
                     onChange={(e) => {
                       const n = new Map(actionDrafts);
-                      n.set(blockKey, { ...draft, title: e.target.value });
+                      n.set(parentNumKey, { ...draft, title: e.target.value });
                       setActionDrafts(n);
                     }}
                     placeholder="Action title"
@@ -430,7 +450,7 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                       value={draft.assignedToId || null}
                       onChange={(uid) => {
                         const n = new Map(actionDrafts);
-                        n.set(blockKey, { ...draft, assignedToId: uid || undefined });
+                        n.set(parentNumKey, { ...draft, assignedToId: uid || undefined });
                         setActionDrafts(n);
                       }}
                       placeholder="Assignee *"
@@ -440,7 +460,7 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                       value={parseDateValue(draft.dueDate)}
                       onChange={(d) => {
                         const n = new Map(actionDrafts);
-                        n.set(blockKey, { ...draft, dueDate: d ? format(d, 'yyyy-MM-dd') : undefined });
+                        n.set(parentNumKey, { ...draft, dueDate: d ? format(d, 'yyyy-MM-dd') : undefined });
                         setActionDrafts(n);
                       }}
                       placeholder="Due date *"
@@ -450,7 +470,7 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                       value={draft.reportToId || null}
                       onChange={(uid) => {
                         const n = new Map(actionDrafts);
-                        n.set(blockKey, { ...draft, reportToId: uid || undefined });
+                        n.set(parentNumKey, { ...draft, reportToId: uid || undefined });
                         setActionDrafts(n);
                       }}
                       placeholder="Approver (Report To) *"
@@ -460,7 +480,7 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                   <div className="mt-2 flex gap-2">
                     <button
                       type="button"
-                      onClick={() => addAction(blockKey)}
+                      onClick={() => addAction(block)}
                       disabled={!draft.title?.trim()}
                       className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
@@ -470,7 +490,7 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                       type="button"
                       onClick={() => {
                         const n = new Map(actionDrafts);
-                        n.delete(blockKey);
+                        n.delete(parentNumKey);
                         setActionDrafts(n);
                       }}
                       className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300"
@@ -484,7 +504,7 @@ export default function DiscussionBlocks({ items, onItemsChange, users }: Props)
                   type="button"
                   onClick={() => {
                     const n = new Map(actionDrafts);
-                    n.set(blockKey, {});
+                    n.set(parentNumKey, {});
                     setActionDrafts(n);
                   }}
                   className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 transition hover:text-indigo-700 dark:text-indigo-400"

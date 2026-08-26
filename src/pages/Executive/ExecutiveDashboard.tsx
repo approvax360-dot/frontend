@@ -5,6 +5,10 @@ import OrgHealthKpiStrip from '../../components/executive/OrgHealthKpiStrip';
 import ConfidenceHeader from '../../components/executive/ConfidenceHeader';
 import SlaKpiCard from '../../components/executive/SlaKpiCard';
 import InsightsAccordion from '../../components/executive/InsightsAccordion';
+import {
+  getPrefetchedControlTowerSnapshot,
+  setPrefetchedControlTowerSnapshot,
+} from '../../utils/controlTowerPrefetch';
 
 // Code-split heavy panels so they're not in the initial JS bundle.
 const ExecutionFlowPanel = lazy(() => import('../../components/executive/ExecutionFlowPanel'));
@@ -144,7 +148,9 @@ const ExecutiveDashboard = () => {
   const [pendingDocs, setPendingDocs] = useState<PendingDocs | null>(null);
   const [departmentHealth, setDepartmentHealth] = useState<DepartmentHealth | null>(null);
   const [countsLoading, setCountsLoading] = useState(true);
+  const [countsRefreshing, setCountsRefreshing] = useState(false);
   const [departmentLoading, setDepartmentLoading] = useState(true);
+  const [departmentRefreshing, setDepartmentRefreshing] = useState(false);
 
   // Layer 2 — Executive Insights (lazy on first accordion expand)
   const [slaSummary, setSlaSummary] = useState<SlaSummary | null>(null);
@@ -167,6 +173,8 @@ const ExecutiveDashboard = () => {
   const [showDrillDown, setShowDrillDown] = useState(false);
 
   const mountedRef = useRef(true);
+  const hasCountsRef = useRef(false);
+  const hasDepartmentRef = useRef(false);
 
   // --- Fast KPI counts (single snapshot API) ---
   const applySnapshot = useCallback((snap: any) => {
@@ -195,33 +203,62 @@ const ExecutiveDashboard = () => {
       tasks: [],
     });
     setLastRefresh(new Date());
+    hasCountsRef.current = true;
     setCountsLoading(false);
-  }, []);
+    setCountsRefreshing(false);
+    if (user?.id && snap) {
+      setPrefetchedControlTowerSnapshot(user.id, snap);
+    }
+  }, [user?.id]);
 
-  const fetchSnapshot = useCallback(async () => {
+  const fetchSnapshot = useCallback(async (opts?: { soft?: boolean }) => {
+    const soft = Boolean(opts?.soft && hasCountsRef.current);
+    if (soft) {
+      setCountsRefreshing(true);
+    } else if (!hasCountsRef.current) {
+      setCountsLoading(true);
+    } else {
+      setCountsRefreshing(true);
+    }
     try {
       const res = await api.executive.getSnapshot();
       if (mountedRef.current) applySnapshot(res.data);
     } catch {
-      if (mountedRef.current) setCountsLoading(false);
+      if (mountedRef.current) {
+        setCountsLoading(false);
+        setCountsRefreshing(false);
+      }
     }
   }, [applySnapshot]);
 
   // --- Department health (independent, non-blocking) ---
-  const fetchDepartmentHealth = useCallback(async () => {
+  const fetchDepartmentHealth = useCallback(async (opts?: { soft?: boolean }) => {
+    const soft = Boolean(opts?.soft && hasDepartmentRef.current);
+    if (soft) {
+      setDepartmentRefreshing(true);
+    } else if (!hasDepartmentRef.current) {
+      setDepartmentLoading(true);
+    } else {
+      setDepartmentRefreshing(true);
+    }
     try {
       const res = await api.executive.getDepartmentHealth();
       if (mountedRef.current) {
         setDepartmentHealth(
           res.data ?? { departments: [], summary: { total: 0, good: 0, warning: 0, critical: 0 } }
         );
+        hasDepartmentRef.current = true;
       }
     } catch {
-      if (mountedRef.current) {
+      if (mountedRef.current && !hasDepartmentRef.current) {
         setDepartmentHealth({ departments: [], summary: { total: 0, good: 0, warning: 0, critical: 0 } });
+        hasDepartmentRef.current = true;
       }
     } finally {
-      if (mountedRef.current) setDepartmentLoading(false);
+      if (mountedRef.current) {
+        setDepartmentLoading(false);
+        setDepartmentRefreshing(false);
+      }
     }
   }, []);
 
@@ -311,12 +348,17 @@ const ExecutiveDashboard = () => {
     } catch { /* swallow */ }
   }, []);
 
-  // Initial load: snapshot + department health in parallel (independent render gates)
+  // Initial load: hydrate from background prefetch when available, then soft-refresh
   useEffect(() => {
     mountedRef.current = true;
-    setCountsLoading(true);
-    setDepartmentLoading(true);
-    fetchSnapshot();
+
+    const prefetched = user?.id ? getPrefetchedControlTowerSnapshot(user.id) : null;
+    if (prefetched) {
+      applySnapshot(prefetched);
+      fetchSnapshot({ soft: true });
+    } else {
+      fetchSnapshot();
+    }
     fetchDepartmentHealth();
 
     let intervalId: number | null = null;
@@ -324,8 +366,8 @@ const ExecutiveDashboard = () => {
       if (intervalId != null) return;
       intervalId = window.setInterval(() => {
         if (document.visibilityState === 'visible') {
-          fetchSnapshot();
-          fetchDepartmentHealth();
+          fetchSnapshot({ soft: true });
+          fetchDepartmentHealth({ soft: true });
           fetchRiskContext();
           if (insightsFetched.current) fetchInsights();
         }
@@ -352,7 +394,7 @@ const ExecutiveDashboard = () => {
       stopInterval();
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [fetchSnapshot, fetchDepartmentHealth, fetchInsights]);
+  }, [fetchSnapshot, fetchDepartmentHealth, fetchInsights, fetchRiskContext, applySnapshot, user?.id]);
 
   // Enrich risk alerts after KPI counts paint (non-blocking)
   useEffect(() => {
@@ -362,14 +404,12 @@ const ExecutiveDashboard = () => {
   }, [countsLoading, fetchRiskContext]);
 
   const handleManualRefresh = useCallback(() => {
-    setCountsLoading(true);
-    setDepartmentLoading(true);
     tier3Fetched.current = {};
     setResubmissionTasks(null);
     setUnacknowledgedReminders(null);
     setTasksNotTouched(null);
-    fetchSnapshot();
-    fetchDepartmentHealth();
+    fetchSnapshot({ soft: true });
+    fetchDepartmentHealth({ soft: true });
     fetchRiskContext();
     if (insightsFetched.current) {
       fetchInsights();
@@ -500,20 +540,20 @@ const ExecutiveDashboard = () => {
                 {lastRefresh && (
                   <> • Last updated: {lastRefresh.toLocaleTimeString()}</>
                 )}
-                {countsLoading && (
+                {(countsLoading || countsRefreshing || departmentRefreshing) && (
                   <span className="ml-2 inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400">
                     <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
-                    loading
+                    {countsLoading ? 'loading' : 'updating'}
                   </span>
                 )}
               </p>
             </div>
             <button
               onClick={handleManualRefresh}
-              disabled={countsLoading && departmentLoading}
+              disabled={countsLoading || countsRefreshing}
               className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 transition-colors hover:bg-slate-50 dark:hover:bg-slate-700/50 disabled:opacity-50 shadow-sm"
             >
-              <svg className={`h-4 w-4 ${countsLoading ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className={`h-4 w-4 ${countsLoading || countsRefreshing ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -637,10 +677,10 @@ const ExecutiveDashboard = () => {
           ) : null}
         </section>
 
-        {/* Risk Alerts */}
+        {/* Risk Alerts — paint with KPIs; do not wait on department health */}
         <section>
           <SectionHeader title="Risk Alerts" subtitle="Exceptions that need immediate review" />
-          {!countsLoading && !departmentLoading ? (
+          {!countsLoading ? (
             <Suspense fallback={<PanelSkeleton height="h-64" />}>
               <RiskAlertsPanel
                 openBeyondSla={openBeyondSla}

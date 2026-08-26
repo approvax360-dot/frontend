@@ -59,7 +59,7 @@ const CreateMOMPage = () => {
   const { id: documentId } = useParams<{ id?: string }>();
   const [searchParams] = useSearchParams();
   const isEditMode = !!documentId;
-  const { projects, selectedProjectId } = useProjectStore();
+  const { projects, selectedProjectId, fetchProjects } = useProjectStore();
 
   const [loading, setLoading] = useState(false);
   const [loadingDocument, setLoadingDocument] = useState(false);
@@ -125,6 +125,12 @@ const CreateMOMPage = () => {
   const isSeriesInstance = !isEditMode && !!continuation.parentMeetingId;
 
   // ---------- Boot data ----------
+  useEffect(() => {
+    // Meeting create/edit does not go through DocumentsPage, so projects must be
+    // loaded here — otherwise the Project dropdown only has the synthetic "all" entry.
+    void fetchProjects();
+  }, [fetchProjects]);
+
   useEffect(() => {
     (async () => {
       try {
@@ -696,6 +702,11 @@ const CreateMOMPage = () => {
                         </option>
                       ))}
                     </select>
+                    {projects.filter((p) => p.id !== 'all').length === 0 && (
+                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                        No projects available. Create one from the Workspaces sidebar first.
+                      </p>
+                    )}
                     {showError('projectId') && <p className="mt-1 text-xs text-red-600">{errors.projectId}</p>}
                   </div>
                   <div>

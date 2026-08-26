@@ -397,80 +397,28 @@ export const TaskForm: React.FC<TaskFormProps> = ({
       );
     }, [formData, checklistItems.length, selectedFiles.length, initialComment, onDirtyChange]);
 
-    // Auto-populate project and folder from sidebar selection
+    // Prefill project/folder from sidebar on create only.
+    // Do NOT clear the form when the sidebar is on "All Tasks" — that is a list
+    // filter, not a form instruction. Clearing here made project selection impossible:
+    // user picks a project → effect re-runs (formData.projectId in deps) → wiped.
     useEffect(() => {
-        // Only auto-populate if form doesn't already have values and no initialData
-        if (!initialData?.projectId && !initialData?.folderId) {
-            if (selectedProjectId === 'all') {
-                // Clear project/folder when "All Tasks" is selected
-                setFormData(prev => ({
-                    ...prev,
-                    projectId: '',
-                    folderId: '',
-                }));
-            } else if (selectedFolderId && !formData.folderId) {
-                // When folder is selected, both projectId and folderId are set in store
-                setFormData(prev => ({
-                    ...prev,
-                    projectId: selectedProjectId && selectedProjectId !== 'all' ? selectedProjectId : prev.projectId,
-                    folderId: selectedFolderId,
-                }));
-            } else if (selectedProjectId && selectedProjectId !== 'all' && !formData.projectId && !selectedFolderId) {
-                // Only set project if no folder is selected (folder implies project)
-                setFormData(prev => ({
-                    ...prev,
-                    projectId: selectedProjectId,
-                }));
-            }
+        if (isEdit) return;
+        if (initialData?.projectId || initialData?.folderId) return;
+        if (!selectedProjectId || selectedProjectId === 'all') return;
+
+        if (selectedFolderId) {
+            setFormData((prev) => ({
+                ...prev,
+                projectId: selectedProjectId,
+                folderId: selectedFolderId,
+            }));
+        } else {
+            setFormData((prev) => {
+                if (prev.projectId) return prev; // keep an already-chosen project
+                return { ...prev, projectId: selectedProjectId };
+            });
         }
-    }, [selectedFolderId, selectedProjectId, initialData?.folderId, initialData?.projectId]);
-
-    // Click outside to collapse forms
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            // Collapse recurrence if clicking outside
-            if (recurrenceRef.current && !recurrenceRef.current.contains(event.target as Node)) {
-                if (recurrence.type !== 'none') {
-                    // Only collapse if form is empty (no meaningful data)
-                    const hasData = recurrence.interval > 1 || 
-                                   recurrence.durationDays || 
-                                   recurrence.weekdays.length > 0 ||
-                                   recurrence.ends !== 'never' ||
-                                   recurrence.endDate !== null;
-                    if (!hasData) {
-                        setRecurrence((prev) => ({ ...prev, type: 'none' }));
-                    }
-                }
-            }
-            
-            // Collapse reminder if clicking outside
-            if (reminderRef.current && !reminderRef.current.contains(event.target as Node)) {
-                if (reminder.type !== 'none') {
-                    // Only collapse if form is empty (no meaningful data)
-                    const hasData = reminder.frequency > 1 || 
-                                   reminder.weekdays.length > 0 ||
-                                   reminder.monthlyDay !== 1 ||
-                                   reminder.startDate !== null ||
-                                   reminder.endDate !== null;
-                    if (!hasData) {
-                        setReminder({
-                            type: 'none',
-                            frequency: 1,
-                            weekdays: [],
-                            monthlyDay: 1,
-                            startDate: null,
-                            endDate: null,
-                        });
-                    }
-                }
-            }
-        };
-
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => {
-            document.removeEventListener('mousedown', handleClickOutside);
-        };
-    }, [recurrence, reminder]);
+    }, [isEdit, selectedFolderId, selectedProjectId, initialData?.folderId, initialData?.projectId]);
 
     // Fetch folders when project is selected
     useEffect(() => {
@@ -1028,6 +976,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          setSchedulingOpen(true);
                           setReminder((prev) => ({ ...prev, type: 'none' }));
                           setRecurrence((prev) => ({ ...prev, type: 'daily' }));
                         }}
