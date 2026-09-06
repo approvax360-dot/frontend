@@ -73,6 +73,12 @@ const ICONS: Record<string, () => JSX.Element> = {
       <path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4 12.5-12.5z" />
     </Svg>
   ),
+  notes: () => (
+    <Svg>
+      <path d="M7 3h8l4 4v14H7a2 2 0 01-2-2V5a2 2 0 012-2z" />
+      <path d="M15 3v5h5M9 12h6M9 16h4" />
+    </Svg>
+  ),
   upload: () => (
     <Svg>
       <path d="M12 3v12M7 8l5-5 5 5M5 21h14" />

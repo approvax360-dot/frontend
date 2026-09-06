@@ -46,6 +46,7 @@ import InfoDeskInbox from '../pages/InfoDesk/InfoDeskInbox';
 import InfoDeskDetail from '../pages/InfoDesk/InfoDeskDetail';
 import CreateInfoDesk from '../pages/InfoDesk/CreateInfoDesk';
 import InfoDeskTracking from '../pages/InfoDesk/InfoDeskTracking';
+import NotesWorkspacePage from '../pages/Notes/NotesWorkspacePage';
 import SuperAdminDashboard from '../pages/SuperAdmin/Dashboard';
 import Organizations from '../pages/SuperAdmin/Organizations';
 import OrganizationDetail from '../pages/SuperAdmin/OrganizationDetail';
@@ -349,6 +350,8 @@ const EagleEyeApp = () => {
           <Route path="/infodesk/:id/edit" element={<CreateInfoDesk />} />
           <Route path="/infodesk/:id/tracking" element={<InfoDeskTracking />} />
           <Route path="/infodesk/:id" element={<InfoDeskDetail />} />
+          <Route path="/notes" element={<NotesWorkspacePage />} />
+          <Route path="/notes/:id" element={<NotesWorkspacePage />} />
           {/* Super Admin Routes */}
           <Route
             path="/super-admin"

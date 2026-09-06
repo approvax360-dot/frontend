@@ -41,7 +41,9 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
   };
 
   const isFullBleedWorkspace =
-    location.pathname === '/workspace' || location.pathname.startsWith('/workspace/');
+    location.pathname === '/workspace' ||
+    location.pathname.startsWith('/workspace/') ||
+    location.pathname.startsWith('/notes');
 
   return (
     <div className="min-h-screen bg-surface text-ink-primary transition-colors duration-fast">

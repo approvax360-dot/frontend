@@ -41,6 +41,17 @@ export const sidebarConfig = {
       ],
     },
     {
+      id: 'notes',
+      name: 'Notes',
+      icon: 'notes',
+      defaultPath: '/notes',
+      defaultExpanded: true,
+      group: 'work',
+      items: [
+        { name: 'All Notes', path: '/notes', icon: 'notes' },
+      ],
+    },
+    {
       id: 'tasks',
       name: 'Tasks',
       icon: 'tasks',

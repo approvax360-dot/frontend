@@ -207,6 +207,16 @@ const api = {
     remindPending: (id: string) => api.post(`/infodesk/${id}/remind`),
   },
 
+  notes: {
+    list: () => api.get('/notes'),
+    get: (id: string) => api.get(`/notes/${id}`),
+    create: (title?: string) => api.post('/notes', { title: title ?? '' }),
+    update: (id: string, data: { title?: string; items?: unknown[] }) => api.patch(`/notes/${id}`, data),
+    delete: (id: string) => api.delete(`/notes/${id}`),
+    updateItem: (noteId: string, itemId: string, data: Record<string, unknown>) =>
+      api.patch(`/notes/${noteId}/items/${itemId}`, data),
+  },
+
   // ERNE APIs
   erne: {
     // Original single-shot endpoints
