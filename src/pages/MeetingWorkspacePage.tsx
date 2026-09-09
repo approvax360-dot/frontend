@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
+import { format } from 'date-fns';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from 'react-query';
 import api from '../services/api';
 import {
   useMeetingWorkspaceQuery,
   type MeetingWorkspaceState,
+  type WorkspaceAgendaItem,
 } from '../hooks/useMeetingWorkspaceQuery';
+import type { ActionEditDraft } from '../components/meeting/ActionEditRow';
 import { useToast } from '../hooks/useToast';
 import ToastContainer from '../components/ToastContainer';
 import DetailPageSkeleton from '../components/detail/DetailPageSkeleton';
@@ -66,8 +69,17 @@ export default function MeetingWorkspacePage() {
   const [suggestText, setSuggestText] = useState('');
   const [comment, setComment] = useState('');
   const [commentBusy, setCommentBusy] = useState(false);
+  const [editingActionId, setEditingActionId] = useState<string | null>(null);
+  const [actionEditDraft, setActionEditDraft] = useState<ActionEditDraft | null>(null);
+  const [savingActionEdit, setSavingActionEdit] = useState(false);
 
   const refresh = () => queryClient.invalidateQueries(['meeting-workspace', id]);
+
+  const { data: users = [] } = useQuery<Array<{ id: string; name: string; email: string }>>(
+    ['users'],
+    async () => (await api.get('/users')).data,
+    { enabled: !!id && data?.state === 'prepare' && data?.permissions.canEdit, staleTime: 5 * 60_000 },
+  );
 
   const run = async (key: string, fn: () => Promise<void>) => {
     if (busy) return;
@@ -133,6 +145,59 @@ export default function MeetingWorkspacePage() {
       showToast(`Tasks: ${created} created, ${skipped} skipped`, created > 0 ? 'success' : 'info');
       refresh();
     });
+
+  const startEditAction = (action: WorkspaceAgendaItem) => {
+    setEditingActionId(action.id);
+    setActionEditDraft({
+      title: action.title,
+      assignedToId: action.assignedTo?.id || '',
+      reportToId: action.reportTo?.id || '',
+      dueDate: action.dueDate ? new Date(action.dueDate) : null,
+      priority: action.priority || '',
+    });
+  };
+
+  const cancelEditAction = () => {
+    setEditingActionId(null);
+    setActionEditDraft(null);
+  };
+
+  const saveActionEdit = async () => {
+    if (!editingActionId || !actionEditDraft || !actionEditDraft.title.trim()) return;
+    setSavingActionEdit(true);
+    try {
+      await api.patch(`/documents/session-actions/${editingActionId}`, {
+        title: actionEditDraft.title.trim(),
+        assignedToId: actionEditDraft.assignedToId || null,
+        reportToId: actionEditDraft.reportToId || null,
+        dueDate: actionEditDraft.dueDate ? format(actionEditDraft.dueDate, 'yyyy-MM-dd') : null,
+        priority: actionEditDraft.priority || null,
+      });
+      setEditingActionId(null);
+      setActionEditDraft(null);
+      showToast('Action updated', 'success');
+      refresh();
+    } catch (err: any) {
+      showToast(err.response?.data?.error || 'Failed to update action item', 'error');
+    } finally {
+      setSavingActionEdit(false);
+    }
+  };
+
+  const deleteAction = async (actionId: string) => {
+    if (!window.confirm('Remove this action item?')) return;
+    try {
+      await api.delete(`/documents/session-actions/${actionId}`);
+      if (editingActionId === actionId) {
+        setEditingActionId(null);
+        setActionEditDraft(null);
+      }
+      showToast('Action removed', 'success');
+      refresh();
+    } catch (err: any) {
+      showToast(err.response?.data?.error || 'Failed to remove action item', 'error');
+    }
+  };
 
   const handleAddComment = async (value: string) => {
     if (!value.trim() || !id) return;
@@ -263,6 +328,15 @@ export default function MeetingWorkspacePage() {
               </button>
             ) : undefined
           }
+          users={users}
+          editingActionId={editingActionId}
+          actionEditDraft={actionEditDraft}
+          savingActionEdit={savingActionEdit}
+          onStartEditAction={startEditAction}
+          onActionEditChange={setActionEditDraft}
+          onSaveActionEdit={() => void saveActionEdit()}
+          onCancelActionEdit={cancelEditAction}
+          onDeleteAction={(actionId) => void deleteAction(actionId)}
         />
       </>
     );

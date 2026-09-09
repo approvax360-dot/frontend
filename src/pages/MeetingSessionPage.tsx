@@ -26,6 +26,7 @@ import CarriedForwardSection, {
   isCarriedOrContainer,
 } from '../components/mom/CarriedForwardSection';
 import type { ActionDraft } from '../components/meeting/ActionCapture';
+import type { ActionEditDraft } from '../components/meeting/ActionEditRow';
 import {
   recentDecisions,
   type ParkingLotItem,
@@ -95,6 +96,21 @@ const emptyActionDraft = (): ActionDraft => ({
   dueDate: null,
 });
 
+const parseDateValue = (value: string | null | undefined): Date | null => {
+  if (!value) return null;
+  const dt = new Date(value);
+  if (isNaN(dt.getTime())) return null;
+  return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), 0, 0, 0, 0);
+};
+
+const draftFromAction = (action: AgendaItemRow): ActionEditDraft => ({
+  title: action.title,
+  assignedToId: action.assignedToId || '',
+  reportToId: action.reportToId || '',
+  dueDate: parseDateValue(action.dueDate),
+  priority: action.priority || '',
+});
+
 function draftsFromDocument(items: AgendaItemRow[]): Record<string, TopicDraft> {
   const out: Record<string, TopicDraft> = {};
   for (const item of items) {
@@ -131,6 +147,10 @@ export default function MeetingSessionPage() {
   const [addingParking, setAddingParking] = useState(false);
   const [promotingId, setPromotingId] = useState<string | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [showParkingLot, setShowParkingLot] = useState(false);
+  const [editingActionId, setEditingActionId] = useState<string | null>(null);
+  const [actionEditDraft, setActionEditDraft] = useState<ActionEditDraft | null>(null);
+  const [savingActionEdit, setSavingActionEdit] = useState(false);
 
   const notesRef = useRef<HTMLTextAreaElement | null>(null);
   const decisionRef = useRef<HTMLInputElement | null>(null);
@@ -308,6 +328,67 @@ export default function MeetingSessionPage() {
     }
   };
 
+  const startEditAction = useCallback((action: AgendaItemRow) => {
+    setEditingActionId(action.id);
+    setActionEditDraft(draftFromAction(action));
+  }, []);
+
+  const cancelEditAction = useCallback(() => {
+    setEditingActionId(null);
+    setActionEditDraft(null);
+  }, []);
+
+  const saveActionEdit = useCallback(async () => {
+    if (!editingActionId || !actionEditDraft || !actionEditDraft.title.trim()) return;
+    setSavingActionEdit(true);
+    try {
+      const res = await api.patch(`/documents/session-actions/${editingActionId}`, {
+        title: actionEditDraft.title.trim(),
+        assignedToId: actionEditDraft.assignedToId || null,
+        reportToId: actionEditDraft.reportToId || null,
+        dueDate: actionEditDraft.dueDate ? format(actionEditDraft.dueDate, 'yyyy-MM-dd') : null,
+        priority: actionEditDraft.priority || null,
+      });
+      setDocument((prev) =>
+        prev
+          ? {
+              ...prev,
+              agendaItems: prev.agendaItems.map((a) => (a.id === editingActionId ? { ...a, ...res.data } : a)),
+            }
+          : prev,
+      );
+      setEditingActionId(null);
+      setActionEditDraft(null);
+      showToast('Action updated', 'success');
+      void refreshSessionState();
+    } catch {
+      showToast('Failed to update action item', 'error');
+    } finally {
+      setSavingActionEdit(false);
+    }
+  }, [editingActionId, actionEditDraft, showToast, refreshSessionState]);
+
+  const deleteAction = useCallback(
+    async (actionId: string) => {
+      if (!window.confirm('Remove this action item?')) return;
+      try {
+        await api.delete(`/documents/session-actions/${actionId}`);
+        setDocument((prev) =>
+          prev ? { ...prev, agendaItems: prev.agendaItems.filter((a) => a.id !== actionId) } : prev,
+        );
+        if (editingActionId === actionId) {
+          setEditingActionId(null);
+          setActionEditDraft(null);
+        }
+        showToast('Action removed', 'success');
+        void refreshSessionState();
+      } catch (err: any) {
+        showToast(err.response?.data?.error || 'Failed to remove action item', 'error');
+      }
+    },
+    [editingActionId, showToast, refreshSessionState],
+  );
+
   const addTopic = async () => {
     if (!newTopicTitle.trim() || !id) return;
     setAddingTopic(true);
@@ -394,6 +475,11 @@ export default function MeetingSessionPage() {
     }
   };
 
+  const openParkingLot = useCallback(() => {
+    setShowParkingLot(true);
+    requestAnimationFrame(() => parkingInputRef.current?.focus());
+  }, []);
+
   const insertDecisionReference = (text: string) => {
     if (!activeDraft) return;
     const prefix = activeDraft.discussionNotes.trim();
@@ -470,7 +556,7 @@ export default function MeetingSessionPage() {
         label: 'Parking lot',
         shortcut: 'P',
         keywords: 'defer later',
-        onSelect: () => parkingInputRef.current?.focus(),
+        onSelect: () => openParkingLot(),
       },
       {
         id: 'discussed',
@@ -506,7 +592,7 @@ export default function MeetingSessionPage() {
       });
     });
     return cmds;
-  }, [discussionBlocks, id, navigate, toggleDiscussed, goToTopic]);
+  }, [discussionBlocks, id, navigate, toggleDiscussed, goToTopic, openParkingLot]);
 
   useMeetingKeyboard({
     enabled: !finishWarnings && discussionBlocks.length > 0,
@@ -517,7 +603,7 @@ export default function MeetingSessionPage() {
     onFocusAction: () => actionTitleRef.current?.focus(),
     onFocusDecision: () => decisionRef.current?.focus(),
     onFocusNewTopic: () => topicInputRef.current?.focus(),
-    onFocusParking: () => parkingInputRef.current?.focus(),
+    onFocusParking: () => openParkingLot(),
     onShowShortcuts: () => setShowShortcuts(true),
     onOpenCommandPalette: () => setShowCommandPalette(true),
     onSaveAndNext: async () => {
@@ -572,7 +658,7 @@ export default function MeetingSessionPage() {
         onFocusAction={() => actionTitleRef.current?.focus()}
         onFocusDecision={() => decisionRef.current?.focus()}
         onFocusNewTopic={() => topicInputRef.current?.focus()}
-        onFocusParking={() => parkingInputRef.current?.focus()}
+        onFocusParking={() => openParkingLot()}
         onShowShortcuts={() => setShowShortcuts(true)}
       />
 
@@ -584,15 +670,6 @@ export default function MeetingSessionPage() {
 
         <MeetingTimelinePeek events={sessionEvents} />
 
-        <ParkingLotPanel
-          items={parkingLotItems}
-          adding={addingParking}
-          promotingId={promotingId}
-          inputRef={parkingInputRef}
-          onAdd={(title) => void addParkingItem(title)}
-          onRemove={(itemId) => void removeParkingItem(itemId)}
-          onPromote={(itemId) => void promoteParkingItem(itemId)}
-        />
         {(carriedItems.length > 0 || id) && (
           <div>
             <button
@@ -638,6 +715,9 @@ export default function MeetingSessionPage() {
             actions={actionsByParent.get(activeBlock.id) || []}
             users={users}
             actionDraft={actionDraft}
+            editingActionId={editingActionId}
+            actionEditDraft={actionEditDraft}
+            savingActionEdit={savingActionEdit}
             notesRef={notesRef}
             decisionRef={decisionRef}
             actionTitleRef={actionTitleRef}
@@ -648,6 +728,11 @@ export default function MeetingSessionPage() {
             onDecisionBlur={() => void saveActiveNotes()}
             onActionDraftChange={setActionDraft}
             onAddAction={() => void addAction()}
+            onStartEditAction={(action) => startEditAction(action as AgendaItemRow)}
+            onActionEditChange={setActionEditDraft}
+            onSaveActionEdit={() => void saveActionEdit()}
+            onCancelActionEdit={cancelEditAction}
+            onDeleteAction={(actionId) => void deleteAction(actionId)}
           />
         ) : (
           <div className="rounded-xl border border-dashed border-slate-200 px-6 py-12 text-center dark:border-slate-700">
@@ -671,6 +756,33 @@ export default function MeetingSessionPage() {
               />
             );
           })}
+        </div>
+
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowParkingLot((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-300"
+          >
+            {showParkingLot ? 'Hide' : 'Show'} parking lot
+            {parkingLotItems.length > 0 ? ` (${parkingLotItems.length})` : ''}
+            <kbd className="hidden rounded border border-amber-200 px-1 text-[10px] font-normal text-amber-500 sm:inline dark:border-amber-800">
+              P
+            </kbd>
+          </button>
+          {showParkingLot && (
+            <div className="mt-3">
+              <ParkingLotPanel
+                items={parkingLotItems}
+                adding={addingParking}
+                promotingId={promotingId}
+                inputRef={parkingInputRef}
+                onAdd={(title) => void addParkingItem(title)}
+                onRemove={(itemId) => void removeParkingItem(itemId)}
+                onPromote={(itemId) => void promoteParkingItem(itemId)}
+              />
+            </div>
+          )}
         </div>
 
         <NewTopicCapture

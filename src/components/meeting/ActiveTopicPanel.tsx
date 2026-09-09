@@ -3,14 +3,19 @@ import { cn } from '../../lib/cn';
 import SectionLabel from '../detail/SectionLabel';
 import { detailPage } from '../detail/styles';
 import ActionCapture, { ActionDraft, formatActionMeta } from './ActionCapture';
+import ActionEditRow, { ActionEditDraft } from './ActionEditRow';
 import DecisionCapture from './DecisionCapture';
 
 interface SessionAction {
   id: string;
   title: string;
   isCarriedForward?: boolean;
+  assignedToId?: string | null;
   assignedTo?: { name: string } | null;
+  reportToId?: string | null;
   dueDate?: string | null;
+  priority?: string | null;
+  taskId?: string | null;
 }
 
 export interface ActiveTopicPanelProps {
@@ -25,6 +30,9 @@ export interface ActiveTopicPanelProps {
   actions: SessionAction[];
   users: Array<{ id: string; name: string; email: string }>;
   actionDraft: ActionDraft;
+  editingActionId?: string | null;
+  actionEditDraft?: ActionEditDraft | null;
+  savingActionEdit?: boolean;
   notesRef?: RefObject<HTMLTextAreaElement | null>;
   decisionRef?: RefObject<HTMLInputElement | null>;
   actionTitleRef?: RefObject<HTMLInputElement | null>;
@@ -35,6 +43,11 @@ export interface ActiveTopicPanelProps {
   onDecisionBlur: () => void;
   onActionDraftChange: (draft: ActionDraft) => void;
   onAddAction: () => void;
+  onStartEditAction?: (action: SessionAction) => void;
+  onActionEditChange?: (draft: ActionEditDraft) => void;
+  onSaveActionEdit?: () => void;
+  onCancelActionEdit?: () => void;
+  onDeleteAction?: (actionId: string) => void;
 }
 
 export default function ActiveTopicPanel({
@@ -49,6 +62,9 @@ export default function ActiveTopicPanel({
   actions,
   users,
   actionDraft,
+  editingActionId,
+  actionEditDraft,
+  savingActionEdit,
   notesRef,
   decisionRef,
   actionTitleRef,
@@ -59,6 +75,11 @@ export default function ActiveTopicPanel({
   onDecisionBlur,
   onActionDraftChange,
   onAddAction,
+  onStartEditAction,
+  onActionEditChange,
+  onSaveActionEdit,
+  onCancelActionEdit,
+  onDeleteAction,
 }: ActiveTopicPanelProps) {
   return (
     <section className="rounded-xl border border-slate-200 bg-white px-4 py-5 sm:px-6 sm:py-6 dark:border-slate-700 dark:bg-slate-900/40">
@@ -109,20 +130,56 @@ export default function ActiveTopicPanel({
 
           {actions.length > 0 && (
             <ul className="mt-4 space-y-2 border-t border-slate-100 pt-4 dark:border-slate-800">
-              {actions.map((action) => (
-                <li
-                  key={action.id}
-                  className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm text-slate-700 dark:text-slate-200"
-                >
-                  <span className="text-slate-400">→</span>
-                  <span className="font-medium">{action.title}</span>
-                  {formatActionMeta(action.assignedTo?.name, action.dueDate) && (
-                    <span className="text-xs text-slate-400">
-                      {formatActionMeta(action.assignedTo?.name, action.dueDate)}
-                    </span>
-                  )}
-                </li>
-              ))}
+              {actions.map((action) =>
+                editingActionId === action.id && actionEditDraft ? (
+                  <li key={action.id}>
+                    <ActionEditRow
+                      users={users}
+                      draft={actionEditDraft}
+                      saving={savingActionEdit}
+                      onChange={(d) => onActionEditChange?.(d)}
+                      onSave={() => onSaveActionEdit?.()}
+                      onCancel={() => onCancelActionEdit?.()}
+                    />
+                  </li>
+                ) : (
+                  <li
+                    key={action.id}
+                    className="group flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm text-slate-700 dark:text-slate-200"
+                  >
+                    <span className="text-slate-400">→</span>
+                    <span className="font-medium">{action.title}</span>
+                    {formatActionMeta(action.assignedTo?.name, action.dueDate) && (
+                      <span className="text-xs text-slate-400">
+                        {formatActionMeta(action.assignedTo?.name, action.dueDate)}
+                      </span>
+                    )}
+                    {action.taskId && (
+                      <span className="text-[10px] font-medium uppercase tracking-wide text-indigo-500 dark:text-indigo-400">
+                        Task created
+                      </span>
+                    )}
+                    {onStartEditAction && (
+                      <button
+                        type="button"
+                        onClick={() => onStartEditAction(action)}
+                        className="ml-auto text-xs font-medium text-slate-400 opacity-0 transition-opacity hover:text-indigo-600 group-hover:opacity-100 dark:hover:text-indigo-400"
+                      >
+                        Edit
+                      </button>
+                    )}
+                    {onDeleteAction && !action.taskId && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteAction(action.id)}
+                        className="text-xs font-medium text-slate-400 opacity-0 transition-opacity hover:text-red-600 group-hover:opacity-100 dark:hover:text-red-400"
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </li>
+                ),
+              )}
             </ul>
           )}
 
