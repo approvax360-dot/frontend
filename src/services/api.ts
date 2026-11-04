@@ -188,6 +188,18 @@ const api = {
 
   momentum: {
     getSummary: () => api.get('/momentum/me'),
+    getActivity: (params: {
+      from?: string;
+      to?: string;
+      scope?: 'me' | 'org' | 'user';
+      userId?: string;
+    }) =>
+      api.get('/momentum/activity', { params }),
+    getConfig: () => api.get('/momentum/config'),
+    updateConfig: (data: Record<string, unknown>) => api.put('/momentum/config', data),
+    resetConfig: (note?: string) => api.post('/momentum/config/reset', note ? { note } : {}),
+    getConfigHistory: (limit = 20) => api.get(`/momentum/config/history?limit=${limit}`),
+    reconcileAwards: () => api.post('/momentum/awards/reconcile'),
   },
 
   myRhythm: {

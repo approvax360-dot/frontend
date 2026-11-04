@@ -13,6 +13,8 @@ import SignalCompositionChart from '../../components/rhythm/SignalCompositionCha
 import ConsistencyIndicator from '../../components/rhythm/ConsistencyIndicator';
 import PersonalBacklogTrend from '../../components/rhythm/PersonalBacklogTrend';
 import LoopClosureRate from '../../components/rhythm/LoopClosureRate';
+import MomentumPanel, { MomentumSummary } from '../../components/momentum/MomentumPanel';
+import ExecutionActivityPanel from '../../components/momentum/ExecutionActivityPanel';
 
 interface SlaSummary {
   systemHealth: string;
@@ -130,6 +132,8 @@ const UserDashboard = () => {
   const [unacknowledgedReminders, setUnacknowledgedReminders] = useState<{ items: any[]; maxDaysSince: number } | null>(null);
   const [tasksNotTouched, setTasksNotTouched] = useState<any[] | null>(null);
   const [rhythm, setRhythm] = useState<RhythmData | null>(null);
+  const [momentum, setMomentum] = useState<MomentumSummary | null>(null);
+  const [momentumLoading, setMomentumLoading] = useState(true);
   const [drillDownData, setDrillDownData] = useState<DrillDownData | null>(null);
   const [showDrillDown, setShowDrillDown] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
@@ -137,6 +141,7 @@ const UserDashboard = () => {
   const fetchAllData = async () => {
     try {
       setLoading(true);
+      setMomentumLoading(true);
 
       const results = await Promise.allSettled([
         api.myRhythm.getDashboard(),
@@ -148,6 +153,7 @@ const UserDashboard = () => {
         api.userDashboard.getResubmissionTasks(),
         api.userDashboard.getUnacknowledgedReminders(),
         api.userDashboard.getTasksNotTouched(),
+        api.momentum.getSummary(),
       ]);
 
       const [
@@ -160,6 +166,7 @@ const UserDashboard = () => {
         resubmissionRes,
         unacknowledgedRes,
         notTouchedRes,
+        momentumRes,
       ] = results;
 
       setRhythm(rhythmRes.status === 'fulfilled' ? rhythmRes.value.data : null);
@@ -175,11 +182,13 @@ const UserDashboard = () => {
           : { items: [], maxDaysSince: 0 }
       );
       setTasksNotTouched(notTouchedRes.status === 'fulfilled' ? notTouchedRes.value.data?.items || [] : []);
+      setMomentum(momentumRes.status === 'fulfilled' ? momentumRes.value.data : null);
       setLastRefresh(new Date());
     } catch (error: any) {
       console.error('Failed to fetch dashboard:', error);
     } finally {
       setLoading(false);
+      setMomentumLoading(false);
     }
   };
 
@@ -271,6 +280,16 @@ const UserDashboard = () => {
         {/* ─── Reflection Layer ─────────────────────────── */}
         <div className="mb-8">
           <ReflectionCard data={rhythm?.reflection ?? null} />
+        </div>
+
+        {/* ─── Momentum OS (private execution intelligence) ─ */}
+        <div className="mb-8 space-y-6">
+          <MomentumPanel summary={momentum} loading={momentumLoading && !momentum} />
+          <ExecutionActivityPanel
+            defaultScope="me"
+            title="My execution activity"
+            subtitle="Created, commented, completed, approved — with every positive and negative point in the period"
+          />
         </div>
 
         {/* ─── Rhythm Layer ─────────────────────────────── */}

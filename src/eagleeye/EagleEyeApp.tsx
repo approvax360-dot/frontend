@@ -56,6 +56,7 @@ import SubscriptionPlans from '../pages/SuperAdmin/SubscriptionPlans';
 import ApprovalTemplates from '../pages/SuperAdmin/ApprovalTemplates';
 import AdminTemplates from '../pages/AdminTemplates';
 import HolidayCalendar from '../pages/Admin/HolidayCalendar';
+import MomentumSettings from '../pages/Admin/MomentumSettings';
 import ChequeWorkflowTemplates from '../pages/Admin/ChequeWorkflowTemplates';
 import ApprovalManagement from '../pages/Admin/ApprovalManagement';
 import PcsHubPage from '../pcs/pages/PcsHubPage';
@@ -258,6 +259,14 @@ const EagleEyeApp = () => {
             element={
               <AdminRoute>
                 <HolidayCalendar />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/momentum"
+            element={
+              <AdminRoute>
+                <MomentumSettings />
               </AdminRoute>
             }
           />

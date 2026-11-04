@@ -2260,7 +2260,7 @@ const TaskDetailNew = () => {
             )}
 
             {/* â”€â”€ NO APPROVERS WARNING â”€â”€ */}
-            {(!isMobile || mobileTab === 'comments') && task.approvalType === 'specific' && approvers.length === 0 && (
+            {(!isMobile || mobileTab === 'comments') && task.approvalType === 'specific' && approvers.length === 0 && task.status !== 'rejected' && task.status !== 'changes_requested' && !task.requiresResubmission && (
               <section>
                 <div className="flex items-start gap-2.5 rounded-lg border border-red-100 bg-red-50/80 px-3 py-2.5 dark:border-red-800/40 dark:bg-red-900/20">
                   <svg className="h-4 w-4 flex-shrink-0 text-red-500 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
