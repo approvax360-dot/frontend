@@ -122,6 +122,8 @@ const TasksToolbar = ({
     toggleStatus,
     selectedAssignees,
     toggleAssignee,
+    selectedCreators,
+    toggleCreator,
     selectedFlags,
     toggleFlag,
     selectedDepartments,
@@ -148,6 +150,8 @@ const TasksToolbar = ({
   const [statusOpen, setStatusOpen] = useState(false);
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const [assigneeSearchQuery, setAssigneeSearchQuery] = useState('');
+  const [creatorOpen, setCreatorOpen] = useState(false);
+  const [creatorSearchQuery, setCreatorSearchQuery] = useState('');
   const [flagOpen, setFlagOpen] = useState(false);
   const [departmentOpen, setDepartmentOpen] = useState(false);
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
@@ -181,6 +185,10 @@ const TasksToolbar = ({
       params.assigneeId = selectedAssignees;
     }
 
+    if (selectedCreators.length > 0) {
+      params.creatorId = selectedCreators;
+    }
+
     if (selectedDepartments.length > 0) {
       params.departmentId = selectedDepartments;
     }
@@ -204,6 +212,7 @@ const TasksToolbar = ({
     selectedFolderId,
     selectedStatuses,
     selectedAssignees,
+    selectedCreators,
     selectedDepartments,
     showOverdueOnly,
     showParentRecurringOnly,
@@ -322,6 +331,15 @@ const TasksToolbar = ({
       });
     });
 
+    selectedCreators.forEach((creatorId) => {
+      const user = users.find((candidate) => candidate.id === creatorId);
+      chips.push({
+        key: `creator-${creatorId}`,
+        label: `Creator: ${user?.name ?? creatorId}`,
+        remove: () => toggleCreator(creatorId),
+      });
+    });
+
     selectedFlags.forEach((flag) => {
       // Find flag in fetched flags or use FLAG_META
       const dbFlag = flags.find(f => {
@@ -399,6 +417,7 @@ const TasksToolbar = ({
   }, [
     selectedStatuses,
     selectedAssignees,
+    selectedCreators,
     selectedFlags,
     selectedDepartments,
     startDateFrom,
@@ -412,6 +431,7 @@ const TasksToolbar = ({
     users,
     toggleStatus,
     toggleAssignee,
+    toggleCreator,
     toggleFlag,
     toggleDepartment,
     setStartDateRange,
@@ -425,7 +445,7 @@ const TasksToolbar = ({
   ]);
 
   const hasFilters = filterChips.length > 0;
-  const totalFilterCount = selectedStatuses.length + selectedAssignees.length + selectedFlags.length + selectedDepartments.length + 
+  const totalFilterCount = selectedStatuses.length + selectedAssignees.length + selectedCreators.length + selectedFlags.length + selectedDepartments.length + 
     (startDateFrom || startDateTo ? 1 : 0) + (dueDateFrom || dueDateTo ? 1 : 0) + (showOverdueOnly ? 1 : 0) + (showParentRecurringOnly ? 1 : 0) + (showChildTasksOnly ? 1 : 0) + (showPendingRemindersOnly ? 1 : 0);
   
   // Calculate active "More Filters" count (Department + Date ranges)
@@ -451,6 +471,8 @@ const TasksToolbar = ({
                   setStatusOpen(false);
                   setAssigneeOpen(false);
                   setAssigneeSearchQuery('');
+                  setCreatorOpen(false);
+                  setCreatorSearchQuery('');
                   setFlagOpen(false);
                   setDepartmentOpen(false);
                 }}
@@ -522,6 +544,29 @@ const TasksToolbar = ({
                               className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
                               checked={selectedAssignees.includes(option.id)}
                               onChange={() => toggleAssignee(option.id)}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Creator Filter */}
+                    <div className="mb-4">
+                      <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                        Creator
+                      </p>
+                      <div className="max-h-48 overflow-y-auto space-y-1.5">
+                        {users.map((option) => (
+                          <label
+                            key={option.id}
+                            className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2.5 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80"
+                          >
+                            <span>{option.name}</span>
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400"
+                              checked={selectedCreators.includes(option.id)}
+                              onChange={() => toggleCreator(option.id)}
                             />
                           </label>
                         ))}
@@ -894,6 +939,8 @@ const TasksToolbar = ({
                   setStatusOpen((open) => !open);
                   setAssigneeOpen(false);
                   setAssigneeSearchQuery('');
+                  setCreatorOpen(false);
+                  setCreatorSearchQuery('');
                   setFlagOpen(false);
                   setDepartmentOpen(false);
                   setMoreFiltersOpen(false);
@@ -944,6 +991,8 @@ const TasksToolbar = ({
                     setAssigneeSearchQuery('');
                   }
                   setStatusOpen(false);
+                  setCreatorOpen(false);
+                  setCreatorSearchQuery('');
                   setFlagOpen(false);
                   setDepartmentOpen(false);
                   setMoreFiltersOpen(false);
@@ -957,6 +1006,8 @@ const TasksToolbar = ({
                     onClick={() => {
                       setAssigneeOpen(false);
                       setAssigneeSearchQuery('');
+                      setCreatorOpen(false);
+                      setCreatorSearchQuery('');
                     }}
                   />
                   <div className="absolute left-0 top-full z-40 mt-2 w-72 max-h-72 overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-3 shadow-2xl shadow-cyan-900/40 backdrop-blur">
@@ -1016,6 +1067,90 @@ const TasksToolbar = ({
 
             <div className="relative">
               <FilterButton
+                label="Creator"
+                count={selectedCreators.length}
+                active={selectedCreators.length > 0}
+                open={creatorOpen}
+                onClick={() => {
+                  const wasOpen = creatorOpen;
+                  setCreatorOpen(!wasOpen);
+                  if (wasOpen) {
+                    setCreatorSearchQuery('');
+                  }
+                  setStatusOpen(false);
+                  setAssigneeOpen(false);
+                  setAssigneeSearchQuery('');
+                  setFlagOpen(false);
+                  setDepartmentOpen(false);
+                  setMoreFiltersOpen(false);
+                  setDepartmentSearchQuery('');
+                }}
+              />
+              {creatorOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => {
+                      setCreatorOpen(false);
+                      setCreatorSearchQuery('');
+                    }}
+                  />
+                  <div className="absolute left-0 top-full z-40 mt-2 w-72 max-h-72 overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-3 shadow-2xl shadow-cyan-900/40 backdrop-blur">
+                    <p className="mb-2 px-1 text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-500">
+                      Filter by creator
+                    </p>
+
+                    <div className="mb-3">
+                      <input
+                        type="text"
+                        value={creatorSearchQuery}
+                        onChange={(e) => setCreatorSearchQuery(e.target.value)}
+                        placeholder="Search creators..."
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm transition focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-cyan-400"
+                        autoFocus
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {users
+                        .filter((user) =>
+                          user.name.toLowerCase().includes(creatorSearchQuery.toLowerCase()) ||
+                          user.email.toLowerCase().includes(creatorSearchQuery.toLowerCase())
+                        )
+                        .map((option) => (
+                          <label
+                            key={option.id}
+                            className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 transition hover:bg-slate-100 dark:hover:bg-slate-800/80"
+                          >
+                            <div className="flex-1 min-w-0">
+                              <div className="font-medium text-slate-900 dark:text-slate-100">{option.name}</div>
+                              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{option.email}</div>
+                            </div>
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-cyan-400 focus:ring-cyan-400 ml-2 flex-shrink-0"
+                              checked={selectedCreators.includes(option.id)}
+                              onChange={() => toggleCreator(option.id)}
+                            />
+                          </label>
+                        ))}
+                      {users.filter((user) =>
+                        user.name.toLowerCase().includes(creatorSearchQuery.toLowerCase()) ||
+                        user.email.toLowerCase().includes(creatorSearchQuery.toLowerCase())
+                      ).length === 0 && (
+                        <p className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400 text-center">
+                          No creators found
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="relative">
+              <FilterButton
                 label="Flag"
                 count={selectedFlags.length}
                 active={selectedFlags.length > 0}
@@ -1025,6 +1160,8 @@ const TasksToolbar = ({
                   setStatusOpen(false);
                   setAssigneeOpen(false);
                   setAssigneeSearchQuery('');
+                  setCreatorOpen(false);
+                  setCreatorSearchQuery('');
                   setDepartmentOpen(false);
                   setMoreFiltersOpen(false);
                   setDepartmentSearchQuery('');
@@ -1097,6 +1234,8 @@ const TasksToolbar = ({
                   setStatusOpen(false);
                   setAssigneeOpen(false);
                   setAssigneeSearchQuery('');
+                  setCreatorOpen(false);
+                  setCreatorSearchQuery('');
                   setFlagOpen(false);
                   setDepartmentOpen(false);
                 }}
@@ -1288,6 +1427,8 @@ const TasksToolbar = ({
                   setStatusOpen(false);
                   setAssigneeOpen(false);
                   setAssigneeSearchQuery('');
+                  setCreatorOpen(false);
+                  setCreatorSearchQuery('');
                   setFlagOpen(false);
                   setMoreFiltersOpen(false);
                   setDepartmentSearchQuery('');
@@ -1460,6 +1601,8 @@ const TasksToolbar = ({
               setStatusOpen(false);
               setAssigneeOpen(false);
               setAssigneeSearchQuery('');
+              setCreatorOpen(false);
+              setCreatorSearchQuery('');
               setFlagOpen(false);
               setFiltersOpen(false);
             }}

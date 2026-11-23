@@ -658,7 +658,7 @@ const AdminPanel = () => {
             }
             title="Momentum OS"
             description="Configure execution intelligence scoring weights"
-            to="/admin/momentum"
+            to="/admin/momentum/settings"
           />
           <AdminModuleCard
             icon={

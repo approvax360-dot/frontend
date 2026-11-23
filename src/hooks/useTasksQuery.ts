@@ -51,6 +51,7 @@ interface TasksQueryParams {
   folderId?: string | null;
   status?: string[];
   assigneeId?: string | string[] | null;
+  creatorId?: string | string[] | null;
   departmentId?: string | string[] | null;
   showOverdueOnly?: boolean;
   showParentRecurringOnly?: boolean;
@@ -98,6 +99,7 @@ export const useTasksQuery = (
     folderId,
     status = [],
     assigneeId,
+    creatorId,
     departmentId,
     showOverdueOnly = false,
     showParentRecurringOnly = false,
@@ -127,6 +129,7 @@ export const useTasksQuery = (
       folderId: folderId || null,
       status: status.length > 0 ? status : null,
       assigneeId: assigneeId || null,
+      creatorId: creatorId || null,
       departmentId: departmentId || null,
       showOverdueOnly,
       showParentRecurringOnly,
@@ -162,6 +165,10 @@ export const useTasksQuery = (
 
       if (assigneeId) {
         queryParams.assigneeId = assigneeId;
+      }
+
+      if (creatorId) {
+        queryParams.creatorId = creatorId;
       }
 
       if (departmentId) {

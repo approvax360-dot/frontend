@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import api from '../../services/api';
 import { detailPage } from '../../components/detail/styles';
 import SectionLabel from '../../components/detail/SectionLabel';
-import ExecutionActivityPanel from '../../components/momentum/ExecutionActivityPanel';
 
 type MomentumPoints = {
   clear_creation: number;
@@ -220,13 +219,24 @@ export default function MomentumSettings() {
             Admin
           </Link>
           <span className="mx-2">/</span>
-          <span>Momentum OS</span>
+          <Link to="/admin/momentum" className="hover:text-slate-800 dark:hover:text-slate-200">
+            Momentum OS
+          </Link>
+          <span className="mx-2">/</span>
+          <span>Settings</span>
         </div>
 
-        <h1 className={detailPage.title}>Momentum OS™</h1>
-        <p className={`mt-1 ${detailPage.subtitle}`}>
-          Execution intelligence configuration. Measures reliable outcomes — not busywork.
-        </p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className={detailPage.title}>Momentum OS™ settings</h1>
+            <p className={`mt-1 ${detailPage.subtitle}`}>
+              Execution intelligence configuration. Measures reliable outcomes — not busywork.
+            </p>
+          </div>
+          <Link to="/admin/momentum" className={detailPage.btnSecondary}>
+            Back to score card
+          </Link>
+        </div>
 
         {error && (
           <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200">
@@ -238,15 +248,6 @@ export default function MomentumSettings() {
             {success}
           </div>
         )}
-
-        <div className="mt-8">
-          <ExecutionActivityPanel
-            defaultScope="org"
-            allowOrgScope
-            title="Team execution activity"
-            subtitle="Observable work counts and every positive or negative point for the selected period. Click a person to drill in."
-          />
-        </div>
 
         <div className="mt-8 border-t border-slate-100 dark:border-slate-800" />
 

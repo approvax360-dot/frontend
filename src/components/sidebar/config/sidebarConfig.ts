@@ -142,11 +142,11 @@ export const sidebarConfig = {
       id: 'admin',
       name: 'Admin',
       icon: 'settings',
-      defaultPath: '/admin/dashboard',
+      defaultPath: '/admin/momentum',
       defaultExpanded: false,
       group: 'operations',
       items: [
-        { name: 'Dashboard', path: '/admin/dashboard', icon: 'executive', roles: ['admin'] },
+        { name: 'Momentum OS', path: '/admin/momentum', icon: 'chart', roles: ['admin'] },
         { name: 'Admin Panel', path: '/admin/panel', icon: 'users', roles: ['admin'] },
         { name: 'Templates', path: '/admin/templates', icon: 'template', roles: ['admin'] },
       ],

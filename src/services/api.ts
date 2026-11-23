@@ -227,6 +227,10 @@ const api = {
     delete: (id: string) => api.delete(`/notes/${id}`),
     updateItem: (noteId: string, itemId: string, data: Record<string, unknown>) =>
       api.patch(`/notes/${noteId}/items/${itemId}`, data),
+    listShares: (id: string) => api.get(`/notes/${id}/shares`),
+    share: (id: string, data: { userIds: string[]; role: 'viewer' | 'editor' }) =>
+      api.post(`/notes/${id}/shares`, data),
+    revokeShare: (id: string, userId: string) => api.delete(`/notes/${id}/shares/${userId}`),
   },
 
   // ERNE APIs

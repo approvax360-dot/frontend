@@ -72,6 +72,7 @@ export interface TaskSummaryQueryParams {
   folderId?: string | null;
   status?: string[];
   assigneeId?: string | string[] | null;
+  creatorId?: string | string[] | null;
   departmentId?: string | string[] | null;
   showOverdueOnly?: boolean;
   showParentRecurringOnly?: boolean;

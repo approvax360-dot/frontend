@@ -11,7 +11,7 @@ export default {
         sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
         lora: ['Lora', 'Georgia', 'Times New Roman', 'serif'],
         playfair: ['"Playfair Display"', 'Georgia', 'Times New Roman', 'serif'],
-        hand: ['Caveat', 'cursive'],
+        hand: ['Kalam', 'cursive'],
       },
       backgroundImage: {
         'gradient-brand': 'linear-gradient(90deg, #6C3BFF 0%, #00C6FF 100%)',

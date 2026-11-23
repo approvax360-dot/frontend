@@ -7,8 +7,10 @@ type ActivityRow = {
   key: string;
   label: string;
   count: number;
+  scoredCount?: number;
   points: number;
   polarity: 'positive' | 'negative' | 'mixed' | 'neutral';
+  note?: string | null;
 };
 
 type SignalTypeRow = {
@@ -16,6 +18,7 @@ type SignalTypeRow = {
   label: string;
   count: number;
   points: number;
+  legacyExcluded?: boolean;
 };
 
 type ActivityEvent = {
@@ -35,6 +38,7 @@ type MemberRow = {
     commented: number;
     completed: number;
     approved: number;
+    scoredCompleted?: number;
   };
   points: {
     total: number;
@@ -49,8 +53,11 @@ type ActivityReport = {
   scope: 'me' | 'org' | 'user';
   userId: string | null;
   userName: string | null;
+  scoringActive?: boolean;
+  engineVersion?: 'legacy' | 'v2';
   totals: {
     eventCount: number;
+    scoredEventCount?: number;
     points: number;
     positivePoints: number;
     negativePoints: number;
@@ -59,6 +66,7 @@ type ActivityReport = {
   bySignalType: SignalTypeRow[];
   events: ActivityEvent[];
   members: MemberRow[] | null;
+  footnotes?: string[];
 };
 
 function toInputDate(d: Date): string {
@@ -263,6 +271,13 @@ export default function ExecutionActivityPanel({
               </div>
             )}
 
+            {report.engineVersion && (
+              <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
+                Engine: <span className="font-medium text-slate-700 dark:text-slate-200">{report.engineVersion}</span>
+                {report.scoringActive ? ' · v2 scoring active' : ' · legacy / inactive (completion often credits approver)'}
+              </p>
+            )}
+
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <div>
                 <p className={detailPage.fieldLabel}>Net points</p>
@@ -283,12 +298,26 @@ export default function ExecutionActivityPanel({
                 </p>
               </div>
               <div>
-                <p className={detailPage.fieldLabel}>Signal events</p>
+                <p className={detailPage.fieldLabel}>Scored events</p>
                 <p className="mt-1 text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                  {report.totals.eventCount}
+                  {report.totals.scoredEventCount ?? report.totals.eventCount}
                 </p>
+                {report.totals.scoredEventCount != null &&
+                  report.totals.scoredEventCount !== report.totals.eventCount && (
+                    <p className="text-[11px] text-slate-400">
+                      of {report.totals.eventCount} raw signals
+                    </p>
+                  )}
               </div>
             </div>
+
+            {report.footnotes && report.footnotes.length > 0 && (
+              <ul className="mt-4 space-y-1.5 rounded-lg border border-amber-200/70 bg-amber-50/80 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-200">
+                {report.footnotes.map((n) => (
+                  <li key={n.slice(0, 48)}>{n}</li>
+                ))}
+              </ul>
+            )}
 
             <div className="mt-6 border-t border-slate-100 pt-5 dark:border-slate-700/60">
               <SectionLabel>Work in period</SectionLabel>
@@ -302,6 +331,11 @@ export default function ExecutionActivityPanel({
                     <p className={`mt-0.5 text-sm font-medium tabular-nums ${pointsClass(row.points)}`}>
                       {formatPoints(row.points)} pts
                     </p>
+                    {row.scoredCount != null && row.scoredCount !== row.count && (
+                      <p className="mt-1 text-[10px] leading-snug text-slate-400">
+                        {row.scoredCount} scored
+                      </p>
+                    )}
                   </div>
                 ))}
               </div>
@@ -362,8 +396,20 @@ export default function ExecutionActivityPanel({
                     </thead>
                     <tbody>
                       {report.bySignalType.map((row) => (
-                        <tr key={row.signalType} className="border-t border-slate-50 dark:border-slate-800">
-                          <td className="py-2 pr-4 text-slate-700 dark:text-slate-200">{row.label}</td>
+                        <tr
+                          key={row.signalType}
+                          className={`border-t border-slate-50 dark:border-slate-800 ${
+                            row.legacyExcluded ? 'opacity-60' : ''
+                          }`}
+                        >
+                          <td className="py-2 pr-4 text-slate-700 dark:text-slate-200">
+                            {row.label}
+                            {row.legacyExcluded && (
+                              <span className="ml-2 text-[10px] uppercase tracking-wider text-slate-400">
+                                excluded from net
+                              </span>
+                            )}
+                          </td>
                           <td className="py-2 pr-4 tabular-nums text-slate-600 dark:text-slate-300">
                             {row.count}
                           </td>
@@ -389,6 +435,7 @@ export default function ExecutionActivityPanel({
                         <th className="py-2 pr-3 font-medium">Created</th>
                         <th className="py-2 pr-3 font-medium">Comments</th>
                         <th className="py-2 pr-3 font-medium">Completed</th>
+                        <th className="py-2 pr-3 font-medium">Scored</th>
                         <th className="py-2 pr-3 font-medium">Approved</th>
                         <th className="py-2 pr-3 font-medium">+</th>
                         <th className="py-2 pr-3 font-medium">−</th>
@@ -410,6 +457,9 @@ export default function ExecutionActivityPanel({
                           <td className="py-2 pr-3 tabular-nums">{m.counts.created}</td>
                           <td className="py-2 pr-3 tabular-nums">{m.counts.commented}</td>
                           <td className="py-2 pr-3 tabular-nums">{m.counts.completed}</td>
+                          <td className="py-2 pr-3 tabular-nums text-slate-500">
+                            {m.counts.scoredCompleted ?? '—'}
+                          </td>
                           <td className="py-2 pr-3 tabular-nums">{m.counts.approved}</td>
                           <td className={`py-2 pr-3 tabular-nums ${pointsClass(m.points.positive)}`}>
                             {formatPoints(m.points.positive)}

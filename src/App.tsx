@@ -23,6 +23,7 @@ import AdminDashboard from './pages/AdminDashboard';
 import ApprovalManagement from './pages/Admin/ApprovalManagement';
 import AdminSetup from './pages/AdminSetup';
 import HolidayCalendar from './pages/Admin/HolidayCalendar';
+import MomentumBoard from './pages/Admin/MomentumBoard';
 import MomentumSettings from './pages/Admin/MomentumSettings';
 import TestLogin from './pages/TestLogin';
 import { isEagleEyeUIEnabled } from './lib/featureFlags';
@@ -187,6 +188,14 @@ function App() {
             />
             <Route
               path="/admin/momentum"
+              element={
+                <AdminRoute>
+                  <MomentumBoard />
+                </AdminRoute>
+              }
+            />
+            <Route
+              path="/admin/momentum/settings"
               element={
                 <AdminRoute>
                   <MomentumSettings />

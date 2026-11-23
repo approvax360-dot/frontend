@@ -6,9 +6,11 @@ import NoteItemRow from '../../components/notes/NoteItemRow';
 import NoteItemMetaPopover from '../../components/notes/NoteItemMetaPopover';
 import ConvertToTaskSheet from '../../components/notes/ConvertToTaskSheet';
 import NotesListSidebar from '../../components/notes/NotesListSidebar';
+import ShareNoteModal from '../../components/notes/ShareNoteModal';
 import { useNotesList } from '../../hooks/useNotesList';
 import type { Note, NoteItem, NotePerson } from '../../types/notes';
 import { createBlankItem } from '../../utils/notes';
+import { useAuth } from '../../contexts/AuthContext';
 
 interface ProjectOption {
   id: string;
@@ -33,6 +35,7 @@ const serializeItems = (items: NoteItem[]) =>
 export default function NotesWorkspacePage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { notes, loading: listLoading, creating, createNote, patchNote, removeNote } = useNotesList();
 
   const [note, setNote] = useState<Note | null>(null);
@@ -49,6 +52,7 @@ export default function NotesWorkspacePage() {
   const [users, setUsers] = useState<NotePerson[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const titleRef = useRef(title);
   const itemsRef = useRef(items);
@@ -57,8 +61,16 @@ export default function NotesWorkspacePage() {
   titleRef.current = title;
   itemsRef.current = items;
 
+  const canEdit = Boolean(note) && note?.canEdit !== false && note?.accessRole !== 'viewer';
+  const isOwner = Boolean(
+    note &&
+      (note.isOwner === true ||
+        note.accessRole === 'owner' ||
+        (!!user?.id && note.createdById === user.id)),
+  );
+
   const persist = useCallback(async () => {
-    if (!id) return;
+    if (!id || !canEdit) return;
     const generation = ++saveGeneration.current;
     setSaveStatus('saving');
     try {
@@ -69,7 +81,13 @@ export default function NotesWorkspacePage() {
       if (generation !== saveGeneration.current) return;
       const saved = response.data as Note;
       setNote(saved);
-      patchNote(saved.id, { title: saved.title, updatedAt: saved.updatedAt });
+      patchNote(saved.id, {
+        title: saved.title,
+        updatedAt: saved.updatedAt,
+        accessRole: saved.accessRole,
+        isOwner: saved.isOwner,
+        canEdit: saved.canEdit,
+      });
       setItems((current) => {
         const byId = new Map(saved.items.map((item) => [item.id, item]));
         return current.map((item) => {
@@ -88,14 +106,15 @@ export default function NotesWorkspacePage() {
       console.error('Failed to save note', error);
       if (generation === saveGeneration.current) setSaveStatus('error');
     }
-  }, [id, patchNote]);
+  }, [id, canEdit, patchNote]);
 
   const scheduleSave = useCallback(() => {
+    if (!canEdit) return;
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       void persist();
     }, 500);
-  }, [persist]);
+  }, [canEdit, persist]);
 
   useEffect(() => {
     return () => {
@@ -115,6 +134,7 @@ export default function NotesWorkspacePage() {
     let cancelled = false;
     setEditorLoading(true);
     setLoadError(null);
+    setShareOpen(false);
     const load = async () => {
       try {
         const [noteRes, usersRes, projectsRes] = await Promise.all([
@@ -144,6 +164,7 @@ export default function NotesWorkspacePage() {
   }, [id]);
 
   const updateItem = (itemId: string, patch: Partial<NoteItem>) => {
+    if (!canEdit) return;
     setItems((current) =>
       current.map((item) => {
         if (item.id !== itemId) return item;
@@ -158,7 +179,7 @@ export default function NotesWorkspacePage() {
           next.assignee =
             patch.assignee !== undefined
               ? patch.assignee
-              : users.find((user) => user.id === patch.assigneeId) ?? null;
+              : users.find((entry) => entry.id === patch.assigneeId) ?? null;
         }
         return next;
       }),
@@ -167,6 +188,7 @@ export default function NotesWorkspacePage() {
   };
 
   const insertAfter = (itemId: string) => {
+    if (!canEdit) return;
     setItems((current) => {
       const index = current.findIndex((item) => item.id === itemId);
       if (index < 0) return current;
@@ -182,6 +204,7 @@ export default function NotesWorkspacePage() {
   };
 
   const removeItem = (itemId: string) => {
+    if (!canEdit) return;
     setItems((current) => {
       if (current.length <= 1) {
         const only = current[0];
@@ -200,7 +223,7 @@ export default function NotesWorkspacePage() {
   };
 
   const handleDelete = async () => {
-    if (!id || !window.confirm('Delete this note?')) return;
+    if (!id || !isOwner || !window.confirm('Delete this note?')) return;
     try {
       await api.notes.delete(id);
       removeNote(id);
@@ -228,7 +251,7 @@ export default function NotesWorkspacePage() {
     dueDate: string | null;
     approvalType: '360';
   }) => {
-    if (!id || !convertItem) return;
+    if (!id || !convertItem || !canEdit) return;
     setConverting(true);
     setConvertError(null);
     try {
@@ -301,17 +324,34 @@ export default function NotesWorkspacePage() {
                 Notes
               </button>
               <span className="hidden text-caption text-ink-caption md:inline">
-                {saveStatus === 'saving'
-                  ? 'Saving'
-                  : saveStatus === 'error'
-                    ? 'Couldn’t save'
-                    : saveStatus === 'saved'
-                      ? 'Saved'
-                      : ''}
+                {!canEdit
+                  ? 'View only'
+                  : saveStatus === 'saving'
+                    ? 'Saving'
+                    : saveStatus === 'error'
+                      ? 'Couldn’t save'
+                      : saveStatus === 'saved'
+                        ? 'Saved'
+                        : note?.accessRole === 'editor'
+                          ? 'Shared with you'
+                          : ''}
               </span>
-              <button type="button" onClick={handleDelete} className={`${detailPage.btnGhost} ml-auto`}>
-                Delete
-              </button>
+              <div className="ml-auto flex items-center gap-1">
+                {note && (
+                  <button
+                    type="button"
+                    onClick={() => setShareOpen(true)}
+                    className={detailPage.btnGhost}
+                  >
+                    Share
+                  </button>
+                )}
+                {isOwner && (
+                  <button type="button" onClick={handleDelete} className={detailPage.btnGhost}>
+                    Delete
+                  </button>
+                )}
+              </div>
             </div>
 
             {editorLoading ? (
@@ -326,25 +366,34 @@ export default function NotesWorkspacePage() {
               <div className="flex-1 overflow-y-auto px-4 pb-24 pt-6 sm:px-8">
                 <input
                   value={title}
+                  readOnly={!canEdit}
                   onChange={(event) => {
+                    if (!canEdit) return;
                     const nextTitle = event.target.value;
                     setTitle(nextTitle);
                     patchNote(id, { title: nextTitle });
                     scheduleSave();
                   }}
                   placeholder="Title"
-                  className="w-full bg-transparent font-hand text-[34px] font-medium leading-tight text-slate-900 placeholder:text-slate-300 focus:outline-none dark:text-slate-100 dark:placeholder:text-slate-600"
+                  className="w-full bg-transparent font-hand text-[36px] font-medium leading-tight text-slate-900 placeholder:text-slate-300 focus:outline-none read-only:cursor-default dark:text-slate-100 dark:placeholder:text-slate-600"
                 />
+                {!isOwner && note?.createdBy?.name && (
+                  <p className="mt-1 text-caption text-ink-caption">
+                    Shared by {note.createdBy.name}
+                  </p>
+                )}
                 <div className="mt-6 space-y-0.5">
                   {items.map((item) => (
                     <NoteItemRow
                       key={item.id}
                       item={item}
-                      autoFocus={focusId === item.id}
+                      autoFocus={canEdit && focusId === item.id}
+                      readOnly={!canEdit}
                       onChange={(patch) => updateItem(item.id, patch)}
                       onInsertAfter={() => insertAfter(item.id)}
                       onRemove={() => removeItem(item.id)}
                       onOpenMeta={(anchor) => {
+                        if (!canEdit) return;
                         setMetaItemId(item.id);
                         setMetaAnchor(anchor);
                       }}
@@ -361,7 +410,7 @@ export default function NotesWorkspacePage() {
         )}
       </section>
 
-      {metaItem && metaAnchor && (
+      {metaItem && metaAnchor && canEdit && (
         <NoteItemMetaPopover
           item={metaItem}
           users={users}
@@ -380,7 +429,7 @@ export default function NotesWorkspacePage() {
         />
       )}
 
-      {convertItem && (
+      {convertItem && canEdit && (
         <ConvertToTaskSheet
           item={convertItem}
           users={users}
@@ -394,6 +443,15 @@ export default function NotesWorkspacePage() {
             }
           }}
           onSubmit={handleConvert}
+        />
+      )}
+
+      {shareOpen && note && id && (
+        <ShareNoteModal
+          noteId={id}
+          noteTitle={title || note.title}
+          isOwner={isOwner}
+          onClose={() => setShareOpen(false)}
         />
       )}
     </div>

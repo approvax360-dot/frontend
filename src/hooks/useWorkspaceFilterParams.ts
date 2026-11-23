@@ -35,6 +35,10 @@ export function useWorkspaceFilterParams() {
         filterStore.selectedAssignees.length > 0
           ? filterStore.selectedAssignees
           : null,
+      creatorId:
+        filterStore.selectedCreators.length > 0
+          ? filterStore.selectedCreators
+          : null,
       departmentId:
         filterStore.selectedDepartments.length > 0
           ? filterStore.selectedDepartments
@@ -56,6 +60,7 @@ export function useWorkspaceFilterParams() {
     selectedFolderId,
     filterStore.selectedStatuses,
     filterStore.selectedAssignees,
+    filterStore.selectedCreators,
     filterStore.selectedDepartments,
     filterStore.showOverdueOnly,
     filterStore.showParentRecurringOnly,
@@ -81,6 +86,7 @@ export function useWorkspaceListParams(page = 1, pageSize = 50) {
       folderId: scope.folderId,
       status: scope.status,
       assigneeId: scope.assigneeId,
+      creatorId: scope.creatorId,
       departmentId: scope.departmentId,
       showOverdueOnly: scope.showOverdueOnly,
       showParentRecurringOnly: scope.showParentRecurringOnly,
@@ -118,6 +124,9 @@ export function buildWorkspaceApiParams(
   }
   if (params.assigneeId) {
     queryParams.assigneeId = params.assigneeId;
+  }
+  if (params.creatorId) {
+    queryParams.creatorId = params.creatorId;
   }
   if (params.departmentId) {
     queryParams.departmentId = params.departmentId;

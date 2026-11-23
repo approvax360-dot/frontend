@@ -833,6 +833,7 @@ const TasksTableView = () => {
       folderId: selectedFolderId || null,
       status: statusFilter.length > 0 ? statusFilter : undefined,
       assigneeId: filterStore.selectedAssignees.length > 0 ? filterStore.selectedAssignees : null,
+      creatorId: filterStore.selectedCreators.length > 0 ? filterStore.selectedCreators : null,
       departmentId: filterStore.selectedDepartments.length > 0 ? filterStore.selectedDepartments : null,
       showOverdueOnly: filterStore.showOverdueOnly,
       showParentRecurringOnly: filterStore.showParentRecurringOnly,
@@ -963,6 +964,7 @@ const TasksTableView = () => {
     filterStore.focusPreset !== 'none' ||
     filterStore.selectedStatuses.length > 0 ||
     filterStore.selectedAssignees.length > 0 ||
+    filterStore.selectedCreators.length > 0 ||
     filterStore.selectedFlags.length > 0 ||
     filterStore.selectedDepartments.length > 0 ||
     filterStore.showOverdueOnly ||
@@ -1066,7 +1068,7 @@ const TasksTableView = () => {
     }
     setCurrentPage(1);
     // React Query will automatically refetch when query key changes
-  }, [selectedProjectId, selectedFolderId, filterStore.selectedStatuses, filterStore.selectedAssignees, filterStore.searchQuery, filterStore.selectedFlags, filterStore.startDateFrom, filterStore.startDateTo, filterStore.dueDateFrom, filterStore.dueDateTo, filterStore.focusPreset, meMode]);
+  }, [selectedProjectId, selectedFolderId, filterStore.selectedStatuses, filterStore.selectedAssignees, filterStore.selectedCreators, filterStore.searchQuery, filterStore.selectedFlags, filterStore.startDateFrom, filterStore.startDateTo, filterStore.dueDateFrom, filterStore.dueDateTo, filterStore.focusPreset, meMode]);
 
   const visibleColumnOrder = useMemo(() => {
     return storedColumns
@@ -1145,6 +1147,7 @@ const TasksTableView = () => {
       searchQuery,
       selectedStatuses,
       selectedAssignees,
+      selectedCreators,
       selectedFlags,
       startDateFrom,
       startDateTo,
@@ -1193,6 +1196,10 @@ const TasksTableView = () => {
       if (selectedAssignees.length > 0) {
         const assigneeId = task.assignee?.id;
         if (!assigneeId || !selectedAssignees.includes(assigneeId)) return false;
+      }
+      if (selectedCreators.length > 0) {
+        const creatorId = task.creator?.id ?? task.creatorId;
+        if (!creatorId || !selectedCreators.includes(creatorId)) return false;
       }
       if (selectedFlags.length > 0) {
         // Handle both flag as string (TaskFlag enum) and flag as object

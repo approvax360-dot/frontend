@@ -19,7 +19,7 @@ export default function NotesListSidebar({
   return (
     <aside className="flex h-full w-full flex-col border-r border-border-subtle bg-surface-sunken dark:bg-slate-950/40 md:w-[240px] md:shrink-0">
       <div className="flex items-center justify-between gap-2 border-b border-border-subtle px-3 py-3">
-        <h1 className="font-hand text-[22px] leading-none text-ink-primary">Notes</h1>
+        <h1 className="font-hand text-[24px] leading-none text-ink-primary">Notes</h1>
         <button
           type="button"
           onClick={onCreate}
@@ -39,21 +39,27 @@ export default function NotesListSidebar({
         ) : (
           notes.map((note) => {
             const active = note.id === activeId;
+            const shared = note.accessRole && note.accessRole !== 'owner';
             return (
               <button
                 key={note.id}
                 type="button"
                 onClick={() => onSelect(note.id)}
                 className={cn(
-                  'flex w-full items-center px-3 py-2.5 text-left transition-colors duration-fast',
+                  'flex w-full items-center gap-2 px-3 py-2.5 text-left transition-colors duration-fast',
                   active
                     ? 'bg-accent-muted text-ink-primary'
                     : 'text-ink-secondary hover:bg-surface-raised/80 hover:text-ink-primary',
                 )}
               >
-                <span className="font-hand truncate text-[20px] leading-tight">
+                <span className="font-hand min-w-0 flex-1 truncate text-[21px] leading-tight">
                   {note.title.trim() || 'Untitled'}
                 </span>
+                {shared && (
+                  <span className="shrink-0 text-[10px] uppercase tracking-wide text-ink-caption">
+                    Shared
+                  </span>
+                )}
               </button>
             );
           })

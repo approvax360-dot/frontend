@@ -225,6 +225,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       folderId: selectedFolderId || null,
       status: statusFilter.length > 0 ? statusFilter : undefined,
       assigneeId: filters.selectedAssignees.length > 0 ? filters.selectedAssignees : null,
+      creatorId: filters.selectedCreators.length > 0 ? filters.selectedCreators : null,
       departmentId: filters.selectedDepartments.length > 0 ? filters.selectedDepartments : null,
       showOverdueOnly: filters.showOverdueOnly,
       showParentRecurringOnly: filters.showParentRecurringOnly,
@@ -301,6 +302,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     filters.focusPreset !== 'none' ||
     filters.selectedStatuses.length > 0 ||
     filters.selectedAssignees.length > 0 ||
+    filters.selectedCreators.length > 0 ||
     filters.selectedFlags.length > 0 ||
     filters.selectedDepartments.length > 0 ||
     filters.showOverdueOnly ||
@@ -360,7 +362,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     // Reset to page 1 when filters change
     setCurrentPage(1);
     // React Query will automatically refetch when query key changes
-  }, [selectedProjectId, selectedFolderId, filters.selectedStatuses, filters.selectedAssignees, filters.searchQuery, filters.focusPreset, meMode]);
+  }, [selectedProjectId, selectedFolderId, filters.selectedStatuses, filters.selectedAssignees, filters.selectedCreators, filters.searchQuery, filters.focusPreset, meMode]);
 
   // Manual refresh function (for refresh button)
   const refreshTasks = useCallback(() => {
@@ -458,6 +460,13 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     if (filters.selectedAssignees.length > 0) {
       result = result.filter((task) =>
         task.assignee ? filters.selectedAssignees.includes(task.assignee.id) : false
+      );
+    }
+
+    // Creator filter
+    if (filters.selectedCreators.length > 0) {
+      result = result.filter((task) =>
+        task.creator ? filters.selectedCreators.includes(task.creator.id) : false
       );
     }
 

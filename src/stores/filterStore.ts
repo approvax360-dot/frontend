@@ -22,6 +22,7 @@ interface FilterStore {
   searchQuery: string;
   selectedStatuses: string[];
   selectedAssignees: string[];
+  selectedCreators: string[];
   selectedFlags: TaskFlag[];
   selectedDepartments: string[];
   selectedProject: string | null;
@@ -44,6 +45,7 @@ interface FilterStore {
   toggleMeMode: () => void;
   toggleStatus: (status: string) => void;
   toggleAssignee: (assigneeId: string) => void;
+  toggleCreator: (creatorId: string) => void;
   toggleFlag: (flag: TaskFlag) => void;
   toggleDepartment: (departmentId: string) => void;
   setProject: (projectId: string | null) => void;
@@ -65,6 +67,7 @@ export const useFilterStore = create<FilterStore>()(
       searchQuery: '',
       selectedStatuses: [],
       selectedAssignees: [],
+      selectedCreators: [],
       selectedFlags: [],
       selectedDepartments: [],
       selectedProject: null,
@@ -115,6 +118,14 @@ export const useFilterStore = create<FilterStore>()(
           currentPage: 1,
         })),
 
+      toggleCreator: (creatorId) =>
+        set((state) => ({
+          selectedCreators: state.selectedCreators.includes(creatorId)
+            ? state.selectedCreators.filter((c) => c !== creatorId)
+            : [...state.selectedCreators, creatorId],
+          currentPage: 1,
+        })),
+
       toggleFlag: (flag) =>
         set((state) => ({
           selectedFlags: state.selectedFlags.includes(flag)
@@ -156,6 +167,7 @@ export const useFilterStore = create<FilterStore>()(
           searchQuery: '',
           selectedStatuses: [] as string[],
           selectedAssignees: [] as string[],
+          selectedCreators: [] as string[],
           selectedFlags: [] as TaskFlag[],
           selectedDepartments: [] as string[],
           startDateFrom: null as string | null,
@@ -213,6 +225,7 @@ export const useFilterStore = create<FilterStore>()(
           searchQuery: '',
           selectedStatuses: [],
           selectedAssignees: [],
+          selectedCreators: [],
           selectedFlags: [],
           selectedDepartments: [],
           startDateFrom: null,
