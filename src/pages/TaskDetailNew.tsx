@@ -1408,6 +1408,35 @@ const TaskDetailNew = () => {
     }
   };
 
+  const handleEditComment = async (
+    commentId: string,
+    content: string,
+    mentionedUserIds?: string[],
+  ) => {
+    if (!id) return;
+    try {
+      await api.put(`/tasks/${id}/comments/${commentId}`, {
+        content,
+        mentionedUserIds: mentionedUserIds ?? [],
+      });
+      await Promise.all([fetchTask(), fetchTimeline()]);
+    } catch (error: any) {
+      alert(error?.response?.data?.error || 'Failed to update comment');
+      throw error; // keep the editor open
+    }
+  };
+
+  const handleDeleteComment = async (commentId: string) => {
+    if (!id) return;
+    try {
+      await api.delete(`/tasks/${id}/comments/${commentId}`);
+      await Promise.all([fetchTask(), fetchTimeline()]);
+    } catch (error: any) {
+      alert(error?.response?.data?.error || 'Failed to delete comment');
+      throw error;
+    }
+  };
+
   const handleForwardTask = async () => {
     if (!id || !forwardUserId) {
       alert('Please select a user to forward to');
@@ -2166,6 +2195,9 @@ const TaskDetailNew = () => {
                   onChangeComment={setComment}
                   onSubmit={handleAddComment}
                   isSubmitting={commentBusy}
+                  currentUserId={user?.id}
+                  onEditComment={handleEditComment}
+                  onDeleteComment={handleDeleteComment}
                   headerExtras={task.approvalStatus && task.approvalStatus !== 'none' ? <Badge variant={task.approvalStatus} /> : undefined}
                 />
               </section>

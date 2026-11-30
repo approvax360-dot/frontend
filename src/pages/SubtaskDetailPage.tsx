@@ -159,6 +159,32 @@ const SubtaskDetailPage: React.FC = () => {
     }
   };
 
+  const handleEditComment = async (commentId: string, content: string) => {
+    if (!id) return;
+    try {
+      await subtaskAPI.updateComment(id, commentId, content);
+      await fetchSubtask(true);
+      showToast('Comment updated', 'success');
+    } catch (error: any) {
+      console.error('Failed to update comment:', error);
+      showToast(error.response?.data?.error || 'Failed to update comment', 'error');
+      throw error; // keep the editor open
+    }
+  };
+
+  const handleDeleteComment = async (commentId: string) => {
+    if (!id) return;
+    try {
+      await subtaskAPI.deleteComment(id, commentId);
+      await fetchSubtask(true);
+      showToast('Comment deleted', 'success');
+    } catch (error: any) {
+      console.error('Failed to delete comment:', error);
+      showToast(error.response?.data?.error || 'Failed to delete comment', 'error');
+      throw error;
+    }
+  };
+
   // Handle status changes
   const handleStart = async () => {
     if (!id || !subtask) return;
@@ -339,6 +365,8 @@ const SubtaskDetailPage: React.FC = () => {
       subtask.comments.forEach((comment: any) => {
         items.push({
           id: `comment-${comment.id}`,
+          commentId: comment.id,
+          editedAt: comment.editedAt ?? null,
           type: 'comment',
           action: 'commented',
           description: `${comment.user?.name || 'Someone'} commented`,
@@ -378,6 +406,8 @@ const SubtaskDetailPage: React.FC = () => {
       .filter((item) => item.type === 'comment')
       .map((item) => ({
         id: item.id,
+        commentId: item.commentId,
+        editedAt: item.editedAt,
         content: item.content,
         createdAt: item.timestamp || item.createdAt,
         user: item.user,
@@ -1031,6 +1061,9 @@ const SubtaskDetailPage: React.FC = () => {
                     onChangeComment={setComment}
                     onSubmit={handleAddComment}
                     isSubmitting={commentBusy}
+                    currentUserId={user?.id}
+                    onEditComment={handleEditComment}
+                    onDeleteComment={handleDeleteComment}
                   />
                 </section>
               )}

@@ -237,6 +237,20 @@ const subtaskAPI = {
   },
 
   /**
+   * Edit own comment on a subtask
+   */
+  updateComment: async (subtaskId: string, commentId: string, content: string) => {
+    return api.put(`/subtasks/${subtaskId}/comments/${commentId}`, { content });
+  },
+
+  /**
+   * Delete own comment on a subtask
+   */
+  deleteComment: async (subtaskId: string, commentId: string) => {
+    return api.delete(`/subtasks/${subtaskId}/comments/${commentId}`);
+  },
+
+  /**
    * Get subtasks assigned to current user
    */
   getMy: async (filters?: { status?: string; overdue?: boolean; blocked?: boolean }) => {

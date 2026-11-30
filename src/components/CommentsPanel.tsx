@@ -12,8 +12,11 @@ interface CommentsPanelProps {
   taskId: string;
   comments: Array<{
     id: string;
+    /** Real comment id (the `id` may be a timeline key like `comment-<id>`). */
+    commentId?: string;
     content: string;
     createdAt: string;
+    editedAt?: string | null;
     user?: { id: string; name: string; role?: string };
   }>;
   commentValue: string;
@@ -21,6 +24,10 @@ interface CommentsPanelProps {
   onSubmit: (value: string, mentionedUserIds?: string[]) => void | Promise<void>;
   headerExtras?: React.ReactNode;
   isSubmitting?: boolean;
+  /** When provided together with the handlers below, authors can edit/delete their own comments. */
+  currentUserId?: string;
+  onEditComment?: (commentId: string, content: string, mentionedUserIds?: string[]) => void | Promise<void>;
+  onDeleteComment?: (commentId: string) => void | Promise<void>;
 }
 
 export default function CommentsPanel({
@@ -31,8 +38,15 @@ export default function CommentsPanel({
   headerExtras,
   isSubmitting = false,
   taskId,
+  currentUserId,
+  onEditComment,
+  onDeleteComment,
 }: CommentsPanelProps) {
   const [users, setUsers] = useState<User[]>([]);
+  // Inline edit / delete state for the user's own comments
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editValue, setEditValue] = useState('');
+  const [busyCommentId, setBusyCommentId] = useState<string | null>(null);
   const [showMentionDropdown, setShowMentionDropdown] = useState(false);
   const [mentionQuery, setMentionQuery] = useState('');
   const [mentionPosition, setMentionPosition] = useState({ top: 0, left: 0 });
@@ -250,6 +264,48 @@ export default function CommentsPanel({
     await onSubmit(commentValue, merged);
   };
 
+  const startEditing = (commentId: string, content: string) => {
+    setEditingCommentId(commentId);
+    setEditValue(content);
+  };
+
+  const cancelEditing = () => {
+    setEditingCommentId(null);
+    setEditValue('');
+  };
+
+  const handleSaveEdit = async (commentId: string, originalContent: string) => {
+    const next = editValue.trim();
+    if (!onEditComment || !next) return;
+    if (next === originalContent.trim()) {
+      cancelEditing();
+      return;
+    }
+    setBusyCommentId(commentId);
+    try {
+      await onEditComment(commentId, next, extractMentionedUserIds(next));
+      cancelEditing();
+    } catch {
+      // Parent shows the error; keep the editor open so the text isn't lost.
+    } finally {
+      setBusyCommentId(null);
+    }
+  };
+
+  const handleDelete = async (commentId: string) => {
+    if (!onDeleteComment) return;
+    if (!window.confirm('Delete this comment? This cannot be undone.')) return;
+    setBusyCommentId(commentId);
+    try {
+      await onDeleteComment(commentId);
+      if (editingCommentId === commentId) cancelEditing();
+    } catch {
+      // Parent shows the error.
+    } finally {
+      setBusyCommentId(null);
+    }
+  };
+
   const placeholder = useMemo(
     () => 'Share progress, ask questions, or mention teammate (@name)',
     []
@@ -327,10 +383,19 @@ export default function CommentsPanel({
             const reminderNum = reminderMatch ? reminderMatch[1] : null;
             const reminderBody = reminderMatch ? reminderMatch[2] : null;
 
+            const canModify =
+              Boolean(currentUserId) &&
+              Boolean(c.commentId) &&
+              c.user?.id === currentUserId &&
+              !isReminderAck &&
+              Boolean(onEditComment || onDeleteComment);
+            const isEditing = canModify && editingCommentId === c.commentId;
+            const isBusy = busyCommentId === c.commentId;
+
             return (
               <li
                 key={c.id}
-                className={`rounded-lg p-2.5 ${
+                className={`group rounded-lg p-2.5 ${
                   isReminderAck
                     ? 'bg-amber-50/60 dark:bg-amber-900/10'
                     : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
@@ -363,10 +428,80 @@ export default function CommentsPanel({
                       </p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-500">
                         {formatCommentDate(c.createdAt)}
+                        {c.editedAt && (
+                          <span
+                            className="ml-1 italic"
+                            title={`Edited ${formatCommentDate(c.editedAt)}`}
+                          >
+                            (edited)
+                          </span>
+                        )}
                       </p>
                     </div>
                   </div>
+                  {canModify && !isEditing && (
+                    <div className="flex items-center gap-1 opacity-100 sm:opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+                      {onEditComment && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => startEditing(c.commentId as string, c.content)}
+                          className="rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                        >
+                          Edit
+                        </button>
+                      )}
+                      {onDeleteComment && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleDelete(c.commentId as string)}
+                          className="rounded px-1.5 py-0.5 text-[11px] font-medium text-rose-500 transition hover:bg-rose-50 disabled:opacity-50 dark:hover:bg-rose-900/20"
+                        >
+                          {isBusy ? 'Deleting…' : 'Delete'}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
+                {isEditing ? (
+                  <div className="mt-2">
+                    <textarea
+                      aria-label="Edit comment"
+                      autoFocus
+                      rows={3}
+                      value={editValue}
+                      onChange={(e) => setEditValue(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          cancelEditing();
+                        } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                          e.preventDefault();
+                          handleSaveEdit(c.commentId as string, c.content);
+                        }
+                      }}
+                      className="w-full resize-none rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-sm text-slate-900 focus:border-violet-300 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-violet-600"
+                    />
+                    <div className="mt-1.5 flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={cancelEditing}
+                        disabled={isBusy}
+                        className="rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-100 disabled:opacity-60 dark:text-slate-300 dark:hover:bg-slate-700"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSaveEdit(c.commentId as string, c.content)}
+                        disabled={isBusy || !editValue.trim()}
+                        className="rounded-md bg-violet-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {isBusy ? 'Saving…' : 'Save'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
                 <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-200">
                   {(isReminderAck && reminderBody !== null ? reminderBody : c.content)
                     .split(/(@\w+(?:\s+\w+)*)/g)
@@ -381,6 +516,7 @@ export default function CommentsPanel({
                       return part;
                     })}
                 </p>
+                )}
               </li>
             );
           })}
