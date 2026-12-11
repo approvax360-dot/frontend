@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import { useEventStream } from '../contexts/EventStreamContext';
 import api from '../services/api';
 
 interface BadgeCounts {
@@ -12,6 +13,8 @@ interface BadgeCounts {
 
 export const useBadgeCounts = () => {
   const { user, isAuthenticated } = useAuth();
+  const { isConnected: sseConnected, subscribe } = useEventStream();
+  const debounceRef = useRef<number | null>(null);
   const [counts, setCounts] = useState<BadgeCounts>({
     approvalBucket: 0,
     waitingOn: 0,
@@ -45,14 +48,35 @@ export const useBadgeCounts = () => {
 
   useEffect(() => {
     fetchCounts();
-    const interval = setInterval(fetchCounts, 30000);
     const onFocus = () => fetchCounts();
     window.addEventListener('focus', onFocus);
+
+    const unsubscribe = subscribe((evt) => {
+      if (
+        evt.type === 'badge.updated' ||
+        evt.type === 'notification.created' ||
+        evt.type === 'notification.read' ||
+        evt.type.startsWith('approval.') ||
+        evt.type.startsWith('task.') ||
+        evt.type === 'meeting.updated' ||
+        evt.type === 'reminder.updated'
+      ) {
+        if (debounceRef.current) window.clearTimeout(debounceRef.current);
+        debounceRef.current = window.setTimeout(() => {
+          fetchCounts();
+        }, 300);
+      }
+    });
+
+    // Safety fallback only when SSE is disconnected (5 min)
+    const interval = sseConnected ? null : setInterval(fetchCounts, 300_000);
     return () => {
-      clearInterval(interval);
+      unsubscribe();
+      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+      if (interval) clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, [fetchCounts]);
+  }, [fetchCounts, sseConnected, subscribe]);
 
   return { counts, loading, refresh: fetchCounts };
 };
