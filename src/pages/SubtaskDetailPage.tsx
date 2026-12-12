@@ -284,16 +284,35 @@ const SubtaskDetailPage: React.FC = () => {
 
     setUploadBusy(true);
     try {
+      // 2MB is PER FILE (not a combined total for the subtask).
+      let uploaded = 0;
+      const failures: string[] = [];
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         if (file.size > 2 * 1024 * 1024) {
-          showToast(`File ${file.name} exceeds 2MB limit`, 'error');
+          failures.push(`${file.name}: exceeds 2MB per-file limit`);
           continue;
         }
-        await subtaskAPI.uploadAttachment(id, file);
+        try {
+          await subtaskAPI.uploadAttachment(id, file);
+          uploaded += 1;
+        } catch (error: any) {
+          failures.push(
+            `${file.name}: ${error.response?.data?.error || error.message || 'upload failed'}`,
+          );
+        }
       }
       await Promise.all([fetchAttachments(), fetchSubtask(true)]);
-      showToast('Attachment(s) uploaded successfully!', 'success');
+      if (failures.length > 0) {
+        showToast(
+          uploaded > 0
+            ? `Uploaded ${uploaded}; ${failures.length} failed`
+            : failures[0],
+          uploaded > 0 ? 'warning' : 'error',
+        );
+      } else {
+        showToast('Attachment(s) uploaded successfully!', 'success');
+      }
     } catch (error: any) {
       console.error('Failed to upload attachment:', error);
       const errorMsg = error.response?.data?.error || 'Failed to upload attachment';
