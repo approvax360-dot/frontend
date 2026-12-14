@@ -164,13 +164,24 @@ const EagleEyeHome = () => {
     localStorage.setItem('ee_active_view', view);
   };
 
+  // On phones the table/list toggle is hidden — always use list cards so reload isn't blank.
+  const [isNarrow, setIsNarrow] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false,
+  );
+  useEffect(() => {
+    const onResize = () => setIsNarrow(window.innerWidth < 640);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const viewForViewport = isNarrow ? 'list' : activeView;
+
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-surface">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-surface">
       {/* Workspace bar — scope + attention summary + sync label + actions, one line */}
       <div className="sticky top-0 z-30 shrink-0 border-b border-border-subtle bg-surface-raised">
         <div className="relative overflow-hidden">
         <FlowLight />
-        <div className="relative z-10 flex items-center justify-between gap-3 px-4 py-2.5">
+        <div className="relative z-10 flex items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
           <div
             className="flex min-w-0 flex-1 items-center gap-2"
             title={workspaceBarTooltip}
@@ -180,13 +191,20 @@ const EagleEyeHome = () => {
               style={{ backgroundColor: selectionColor }}
               aria-hidden
             />
-            <p className="min-w-0 truncate">
-              <span className="text-workspace-title text-ink-primary">{scopeTitle}</span>
-              <span className="text-secondary text-ink-secondary"> · {workspaceBarLine}</span>
-            </p>
+            <div className="min-w-0">
+              <p className="truncate text-workspace-title text-ink-primary">{scopeTitle}</p>
+              <p className="hidden truncate text-secondary text-ink-secondary sm:block">
+                {workspaceBarLine}
+              </p>
+              <p className="truncate text-[11px] text-ink-caption sm:hidden">
+                {focusLoading
+                  ? 'Loading…'
+                  : `${needsAttention} attention · ${dueToday} due today`}
+              </p>
+            </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <div className="hidden sm:block">
               <SegmentedControl
                 options={[
@@ -205,14 +223,14 @@ const EagleEyeHome = () => {
             </button>
             <button
               onClick={handleOpenERNE}
-              className="rounded-md border border-border-subtle bg-surface-raised px-3 py-2 text-caption font-medium text-ink-secondary transition-colors duration-fast hover:bg-surface dark:bg-slate-800"
+              className="rounded-md border border-border-subtle bg-surface-raised px-2.5 py-1.5 text-caption font-medium text-ink-secondary transition-colors duration-fast hover:bg-surface dark:bg-slate-800 sm:px-3 sm:py-2"
               title="Open ERNE (Cmd/Ctrl+K)"
             >
               ERNE
             </button>
             <button
               onClick={handleCreateTask}
-              className="rounded-md bg-primary px-3 py-2 text-caption font-medium text-white transition-colors duration-fast hover:bg-primary-hover active:scale-[0.98]"
+              className="rounded-md bg-primary px-2.5 py-1.5 text-caption font-medium text-white transition-colors duration-fast hover:bg-primary-hover active:scale-[0.98] sm:px-3 sm:py-2"
             >
               + Task
             </button>
@@ -241,8 +259,12 @@ const EagleEyeHome = () => {
         isLoading={listFetching}
       />
 
-      <div className="flex-1 overflow-hidden">
-        {activeView === 'table' ? <TasksTableView /> : <TasksListView showColumnsButton={false} />}
+      <div className="min-h-0 flex-1 overflow-hidden">
+        {viewForViewport === 'table' ? (
+          <TasksTableView />
+        ) : (
+          <TasksListView showColumnsButton={false} />
+        )}
       </div>
 
       {isERNEOpen && (

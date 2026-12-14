@@ -46,39 +46,51 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
     location.pathname.startsWith('/workspace/') ||
     location.pathname.startsWith('/notes');
 
+  const onWorkspace =
+    location.pathname === '/workspace' ||
+    location.pathname.startsWith('/workspace/');
+
   return (
-    <div className="min-h-screen bg-surface text-ink-primary transition-colors duration-fast">
-      <header className="sticky top-0 z-40 border-b border-border-subtle bg-surface-raised/80 backdrop-blur supports-[backdrop-filter]:bg-surface-raised/60 dark:bg-slate-900/80">
-        <div className="flex w-full items-center gap-2 px-3 py-2 sm:px-4">
-          <div className="flex shrink-0 items-center gap-2">
+    <div className="flex h-[100dvh] max-h-[100dvh] w-full max-w-[100vw] flex-col overflow-hidden bg-surface text-ink-primary transition-colors duration-fast">
+      <header className="sticky top-0 z-40 w-full shrink-0 border-b border-border-subtle bg-surface-raised/80 backdrop-blur supports-[backdrop-filter]:bg-surface-raised/60 dark:bg-slate-900/80 pt-[env(safe-area-inset-top)]">
+        {/* Row 1: menu + brand + actions (full width, no side gutter) */}
+        <div className="flex w-full items-center gap-1.5 px-2 py-1.5 sm:gap-2 sm:px-4 sm:py-2">
+          <div className="flex min-w-0 shrink items-center gap-1 sm:gap-2">
             <button
-              className="inline-flex items-center justify-center rounded-md p-2 text-ink-secondary transition-colors duration-fast hover:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/30 lg:hidden"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors duration-fast hover:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/30 lg:hidden"
               aria-label="Open menu"
               onClick={() => setIsMobileSidebarOpen(true)}
             >
-              <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
               </svg>
             </button>
-            {header ?? <BrandLogo />}
+            <div className="min-w-0 origin-left scale-[0.88] sm:scale-100">
+              {header ?? <BrandLogo />}
+            </div>
           </div>
 
-          <GlobalTaskSearch />
+          {/* Desktop/tablet: search sits in the top row */}
+          <div className="hidden min-w-0 flex-1 sm:block">
+            <GlobalTaskSearch />
+          </div>
 
-          {/* Broadcast Ticker — hidden on narrow screens when search is shown */}
+          {/* Broadcast Ticker — desktop only */}
           <div className="hidden min-w-0 max-w-xs shrink xl:block">
             <BroadcastBanner />
           </div>
 
           {/* User Profile Section */}
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-2">
             <SpeedBadge />
             <NotificationBell />
-            <ThemeToggle />
+            <div className="hidden sm:block">
+              <ThemeToggle />
+            </div>
             <div className="relative">
             <button
               onClick={() => setShowUserMenu(!showUserMenu)}
-              className="flex items-center gap-2 rounded-lg px-3 py-2 text-body transition-colors duration-fast hover:bg-surface"
+              className="flex items-center gap-1.5 rounded-lg p-1.5 text-body transition-colors duration-fast hover:bg-surface sm:gap-2 sm:px-3 sm:py-2"
             >
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-caption font-semibold text-white">
                 {user?.name ? getUserInitials(user.name) : 'U'}
@@ -92,7 +104,7 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
                 </p>
               </div>
               <svg
-                className={`h-4 w-4 text-slate-400 transition-transform ${
+                className={`hidden h-4 w-4 text-slate-400 transition-transform sm:block ${
                   showUserMenu ? 'rotate-180' : ''
                 }`}
                 fill="none"
@@ -180,6 +192,10 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
                       </svg>
                       Preferences
                     </button>
+                    <div className="border-t border-slate-200 dark:border-slate-700 my-1 sm:hidden" />
+                    <div className="px-3 py-2 sm:hidden">
+                      <ThemeToggle />
+                    </div>
                     <div className="border-t border-slate-200 dark:border-slate-700 my-1" />
                     <button
                       onClick={handleLogout}
@@ -197,18 +213,25 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
             </div>
           </div>
         </div>
+
+        {/* Row 2 (mobile only): full-width search — visible + easy to tap */}
+        {onWorkspace && (
+          <div className="w-full border-t border-border-subtle/70 px-2 pb-2 pt-1.5 sm:hidden">
+            <GlobalTaskSearch />
+          </div>
+        )}
       </header>
 
-      {/* Below the header: Sidebar + Main Content */}
-      <div className="flex min-h-[calc(100vh-56px)]">
-        <aside className="hidden lg:flex flex-shrink-0 sticky top-[56px] h-[calc(100vh-56px)] z-20 border-r border-border-subtle bg-surface-raised/80 backdrop-blur supports-[backdrop-filter]:bg-surface-raised/60 dark:bg-slate-800/80">
+      {/* Fills leftover viewport — header is taller on mobile (search row), so never use fixed 56px math. */}
+      <div className="flex min-h-0 w-full max-w-[100vw] flex-1">
+        <aside className="z-20 hidden h-full flex-shrink-0 border-r border-border-subtle bg-surface-raised/80 backdrop-blur supports-[backdrop-filter]:bg-surface-raised/60 dark:bg-slate-800/80 lg:flex">
           <div className="flex h-full w-full flex-col">
             {sidebar ?? <Sidebar />}
           </div>
         </aside>
-        <main className="flex min-h-[calc(100vh-56px)] flex-1 flex-col overflow-hidden">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <div
-            className={`h-full w-full ${isFullBleedWorkspace ? 'overflow-hidden' : 'overflow-auto'}`}
+            className={`min-h-0 w-full max-w-full flex-1 ${isFullBleedWorkspace ? 'overflow-hidden' : 'overflow-auto'}`}
           >
             <Content />
           </div>

@@ -272,7 +272,10 @@ const DeleteIcon = ({ className = '' }: { className?: string }) => (
 );
 
 const useIsMobile = () => {
-  const [isMobile, setIsMobile] = useState(false);
+  // Sync init — first paint after reload must use mobile cards, not desktop table (0 height).
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 900 : false,
+  );
   useEffect(() => {
     const calc = () => setIsMobile(window.innerWidth <= 900);
     calc();
@@ -1859,73 +1862,85 @@ const TasksTableView = () => {
 
   if (isMobile) {
     return (
-      <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
-        <div className="flex-1 space-y-2 overflow-y-auto px-3 pb-4 pt-2">
-          {filteredTasks.map((task) => (
-            <div
-              key={task.id}
-              className="rounded-lg border border-border-subtle bg-surface-raised p-4 transition-colors duration-fast hover:bg-surface dark:bg-slate-800"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-body font-medium text-ink-primary">{task.title}</h3>
-                  <p className="text-caption text-ink-caption">{task.project?.name ?? '—'}</p>
-                </div>
-                <StatusBadge status={task.status} />
-              </div>
+      <div className="flex h-full min-h-0 flex-col bg-surface">
+        <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 pb-20 pt-2">
+          {filteredTasks.map((task) => {
+            const dueDisplay = formatDueDateDisplay(
+              task.dueDate,
+              (task as { dueDateLabel?: string }).dueDateLabel,
+              (task as { dueDateUrgency?: string }).dueDateUrgency as
+                | 'overdue'
+                | 'today'
+                | 'tomorrow'
+                | 'upcoming'
+                | 'none'
+                | undefined,
+            );
+            const flagLabel =
+              task.flag && task.flag !== 'NONE'
+                ? FLAG_LABELS[(task.flag ?? 'NONE') as TaskFlag]
+                : null;
 
-              <dl className="mt-4 grid grid-cols-2 gap-3 text-secondary text-ink-secondary">
-                <div>
-                  <dt className="text-caption text-ink-caption">Assignee</dt>
-                  <dd>{task.assignee?.name ?? 'Unassigned'}</dd>
+            return (
+              <button
+                key={task.id}
+                type="button"
+                onClick={() =>
+                  navigate(task.isSubtask ? `/subtasks/${task.id}` : `/tasks/${task.id}`)
+                }
+                className="w-full rounded-xl border border-border-subtle bg-surface-raised p-3.5 text-left shadow-sm transition-colors duration-fast active:bg-surface dark:bg-slate-800"
+              >
+                <div className="flex items-start gap-2">
+                  <h3 className="min-w-0 flex-1 text-sm font-semibold leading-snug text-ink-primary line-clamp-2">
+                    {task.title}
+                  </h3>
+                  <svg
+                    className="mt-0.5 h-4 w-4 shrink-0 text-ink-caption"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                  </svg>
                 </div>
-                <div>
-                  <dt className="text-caption text-ink-caption">Due</dt>
-                  <dd>{formatDate(task.dueDate) || '—'}</dd>
-                </div>
-                <div>
-                  <dt className="text-caption text-ink-caption">Flag</dt>
-                  <dd>{FLAG_LABELS[(task.flag ?? 'NONE') as TaskFlag]}</dd>
-                </div>
-                <div>
-                  <dt className="text-caption text-ink-caption">Updated</dt>
-                  <dd>{formatDate(task.updatedAt)}</dd>
-                </div>
-              </dl>
 
-              <div className="mt-4 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => navigate(task.isSubtask ? `/subtasks/${task.id}` : `/tasks/${task.id}`)}
-                  className="rounded-md border border-border-subtle bg-surface px-3 py-2 text-secondary text-ink-secondary transition-colors duration-fast hover:bg-surface-raised"
-                >
-                  View
-                </button>
-                {!task.isSubtask && (
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/tasks/${task.id}/edit`)}
-                    disabled={!task.canEdit}
-                    className={cn(
-                      'rounded-md border border-border-subtle bg-surface px-3 py-2 text-secondary text-ink-secondary transition-colors duration-fast hover:bg-surface-raised',
-                      !task.canEdit && 'cursor-not-allowed opacity-60'
-                    )}
-                  >
-                    Edit
-                  </button>
+                {task.project?.name && (
+                  <p className="mt-1 truncate text-[11px] text-ink-caption">{task.project.name}</p>
                 )}
-                {!task.isSubtask && (task.canDelete ?? canDelete) && (
-                  <button
-                    type="button"
-                    onClick={() => deleteTask(task.id)}
-                    className="rounded-xl border border-rose-500/60 bg-rose-500/10 px-3 py-1.5 text-sm text-rose-200 transition hover:border-rose-400 hover:bg-rose-500/20"
-                  >
-                    Delete
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  <StatusBadge status={task.status} />
+                  {flagLabel && (
+                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300">
+                      {flagLabel}
+                    </span>
+                  )}
+                  {task.assignee?.name && (
+                    <span className="inline-flex max-w-[7.5rem] items-center gap-1 truncate text-[11px] font-medium text-ink-secondary">
+                      <svg className="h-3 w-3 shrink-0 text-ink-caption" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                      </svg>
+                      <span className="truncate">{task.assignee.name}</span>
+                    </span>
+                  )}
+                  {(dueDisplay.label || task.dueDate) && (
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold',
+                        dueDisplay.className ||
+                          'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
+                      )}
+                    >
+                      <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                      </svg>
+                      {dueDisplay.label || formatDate(task.dueDate) || '—'}
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
 
           {filteredTasks.length === 0 && (
             <div className="flex h-full items-center justify-center text-sm text-slate-400">
@@ -1938,11 +1953,11 @@ const TasksTableView = () => {
   }
 
   return (
-    <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-950">
-      <div className="flex-1 overflow-hidden">
+    <div className="flex h-full min-h-0 flex-col bg-slate-50 dark:bg-slate-950">
+      <div className="min-h-0 flex-1 overflow-hidden">
         <div
           ref={tableContainerRef}
-          className="h-full overflow-x-auto overflow-y-auto hide-horizontal-scrollbar"
+          className="h-full min-h-0 overflow-x-auto overflow-y-auto hide-horizontal-scrollbar"
           style={{
             contain: 'paint',
             paddingBottom: totalTasks > 0 ? '40px' : '0',
