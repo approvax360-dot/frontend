@@ -44,9 +44,13 @@ const BrandLogo = ({ lightOnly = false, compact = false }: BrandLogoProps) => {
           <circle cx="12" cy="12" r="3" fill="currentColor" />
         </svg>
       </div>
-      <div className="leading-tight">
+      <div className="min-w-0 leading-tight">
         <div className={titleClass}>ApprovaX360</div>
-        {!compact && <div className={taglineClass}>workFlow intelligence</div>}
+        {!compact && (
+          <div className={`${taglineClass} hidden min-[380px]:block`}>
+            workFlow intelligence
+          </div>
+        )}
       </div>
     </Link>
   );

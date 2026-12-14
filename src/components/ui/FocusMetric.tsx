@@ -10,6 +10,8 @@ interface FocusMetricProps {
   loading?: boolean;
   tone?: FocusMetricTone;
   onClick: () => void;
+  /** Tighter tile for mobile horizontal focus strip */
+  compact?: boolean;
 }
 
 const TONE_VALUE: Record<FocusMetricTone, string> = {
@@ -26,6 +28,7 @@ export default function FocusMetric({
   loading = false,
   tone = 'neutral',
   onClick,
+  compact = false,
 }: FocusMetricProps) {
   return (
     <button
@@ -33,14 +36,23 @@ export default function FocusMetric({
       onClick={onClick}
       aria-label={`${title}: ${value} ${subtitle}`}
       aria-pressed={active}
-      className="group relative flex h-14 flex-col justify-center gap-0.5 px-3 text-left"
+      className={cn(
+        'group relative flex flex-col justify-center text-left transition-colors duration-fast',
+        compact
+          ? cn(
+              'h-[3.25rem] rounded-lg px-2.5',
+              active ? 'bg-primary-muted' : 'bg-surface-raised/70',
+            )
+          : 'h-14 gap-0.5 px-3',
+      )}
     >
       {loading ? (
         <div className="h-5 w-10 animate-pulse rounded bg-border-subtle dark:bg-slate-700" />
       ) : (
         <span
           className={cn(
-            'text-xl font-semibold tabular-nums leading-tight transition-colors duration-fast',
+            'font-semibold tabular-nums leading-tight transition-colors duration-fast',
+            compact ? 'text-lg' : 'text-xl',
             TONE_VALUE[tone],
           )}
         >
@@ -51,7 +63,8 @@ export default function FocusMetric({
       <span
         aria-hidden
         className={cn(
-          'absolute inset-x-3 bottom-1 h-px origin-left scale-x-0 bg-accent transition-transform duration-fast ease-enterprise',
+          'absolute bottom-1 h-px origin-left scale-x-0 bg-accent transition-transform duration-fast ease-enterprise',
+          compact ? 'inset-x-2' : 'inset-x-3',
           active ? 'scale-x-100' : 'group-hover:scale-x-100',
         )}
       />

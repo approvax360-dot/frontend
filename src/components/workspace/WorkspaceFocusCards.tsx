@@ -62,8 +62,31 @@ export default function WorkspaceFocusCards({
   onSelect,
 }: WorkspaceFocusCardsProps) {
   return (
-    <section className="border-b border-border-subtle bg-surface-sunken px-4 py-1">
-      <div className="grid grid-cols-2 divide-x divide-border-subtle sm:grid-cols-3 lg:grid-cols-5">
+    <section className="border-b border-border-subtle bg-surface-sunken">
+      {/* Mobile: horizontal strip (same idea as the Flutter focus strip) */}
+      <div className="flex gap-1 overflow-x-auto px-2 py-1.5 [-ms-overflow-style:none] [scrollbar-width:none] sm:hidden [&::-webkit-scrollbar]:hidden">
+        {CARDS.map((card) => {
+          const active = activePreset === card.preset;
+          const value = data?.[card.key] ?? 0;
+          return (
+            <div key={card.preset} className="min-w-[6.75rem] shrink-0">
+              <FocusMetric
+                title={card.title}
+                subtitle={card.subtitle}
+                value={value}
+                active={active}
+                loading={loading}
+                tone={active ? card.tone : 'neutral'}
+                onClick={() => onSelect(active ? 'none' : card.preset)}
+                compact
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Desktop / tablet: original grid */}
+      <div className="hidden divide-x divide-border-subtle px-4 py-1 sm:grid sm:grid-cols-3 lg:grid-cols-5">
         {CARDS.map((card) => {
           const active = activePreset === card.preset;
           const value = data?.[card.key] ?? 0;

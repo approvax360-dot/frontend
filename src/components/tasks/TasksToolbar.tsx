@@ -455,14 +455,20 @@ const TasksToolbar = ({
   const hasMoreFilters = moreFiltersCount > 0;
 
   return (
-    <div className="space-y-3 px-4 py-4 sm:px-6">
+    <div
+      className={
+        compact
+          ? 'space-y-2 px-3 py-2 sm:px-4 sm:py-3'
+          : 'space-y-3 px-4 py-4 sm:px-6'
+      }
+    >
       {/* Mobile Layout */}
       {isMobile ? (
         <>
           {/* Note: Search bar is now in EagleEyeHome.tsx for mobile, so we skip it here */}
           
           {/* Filters Dropdown Button */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <div className="relative flex-1">
               <button
                 type="button"
@@ -476,7 +482,7 @@ const TasksToolbar = ({
                   setFlagOpen(false);
                   setDepartmentOpen(false);
                 }}
-                className={`flex w-full items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-cyan-400 ${
+                className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-cyan-400 ${
                   hasFilters
                     ? 'border-cyan-500/60 dark:border-cyan-500/60 bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-200'
                     : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-300'
@@ -836,7 +842,7 @@ const TasksToolbar = ({
                 type="button"
                 onClick={onToggleMeMode}
                 title={meMode ? 'Show all tasks' : 'Show only tasks assigned to me'}
-                className={`rounded-lg border px-3 py-3 text-sm font-medium transition ${
+                className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${
                   meMode
                     ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-900/30 dark:text-indigo-300'
                     : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
@@ -849,7 +855,7 @@ const TasksToolbar = ({
               <button
                 onClick={onRefresh}
                 disabled={isLoading}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-3 text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
               >
                 <svg
                   className={`h-5 w-5 ${isLoading ? 'animate-spin' : ''}`}
@@ -871,7 +877,7 @@ const TasksToolbar = ({
               onClick={handleExport}
               disabled={isExporting}
               title="Export tasks to Excel"
-              className="rounded-lg border border-slate-300 bg-white px-3 py-3 text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-50"
             >
               <svg
                 className={`h-5 w-5 ${isExporting ? 'animate-pulse' : ''}`}

@@ -55,7 +55,7 @@ const SpeedBadge = () => {
             ? 'Data load speed'
             : `Last ${perfTracker.lastLabel} · ${last}ms${avg != null ? ` · avg ${avg}ms` : ''}`
         }
-        className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-semibold tabular-nums tracking-tight transition-colors ${toneClass[tone]}`}
+        className={`inline-flex h-9 min-w-[3.25rem] touch-manipulation items-center justify-center gap-1 rounded-md border px-2 text-[11px] font-semibold tabular-nums tracking-tight transition-colors sm:h-8 sm:min-w-0 sm:gap-1.5 sm:py-1 ${toneClass[tone]}`}
         aria-label="Data load speed"
       >
         <span
@@ -66,7 +66,7 @@ const SpeedBadge = () => {
         <span className="hidden sm:inline text-[10px] font-medium uppercase opacity-70">
           net
         </span>
-        <span>{label}</span>
+        <span className="max-w-[4.5rem] truncate sm:max-w-none">{label}</span>
         <span className="text-[10px] font-medium opacity-60">ms</span>
       </button>
 

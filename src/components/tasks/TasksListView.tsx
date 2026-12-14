@@ -522,10 +522,10 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   }
 
   return (
-      <div className="flex h-full flex-col bg-surface dark:bg-slate-950">
-      <div className="flex-1 overflow-hidden bg-transparent">
+      <div className="flex h-full min-h-0 flex-col bg-surface dark:bg-slate-950">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
         {/* Desktop/Tablet: Single scrollable container for header and body */}
-      <div className="hidden flex-1 flex-col sm:flex overflow-hidden">
+      <div className="hidden min-h-0 flex-1 flex-col overflow-hidden sm:flex">
         <div ref={listContainerRef} className="flex-1 overflow-x-auto overflow-y-auto hide-horizontal-scrollbar" style={{ paddingBottom: totalTasks > 0 ? '50px' : '0' }}>
           {/* Container with min-width for horizontal scrolling */}
           <div className="min-w-full w-fit border-t border-border-subtle bg-surface-raised dark:bg-slate-900">
@@ -641,96 +641,95 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       </div>
 
       {/* Mobile: Card list */}
-      <div className="flex-1 overflow-auto px-4 sm:hidden" style={{ paddingBottom: totalTasks > 0 ? '50px' : '0' }}>
+      <div className="min-h-0 flex-1 overflow-auto px-3 sm:hidden" style={{ paddingBottom: totalTasks > 0 ? '72px' : '0' }}>
         {(() => {
           if (filteredTasks.length === 0) {
             return (
-              <div className="flex h-full items-center justify-center">
+              <div className="flex h-full items-center justify-center px-4">
                 <div className="text-center">
-                  <div className="mx-auto mb-4 h-12 w-12 rounded-full border-4 border-indigo-600 border-t-transparent animate-spin" />
-                  <p className="text-slate-500 dark:text-slate-400">No tasks</p>
+                  <p className="text-sm font-medium text-slate-700 dark:text-slate-200">No tasks</p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    {filters.searchQuery?.trim()
+                      ? 'No tasks match your search.'
+                      : 'Create a task or clear filters to see work here.'}
+                  </p>
                 </div>
               </div>
             );
           }
           return (
-            <div className="space-y-3 pb-4">
-              {filteredTasks.map((task) => (
-                <button
-                  key={task.id}
-                  onClick={() => navigate(task.isSubtask ? `/subtasks/${task.id}` : `/tasks/${task.id}`)}
-                  className="w-full rounded-lg border border-border-subtle bg-surface-raised p-4 text-left transition-colors duration-fast hover:bg-surface dark:bg-slate-800"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-title text-ink-primary line-clamp-2">
+            <div className="space-y-2.5 pb-4 pt-1">
+              {filteredTasks.map((task) => {
+                const dueDisplay = formatDueDateDisplay(
+                  task.dueDate,
+                  task.dueDateLabel,
+                  task.dueDateUrgency,
+                );
+                return (
+                  <button
+                    key={task.id}
+                    onClick={() => navigate(task.isSubtask ? `/subtasks/${task.id}` : `/tasks/${task.id}`)}
+                    className="w-full rounded-xl border border-border-subtle bg-surface-raised p-3.5 text-left shadow-sm transition-colors duration-fast active:bg-surface dark:bg-slate-800"
+                  >
+                    <div className="flex items-start gap-2">
+                      <h3 className="min-w-0 flex-1 text-sm font-semibold leading-snug text-ink-primary line-clamp-2">
                         {task.title}
                       </h3>
-                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
-                        {task.description || '—'}
-                      </p>
+                      <svg
+                        className="mt-0.5 h-4 w-4 shrink-0 text-ink-caption"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                      >
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                      </svg>
                     </div>
-                    <span className="whitespace-nowrap rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold tracking-wide text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
-                      {task.status.replace(/_/g, ' ')}
-                    </span>
-                  </div>
-                  {task.latestComment && (
-                    <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-700/50">
-                      <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
-                        {task.latestComment.content}
-                      </p>
-                      <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
-                        {task.latestComment.user.name} • {(() => {
-                          try {
-                            const date = new Date(task.latestComment!.createdAt);
-                            return isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
-                          } catch {
-                            return '—';
-                          }
-                        })()}
-                      </p>
+
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold tracking-wide text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
+                        {task.status.replace(/_/g, ' ')}
+                      </span>
+                      {task.flag && task.flag !== 'NONE' && (
+                        <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300">
+                          {task.flag.replace(/_/g, ' ')}
+                        </span>
+                      )}
+                      {task.assignee?.name && (
+                        <span className="inline-flex max-w-[7.5rem] items-center gap-1 truncate text-[11px] font-medium text-ink-secondary">
+                          <span className="truncate">{task.assignee.name}</span>
+                        </span>
+                      )}
+                      {(dueDisplay.label || task.dueDate) && (
+                        <span
+                          className={cn(
+                            'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold',
+                            dueDisplay.className ||
+                              'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
+                          )}
+                        >
+                          {dueDisplay.label ||
+                            (() => {
+                              try {
+                                const date = new Date(task.dueDate!);
+                                return isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
+                              } catch {
+                                return '—';
+                              }
+                            })()}
+                        </span>
+                      )}
                     </div>
-                  )}
-                  <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-300">
-                    <div>
-                      <span className="text-slate-400">Assignee</span>
-                      <div className="font-medium">{task.assignee?.name ?? '—'}</div>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-slate-400">Due</span>
-                      <div className="font-medium">
-                        {(() => {
-                          const dueDisplay = formatDueDateDisplay(
-                            task.dueDate,
-                            task.dueDateLabel,
-                            task.dueDateUrgency,
-                          );
-                          if (task.dueDateLabel) {
-                            return (
-                              <span className={cn('inline-flex text-xs', dueDisplay.className)}>
-                                {dueDisplay.label}
-                              </span>
-                            );
-                          }
-                          if (!task.dueDate) return '—';
-                          try {
-                            const date = new Date(task.dueDate);
-                            return isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
-                          } catch {
-                            return '—';
-                          }
-                        })()}
-                      </div>
-                    </div>
-                    {task.flag && task.flag !== 'NONE' && (
-                      <div>
-                        <span className="text-slate-400">Flag</span>
-                        <div className="font-medium">{task.flag.replace(/_/g, ' ')}</div>
+
+                    {task.latestComment && (
+                      <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-700/50">
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2">
+                          {task.latestComment.content}
+                        </p>
                       </div>
                     )}
-                  </div>
-                </button>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           );
         })()}

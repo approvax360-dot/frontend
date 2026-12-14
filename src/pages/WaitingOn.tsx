@@ -206,17 +206,17 @@ const WaitingOn = () => {
   return (
     <div className="flex h-full flex-col bg-slate-50 dark:bg-slate-900">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
-        <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6">
+        <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 px-3 py-3 sm:gap-4 sm:px-6 sm:py-4">
           {/* Header */}
-          <div className="flex items-start justify-between">
-            <div>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
               <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
                 Delegated Work
               </p>
-              <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
+              <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100 sm:text-xl">
                 Waiting On
               </h1>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+              <p className="mt-1 hidden text-sm text-slate-500 dark:text-slate-400 sm:block">
                 Tasks you've forwarded to others — track their progress here
               </p>
             </div>
@@ -224,7 +224,7 @@ const WaitingOn = () => {
             {/* Filter Toggle Button */}
             <button
               onClick={() => setShowFilters(!showFilters)}
-              className="relative flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+              className="relative flex shrink-0 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 sm:px-4"
             >
               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
@@ -404,9 +404,9 @@ const WaitingOn = () => {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+      <main className="mx-auto w-full max-w-7xl flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6">
         {filteredTasks.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center shadow-sm dark:border-slate-700 dark:bg-slate-800">
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-slate-700 dark:bg-slate-800 sm:p-12">
             <svg
               className="mx-auto h-12 w-12 text-slate-400"
               fill="none"
@@ -430,29 +430,29 @@ const WaitingOn = () => {
             </p>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-3 sm:space-y-4">
             {filteredTasks.map((item) => (
               <div
                 key={item.id}
                 onClick={() => navigate(`/tasks/${item.task.id}`)}
-                className="cursor-pointer overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md dark:border-slate-700 dark:bg-slate-800"
+                className="cursor-pointer overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md dark:border-slate-700 dark:bg-slate-800 sm:rounded-2xl"
               >
-                <div className="px-4 py-4 sm:px-6">
+                <div className="px-3.5 py-3.5 sm:px-6 sm:py-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="flex-1 min-w-0">
                       {/* Task Title with Status Badge */}
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {getStatusBadge(item.task.status)}
-                        <h3 className="text-lg font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300">
+                        <h3 className="text-base font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 sm:text-lg">
                           {item.task.title}
                         </h3>
                       </div>
 
                       {/* Task Details */}
-                      <div className="mt-3 space-y-1.5 text-sm">
-                        <div className="flex items-center text-slate-600 dark:text-slate-300">
+                      <div className="mt-2.5 space-y-1.5 text-sm sm:mt-3">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-600 dark:text-slate-300">
                           <svg
-                            className="mr-2 h-4 w-4 flex-shrink-0 text-slate-400"
+                            className="h-4 w-4 flex-shrink-0 text-slate-400"
                             fill="currentColor"
                             viewBox="0 0 20 20"
                           >
@@ -462,9 +462,11 @@ const WaitingOn = () => {
                               clipRule="evenodd"
                             />
                           </svg>
-                          Waiting on <strong className="ml-1">{item.toUser.name}</strong>
-                          <span className="mx-2 text-slate-400">•</span>
-                          <span className="text-slate-500 dark:text-slate-400">
+                          <span>
+                            Waiting on <strong>{item.toUser.name}</strong>
+                          </span>
+                          <span className="hidden text-slate-400 sm:inline">•</span>
+                          <span className="hidden truncate text-slate-500 dark:text-slate-400 sm:inline">
                             {item.toUser.email}
                           </span>
                         </div>
@@ -507,30 +509,32 @@ const WaitingOn = () => {
                           </div>
                         )}
 
-                        {/* Due Date */}
+                        {/* Due Date — chip so it stays visible on narrow screens */}
                         {item.task.dueDate && (
-                          <div className={`flex items-center ${isOverdue(item.task.dueDate) ? 'text-red-600 dark:text-red-400' : 'text-slate-600 dark:text-slate-300'}`}>
-                            <svg
-                              className="mr-2 h-4 w-4 flex-shrink-0"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
+                          <div className="pt-0.5">
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                                isOverdue(item.task.dueDate)
+                                  ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/40 dark:text-red-300'
+                                  : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300'
+                              }`}
                             >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                              />
-                            </svg>
-                            <span className="font-medium">
-                              Due: {format(new Date(item.task.dueDate), 'MMM dd, yyyy')}
+                              <svg
+                                className="h-3.5 w-3.5 flex-shrink-0"
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  strokeWidth={2}
+                                  d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+                                />
+                              </svg>
+                              Due {format(new Date(item.task.dueDate), 'dd/MM/yyyy')}
+                              {isOverdue(item.task.dueDate) ? ' · Overdue' : ''}
                             </span>
-                            {isOverdue(item.task.dueDate) && (
-                              <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800 dark:bg-red-900/30 dark:text-red-300">
-                                OVERDUE
-                              </span>
-                            )}
                           </div>
                         )}
 
