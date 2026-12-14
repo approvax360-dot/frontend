@@ -13,6 +13,7 @@ import DepartmentManager from '../components/admin/DepartmentManager';
 import RoleManager from '../components/admin/RoleManager';
 import RecurringTasksManager from '../components/admin/RecurringTasksManager';
 import BroadcastManager from '../components/admin/BroadcastManager';
+import MobileAppLogsViewer from '../components/admin/MobileAppLogsViewer';
 import AccessRightsManager from '../components/admin/access/AccessRightsManager';
 import {
   AdminUser,
@@ -271,6 +272,7 @@ const AdminPanel = () => {
                   {activeModule === 'taskSettings' && 'Task Settings'}
                   {activeModule === 'recurringTasks' && 'Recurring Tasks Management'}
                   {activeModule === 'broadcasts' && 'Broadcast Messages'}
+                  {activeModule === 'mobileAppLogs' && 'Mobile App Logs'}
                   {activeModule === 'accessRights' && 'Access & Rights'}
                 </h1>
                 <p className="mt-2 text-slate-600 dark:text-slate-400">
@@ -282,6 +284,7 @@ const AdminPanel = () => {
                   {activeModule === 'taskSettings' && 'Configure task behavior and rules'}
                   {activeModule === 'recurringTasks' && 'Manage recurring task configurations'}
                   {activeModule === 'broadcasts' && 'Send system-wide announcements to users'}
+                  {activeModule === 'mobileAppLogs' && 'User-wise mobile sync & action audit logs (IP, actions, blocked duplicates & conflicts)'}
                   {activeModule === 'accessRights' && 'Manage profiles, department access, overrides, and authorization history'}
                 </p>
               </div>
@@ -483,6 +486,12 @@ const AdminPanel = () => {
                 <BroadcastManager />
               </div>
             )}
+
+            {activeModule === 'mobileAppLogs' && (
+              <div className="bg-slate-50 dark:bg-slate-900/50 rounded-lg p-4">
+                <MobileAppLogsViewer />
+              </div>
+            )}
           </div>
         </div>
 
@@ -679,6 +688,16 @@ const AdminPanel = () => {
             title="Approval Management"
             description="Manage task approvals and replace users for employees who left"
             to="/admin/approval-management"
+          />
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
+              </svg>
+            }
+            title="Mobile App Logs"
+            description="User-wise mobile sync & action audit logs (IP, actions, blocked conflicts & duplicates)"
+            onClick={() => openModule('mobileAppLogs')}
           />
         </AdminSection>
 

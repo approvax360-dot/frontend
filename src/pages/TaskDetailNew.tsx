@@ -1468,57 +1468,79 @@ const TaskDetailNew = () => {
 
   const handleAttachmentUpload = async (files: FileList | null) => {
     if (!files || !id) return;
-    
+
     try {
       setUploadBusy(true);
-      
-      // Convert FileList to Array and compress files
+
+      // 2MB is PER FILE (not combined across all attachments on the task).
+      const MAX_FILE_SIZE = 2 * 1024 * 1024;
       const fileArray = Array.from(files);
       const { compressFiles } = await import('../utils/fileCompression');
+      // Images only are compressed; Excel/PDF/etc. pass through unchanged.
       const compressedFiles = await compressFiles(fileArray, {
         maxSizeMB: 1,
         maxWidthOrHeight: 1920,
       });
-      
-      // Validate file size after compression (2MB limit)
-    const MAX_FILE_SIZE = 2 * 1024 * 1024; // 2MB in bytes
-    const invalidFiles: string[] = [];
-    
-      for (const file of compressedFiles) {
-      if (file.size > MAX_FILE_SIZE) {
-        invalidFiles.push(file.name);
+
+      const tooLarge = compressedFiles
+        .filter((file) => file.size > MAX_FILE_SIZE)
+        .map((file) => `${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`);
+
+      if (tooLarge.length > 0) {
+        alert(
+          `Each attachment must be 2 MB or less (limit is per file, not total).\n\nToo large:\n${tooLarge.join('\n')}`,
+        );
       }
-    }
-    
-    if (invalidFiles.length > 0) {
-        alert(`File size limit exceeded (2MB max) after compression:\n${invalidFiles.join('\n')}`);
-      return;
-    }
-    
-      // Upload compressed files
-      for (let i = 0; i < compressedFiles.length; i++) {
-        const compressedFile = compressedFiles[i];
-        const originalFile = fileArray[i];
-        
-        // Ensure filename is preserved (backup check)
-        const fileToUpload = (!compressedFile.name || 
-                             compressedFile.name === 'blob' || 
-                             compressedFile.name.startsWith('blob.') ||
-                             compressedFile.name !== originalFile.name)
-          ? new File([compressedFile], originalFile.name, { 
-              type: compressedFile.type || originalFile.type,
-              lastModified: originalFile.lastModified
-            })
-          : compressedFile;
-        
+
+      const uploadable = compressedFiles
+        .map((compressedFile, i) => ({ compressedFile, originalFile: fileArray[i] }))
+        .filter(({ compressedFile }) => compressedFile.size <= MAX_FILE_SIZE);
+
+      if (uploadable.length === 0) return;
+
+      const failures: string[] = [];
+      let uploaded = 0;
+
+      // Upload one-by-one; continue after a failure so one bad Excel doesn't block the rest.
+      for (const { compressedFile, originalFile } of uploadable) {
+        const fileToUpload =
+          !compressedFile.name ||
+          compressedFile.name === 'blob' ||
+          compressedFile.name.startsWith('blob.') ||
+          compressedFile.name !== originalFile.name
+            ? new File([compressedFile], originalFile.name, {
+                type: compressedFile.type || originalFile.type,
+                lastModified: originalFile.lastModified,
+              })
+            : compressedFile;
+
         const data = new FormData();
-        // Explicitly set filename as 3rd parameter to ensure multer receives correct originalname
         data.append('file', fileToUpload, originalFile.name);
-        await api.post(`/tasks/${id}/attachments`, data, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
+
+        try {
+          await api.post(`/tasks/${id}/attachments`, data, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            timeout: 120_000,
+          });
+          uploaded += 1;
+        } catch (error: any) {
+          const msg =
+            error.response?.data?.error ||
+            error.message ||
+            'Failed to upload';
+          failures.push(`${originalFile.name}: ${msg}`);
+        }
       }
+
       await Promise.all([fetchAttachments(), fetchTimeline()]);
+
+      if (failures.length > 0) {
+        alert(
+          uploaded > 0
+            ? `Uploaded ${uploaded} file(s). ${failures.length} failed:\n${failures.join('\n')}`
+            : `Upload failed:\n${failures.join('\n')}`,
+        );
+      }
     } catch (error: any) {
       const errorMsg = error.response?.data?.error || 'Failed to upload attachment';
       alert(errorMsg);

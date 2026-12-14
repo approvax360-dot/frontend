@@ -9,6 +9,7 @@ import App from './App.tsx'
 import './index.css'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { AuthProvider } from './contexts/AuthContext'
+import { EventStreamProvider } from './contexts/EventStreamContext'
 import { SocketProvider } from './contexts/SocketContext'
 import theme from './theme'
 
@@ -35,9 +36,11 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <ThemeProvider>
             <SnackbarProvider maxSnack={3} anchorOrigin={{ vertical: 'top', horizontal: 'right' }}>
               <AuthProvider>
-                <SocketProvider>
-                  <App />
-                </SocketProvider>
+                <EventStreamProvider>
+                  <SocketProvider>
+                    <App />
+                  </SocketProvider>
+                </EventStreamProvider>
               </AuthProvider>
             </SnackbarProvider>
           </ThemeProvider>

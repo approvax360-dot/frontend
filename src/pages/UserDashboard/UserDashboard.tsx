@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useEventStream } from '../../contexts/EventStreamContext';
 import api from '../../services/api';
 import ConfidenceHeader from '../../components/executive/ConfidenceHeader';
 import SlaKpiCard from '../../components/executive/SlaKpiCard';
@@ -121,6 +122,8 @@ interface RhythmData {
 
 const UserDashboard = () => {
   const { user } = useAuth();
+  const { isConnected: sseConnected, subscribe } = useEventStream();
+  const refreshTimerRef = useRef<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
   const [slaSummary, setSlaSummary] = useState<SlaSummary | null>(null);
@@ -194,9 +197,32 @@ const UserDashboard = () => {
 
   useEffect(() => {
     fetchAllData();
-    const interval = setInterval(fetchAllData, 60000);
-    return () => clearInterval(interval);
-  }, []);
+    const unsubscribe = subscribe((evt) => {
+      if (
+        evt.type === 'dashboard.refresh' ||
+        evt.type.startsWith('task.') ||
+        evt.type.startsWith('approval.') ||
+        evt.type === 'reminder.updated'
+      ) {
+        if (!refreshTimerRef.current) {
+          refreshTimerRef.current = window.setTimeout(() => {
+            refreshTimerRef.current = null;
+            fetchAllData();
+          }, 10_000);
+        }
+      }
+    });
+    // Slow 5-minute safety fallback only when SSE is disconnected
+    const interval = sseConnected ? null : setInterval(fetchAllData, 300_000);
+    return () => {
+      unsubscribe();
+      if (refreshTimerRef.current) {
+        window.clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
+      if (interval) clearInterval(interval);
+    };
+  }, [sseConnected, subscribe]);
 
   const handleKpiClick = (type: string, _data: any) => {
     let drillDown: DrillDownData | null = null;

@@ -1,6 +1,7 @@
 import { useQuery, useInfiniteQuery, UseQueryResult } from 'react-query';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
+import { useEventStream } from '../contexts/EventStreamContext';
 
 export interface ApprovalAttentionItem {
   id: string;
@@ -41,6 +42,7 @@ const PAGE_SIZE = 20;
 
 export function useApprovalCount(): UseQueryResult<{ count: number }, Error> {
   const { user, isAuthenticated } = useAuth();
+  const { isConnected: sseConnected } = useEventStream();
 
   return useQuery(
     ['approvals', 'count', user?.id],
@@ -51,7 +53,8 @@ export function useApprovalCount(): UseQueryResult<{ count: number }, Error> {
     {
       enabled: isAuthenticated && !!user?.id,
       staleTime: STALE_MS,
-      refetchInterval: STALE_MS,
+      // Driven live by SSE; slow 5m safety fallback only if SSE is disconnected
+      refetchInterval: sseConnected ? false : 300_000,
     },
   );
 }

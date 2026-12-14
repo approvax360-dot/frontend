@@ -1,5 +1,6 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { requestQueue } from '../utils/requestQueue';
+import { perfTracker, shortApiLabel } from '../utils/perfTracker';
 
 // Use hosted backend URL in production, local proxy in development
 const API_BASE_URL = import.meta.env.VITE_API_URL || 
@@ -21,23 +22,49 @@ const INITIAL_RETRY_DELAY = 1000; // 1 second
 // Helper function to wait
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-// Add token to requests if available
+type TimedConfig = InternalAxiosRequestConfig & {
+  _retryCount?: number;
+  _perfStartedAt?: number;
+};
+
+// Add token to requests if available + start latency timer
 axiosInstance.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  (config as TimedConfig)._perfStartedAt = perfTracker.begin();
   return config;
 });
 
 // Handle 401 errors (unauthorized) and 429 errors (rate limit) with retry logic
 axiosInstance.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const cfg = response.config as TimedConfig;
+    if (cfg._perfStartedAt != null) {
+      perfTracker.end(
+        cfg._perfStartedAt,
+        shortApiLabel(cfg.method, cfg.url),
+        true,
+      );
+    }
+    return response;
+  },
   async (error: AxiosError) => {
-    const config = error.config as InternalAxiosRequestConfig & { _retryCount?: number };
-    
+    const config = error.config as TimedConfig | undefined;
+    const finishPerf = (ok: boolean) => {
+      if (config?._perfStartedAt == null) return;
+      perfTracker.end(
+        config._perfStartedAt,
+        shortApiLabel(config.method, config.url),
+        ok,
+      );
+      config._perfStartedAt = undefined;
+    };
+
     // Handle 401 Unauthorized - only redirect if not already on login page
     if (error.response?.status === 401) {
+      finishPerf(false);
       const path = window.location.pathname;
       const isLoginPage =
         path === '/login' ||
@@ -75,7 +102,11 @@ axiosInstance.interceptors.response.use(
       
       if (retryCount < MAX_RETRIES) {
         config._retryCount = retryCount + 1;
-        
+        if (config._perfStartedAt != null) {
+          perfTracker.cancel();
+          config._perfStartedAt = undefined;
+        }
+
         // Use server-provided retry-after or exponential backoff
         const delay = retryAfterHeader ? parseInt(retryAfterHeader) * 1000 : 
                      retryAfterBody ? retryAfterBody * 1000 :
@@ -87,6 +118,7 @@ axiosInstance.interceptors.response.use(
         
         return axiosInstance.request(config);
       } else {
+        finishPerf(false);
         console.error('[API] Max retries reached for rate limit');
         // Create a more user-friendly error with server message
         const serverMessage = error.response.data?.error || 'Server is busy. Please wait a moment and try again.';
@@ -95,7 +127,8 @@ axiosInstance.interceptors.response.use(
         return Promise.reject(friendlyError);
       }
     }
-    
+
+    finishPerf(false);
     return Promise.reject(error);
   }
 );

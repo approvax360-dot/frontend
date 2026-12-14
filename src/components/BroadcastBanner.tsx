@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import api from '../services/api';
+import { useEventStream } from '../contexts/EventStreamContext';
 
 interface BroadcastMessage {
   id: string;
@@ -8,6 +9,7 @@ interface BroadcastMessage {
 }
 
 const BroadcastBanner = () => {
+  const { isConnected: sseConnected, subscribe } = useEventStream();
   const [broadcasts, setBroadcasts] = useState<BroadcastMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -31,10 +33,18 @@ const BroadcastBanner = () => {
     };
 
     fetchBroadcasts();
-    // Refresh every minute
-    const interval = setInterval(fetchBroadcasts, 60000);
-    return () => clearInterval(interval);
-  }, []);
+    const unsubscribe = subscribe((evt) => {
+      if (evt.type === 'broadcast.published') {
+        fetchBroadcasts();
+      }
+    });
+    // Slow 5-minute safety fallback only when SSE is disconnected
+    const interval = sseConnected ? null : setInterval(fetchBroadcasts, 300_000);
+    return () => {
+      unsubscribe();
+      if (interval) clearInterval(interval);
+    };
+  }, [sseConnected, subscribe]);
 
   // Auto-scroll animation
   useEffect(() => {

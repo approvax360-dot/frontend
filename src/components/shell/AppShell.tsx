@@ -9,6 +9,7 @@ import FloatingChatButton from '../chat/FloatingChatButton';
 import ChatPanel from '../chat/ChatPanel';
 import BroadcastBanner from '../BroadcastBanner';
 import GlobalTaskSearch from './GlobalTaskSearch';
+import SpeedBadge from './SpeedBadge';
 import { useControlTowerPrefetch } from '../../hooks/useControlTowerPrefetch';
 
 interface AppShellProps {
@@ -71,6 +72,7 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
 
           {/* User Profile Section */}
           <div className="ml-auto flex shrink-0 items-center gap-2">
+            <SpeedBadge />
             <NotificationBell />
             <ThemeToggle />
             <div className="relative">
