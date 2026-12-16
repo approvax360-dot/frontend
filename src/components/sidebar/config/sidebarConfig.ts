@@ -109,6 +109,17 @@ export const sidebarConfig = {
       ],
     },
     {
+      id: 'snag',
+      name: 'Snagger',
+      icon: 'snag',
+      defaultPath: '/snag',
+      defaultExpanded: false,
+      group: 'operations',
+      items: [
+        { name: 'Projects', path: '/snag', icon: 'snag' },
+      ],
+    },
+    {
       id: 'finance',
       name: 'Finance',
       icon: 'finance',

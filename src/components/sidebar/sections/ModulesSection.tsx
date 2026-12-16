@@ -113,6 +113,10 @@ const ModulesSection = () => {
                       isActive = true;
                     }
 
+                    if (item.path === '/snag' && location.pathname.startsWith('/snag')) {
+                      isActive = true;
+                    }
+
                     if (item.path === '/documents/invitations') {
                       isActive = location.pathname === '/documents/invitations';
                     }

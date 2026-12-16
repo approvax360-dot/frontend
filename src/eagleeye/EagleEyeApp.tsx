@@ -47,6 +47,9 @@ import InfoDeskDetail from '../pages/InfoDesk/InfoDeskDetail';
 import CreateInfoDesk from '../pages/InfoDesk/CreateInfoDesk';
 import InfoDeskTracking from '../pages/InfoDesk/InfoDeskTracking';
 import NotesWorkspacePage from '../pages/Notes/NotesWorkspacePage';
+import SnagProjectsPage from '../pages/Snag/SnagProjectsPage';
+import SnagProjectDetailPage from '../pages/Snag/SnagProjectDetailPage';
+import SnagItemDetailPage from '../pages/Snag/SnagItemDetailPage';
 import SuperAdminDashboard from '../pages/SuperAdmin/Dashboard';
 import Organizations from '../pages/SuperAdmin/Organizations';
 import OrganizationDetail from '../pages/SuperAdmin/OrganizationDetail';
@@ -370,6 +373,10 @@ const EagleEyeApp = () => {
           <Route path="/infodesk/:id" element={<InfoDeskDetail />} />
           <Route path="/notes" element={<NotesWorkspacePage />} />
           <Route path="/notes/:id" element={<NotesWorkspacePage />} />
+          {/* Snagger — construction snag lifecycle */}
+          <Route path="/snag" element={<SnagProjectsPage />} />
+          <Route path="/snag/projects/:projectId" element={<SnagProjectDetailPage />} />
+          <Route path="/snag/items/:id" element={<SnagItemDetailPage />} />
           {/* Super Admin Routes */}
           <Route
             path="/super-admin"
