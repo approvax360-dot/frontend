@@ -140,10 +140,10 @@ const EditProjectModal = ({ isOpen, onClose, projectId, initialData }: EditProje
                 />
                 <div>
                   <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                    Enable Project Control
+                    Use as Project Control project
                   </span>
                   <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
-                    Allows Planning Units, Work Packages, and PCS setup for this project.
+                    Workspaces stay for tasks. Turn this on when this workspace is a Snagger project.
                   </p>
                 </div>
               </label>

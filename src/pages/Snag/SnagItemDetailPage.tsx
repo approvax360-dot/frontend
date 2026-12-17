@@ -1,7 +1,11 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
+import { detailPage } from '../../components/detail/styles';
+import DetailStickyHeader from '../../components/detail/DetailStickyHeader';
+import MetaCell from '../../components/detail/MetaCell';
+import SectionLabel from '../../components/detail/SectionLabel';
 
 type Person = { id: string; name: string; email: string };
 
@@ -33,6 +37,7 @@ type SnagDetail = {
   unitLevel?: number;
   category: string;
   projectId: string;
+  locationId?: string | null;
   createdById: string;
   denagerId?: string | null;
   approverId?: string | null;
@@ -48,6 +53,7 @@ type SnagDetail = {
   unitProgress?: {
     layers: { level: number; label: string; enabled: boolean; done: boolean }[];
   };
+  levelNames?: Record<string, string>;
 };
 
 const MEDIA_BASE = (import.meta as any).env?.VITE_API_URL?.replace(/\/api\/?$/, '') || '';
@@ -68,9 +74,9 @@ async function uploadPhoto(file: File): Promise<string> {
 }
 
 const STEPS = [
-  { key: 'denage', label: '1 · Denage' },
-  { key: 'verify', label: '2 · Verify' },
-  { key: 'customer', label: '3 · Customer' },
+  { key: 'denage', label: 'Denage' },
+  { key: 'verify', label: 'Verify' },
+  { key: 'customer', label: 'Customer' },
   { key: 'closed', label: 'Done' },
 ] as const;
 
@@ -84,8 +90,95 @@ function stageOf(status: string): (typeof STEPS)[number]['key'] | 'blocked' {
   return 'blocked';
 }
 
+function statusLabel(status: string): string {
+  switch (status) {
+    case 'awaiting_denage':
+      return 'Awaiting denage';
+    case 'clarification':
+      return 'Needs clarification';
+    case 'awaiting_verify':
+      return 'Awaiting verify';
+    case 'verified':
+      return 'Verified';
+    case 'awaiting_customer':
+      return 'Customer visit';
+    case 'awaiting_creator_final':
+      return 'Final close';
+    case 'closed':
+      return 'Closed';
+    default:
+      return status.replace(/_/g, ' ');
+  }
+}
+
+const statusBadgeStyles: Record<string, string> = {
+  awaiting_denage: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',
+  clarification: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300',
+  awaiting_verify: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300',
+  verified: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300',
+  awaiting_customer: 'bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-300',
+  awaiting_creator_final: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300',
+  closed: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
+};
+
+const statusAccentStyles: Record<string, string> = {
+  awaiting_denage: 'bg-blue-500',
+  clarification: 'bg-amber-500',
+  awaiting_verify: 'bg-purple-500',
+  verified: 'bg-emerald-500',
+  awaiting_customer: 'bg-sky-500',
+  awaiting_creator_final: 'bg-indigo-500',
+  closed: 'bg-green-500',
+};
+
+/** Minimal journey line — same language as TaskJourney on Task Detail. */
+function SnagJourney({ stage }: { stage: string }) {
+  const order = STEPS.map((s) => s.key);
+  const activeIdx = order.indexOf(stage === 'blocked' ? 'denage' : stage);
+
+  return (
+    <div className="mb-2.5 flex items-center gap-1 overflow-x-auto text-[12px]" title="Snag journey">
+      {STEPS.map((s, i) => {
+        const done = activeIdx > i || stage === 'closed';
+        const current = s.key === stage;
+        return (
+          <div key={s.key} className="flex flex-shrink-0 items-center gap-1">
+            {i > 0 && (
+              <span className="text-slate-300 dark:text-slate-600" aria-hidden>
+                &rsaquo;
+              </span>
+            )}
+            <span
+              className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${
+                current
+                  ? 'bg-violet-500 ring-2 ring-violet-100 dark:ring-violet-900/40'
+                  : done
+                    ? 'bg-emerald-500'
+                    : 'bg-slate-200 dark:bg-slate-700'
+              }`}
+              aria-hidden
+            />
+            <span
+              className={`max-w-[100px] truncate leading-none ${
+                current
+                  ? 'font-medium text-violet-600 dark:text-violet-300'
+                  : done
+                    ? 'text-slate-500 dark:text-slate-400'
+                    : 'text-slate-400 dark:text-slate-500'
+              }`}
+            >
+              {s.label}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 const SnagItemDetailPage = () => {
   const { id = '' } = useParams();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const me = user?.id || '';
   const isAdmin = user?.role === 'admin' || !!user?.isSuperAdmin;
@@ -203,7 +296,11 @@ const SnagItemDetailPage = () => {
   };
 
   if (loading) {
-    return <div className="flex h-full items-center justify-center text-sm text-ink-caption">Loading…</div>;
+    return (
+      <div className={`flex h-full items-center justify-center text-sm text-slate-500 ${detailPage.bg}`}>
+        Loading…
+      </div>
+    );
   }
   if (!item) {
     return <div className="p-6 text-sm text-rose-600">{error || 'Not found'}</div>;
@@ -214,378 +311,483 @@ const SnagItemDetailPage = () => {
   const isApprover = item.approverId === me || item.createdById === me || isAdmin;
   const isCreator = item.createdById === me || isAdmin;
   const defectPhotos = (item.attachments || []).filter((a) => a.kind === 'defect');
+  const projectBack = item.locationId
+    ? `/pcs/projects/${item.projectId}/snag?unit=${item.locationId}`
+    : `/pcs/projects/${item.projectId}/snag`;
+
+  const waitingOn =
+    item.status === 'awaiting_denage' || item.status === 'clarification'
+      ? item.denager?.name || 'Unassigned denager'
+      : item.status === 'awaiting_verify'
+        ? item.approver?.name || item.createdBy?.name || 'Approver'
+        : item.status === 'awaiting_creator_final'
+          ? item.createdBy?.name || 'Creator'
+          : null;
+
+  const actionTitle =
+    item.status === 'clarification'
+      ? 'Clarify / densag again'
+      : item.status === 'awaiting_denage'
+        ? 'Denage'
+        : item.status === 'awaiting_verify'
+          ? 'Verify denage'
+          : item.status === 'verified'
+            ? `L${item.unitLevel || 2} verified`
+            : item.status === 'awaiting_customer'
+              ? 'Customer visit'
+              : item.status === 'awaiting_creator_final'
+                ? 'Creator final approval'
+                : null;
+
+  const activityCount = (item.iterations?.length || 0) + (item.decisions?.length || 0);
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-auto bg-surface">
-      <div className="border-b border-border-subtle bg-surface-raised px-4 py-3 sm:px-6">
-        <Link
-          to={`/snag/projects/${item.projectId}`}
-          className="text-xs font-medium text-primary hover:underline"
-        >
-          ← {item.project?.name || 'Project'}
-        </Link>
-        <h1 className="mt-1 text-lg font-semibold text-ink-primary">{item.title}</h1>
-        <p className="text-sm text-ink-secondary">
-          Unit layer <strong>L{item.unitLevel || 1}</strong> · {item.location?.type}:{' '}
-          {item.location?.name} · {item.category}
-          {item.vendorName ? ` · Vendor: ${item.vendorName}` : ''}
-        </p>
-        <p className="mt-1 text-xs text-ink-caption">
-          Created by {item.createdBy?.name || '—'} · Denager {item.denager?.name || 'unassigned'} ·
-          Approver {item.approver?.name || item.createdBy?.name || '—'}
-        </p>
-      </div>
+    <div className={`flex min-h-full flex-col ${detailPage.bg}`}>
+      <DetailStickyHeader
+        onBack={() => navigate(projectBack)}
+        breadcrumb={
+          <>
+            <Link to="/pcs" className="hover:text-slate-800 dark:hover:text-slate-200 transition font-medium flex-shrink-0">
+              Project Control
+            </Link>
+            <span className="text-slate-300 dark:text-slate-600 flex-shrink-0">/</span>
+            <Link
+              to={projectBack}
+              className="hover:text-slate-800 dark:hover:text-slate-200 transition font-medium truncate max-w-[140px]"
+            >
+              {item.project?.name || 'Project'}
+            </Link>
+            <span className="text-slate-300 dark:text-slate-600 flex-shrink-0">/</span>
+            <span className="font-medium text-slate-800 dark:text-slate-200 truncate" title={item.title}>
+              {item.title}
+            </span>
+          </>
+        }
+      />
 
-      <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-4 sm:px-6">
-        {error && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-            {error}
-          </div>
-        )}
+      <main
+        className={`${detailPage.container} grid w-full flex-1 grid-cols-12 gap-6 pt-[100px] pb-8 sm:pt-[88px]`}
+      >
+        {/* Main column — understand → decide → execute */}
+        <div className="col-span-12 flex min-w-0 flex-col pb-16 md:col-span-8 lg:pb-0">
+          <div className="pb-5 pt-5">
+            <SnagJourney stage={stage} />
 
-        <ol className="flex flex-wrap gap-2">
-          {STEPS.map((s) => {
-            const order = STEPS.map((x) => x.key);
-            const activeIdx = order.indexOf(stage === 'blocked' ? 'denage' : stage);
-            const i = order.indexOf(s.key);
-            const done = activeIdx > i || stage === 'closed';
-            const current = s.key === stage;
-            return (
-              <li
-                key={s.key}
-                className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
-                  current
-                    ? 'bg-primary text-white'
-                    : done
-                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
-                      : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+            <h1 className={`${detailPage.title} break-words leading-tight`}>{item.title}</h1>
+
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                  statusBadgeStyles[item.status] ?? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                 }`}
               >
-                {s.label}
-              </li>
-            );
-          })}
-        </ol>
-
-        {defectPhotos.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            {defectPhotos.map((a) => (
-              <a key={a.id} href={mediaUrl(a.url)} target="_blank" rel="noreferrer">
-                <img
-                  src={mediaUrl(a.url)}
-                  alt="Snag"
-                  className="h-24 w-24 rounded-lg object-cover border border-border-subtle"
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${statusAccentStyles[item.status] ?? 'bg-slate-400'}`}
                 />
-              </a>
-            ))}
-          </div>
-        )}
-
-        {item.description && (
-          <p className="text-sm text-ink-secondary whitespace-pre-wrap">{item.description}</p>
-        )}
-
-        {/* Level 1 — Denage (assigned only) */}
-        {(item.status === 'awaiting_denage' || item.status === 'clarification') && (
-          <section className="space-y-4 rounded-xl border border-border-subtle bg-surface-raised p-4">
-            <h2 className="text-sm font-semibold text-ink-primary">
-              {item.status === 'clarification' ? 'Clarify / densag again' : 'Denage'}
-            </h2>
-            <p className="text-xs text-ink-caption">
-              Only the assigned denager can submit. Photo is mandatory. Submit creates a verify task for
-              the approver.
-            </p>
-
-            {isApprover && (
-              <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border-subtle bg-surface p-3">
-                <div className="min-w-[12rem] flex-1">
-                  <label className="text-xs text-ink-caption">Assign denager</label>
-                  <select
-                    className="mt-1 w-full rounded-lg border border-border-subtle bg-surface-raised px-3 py-2 text-sm"
-                    value={assignId}
-                    onChange={(e) => setAssignId(e.target.value)}
-                  >
-                    <option value="">Select…</option>
-                    {(item.denagers || []).map((d) => (
-                      <option key={d.userId} value={d.userId}>
-                        {d.user.name}
-                        {d.userId === item.denagerId ? ' (current)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <button
-                  type="button"
-                  disabled={busy || !assignId}
-                  onClick={() => void assignDenager()}
-                  className="rounded-lg border border-border-subtle px-3 py-2 text-sm"
-                >
-                  Assign
-                </button>
-              </div>
-            )}
-
-            {isAssignee && item.denagerId && (
-              <form onSubmit={submitDenage} className="space-y-3">
-                <input
-                  ref={cameraRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  onChange={(e) => void onPickPhoto(e.target.files?.[0] || null)}
-                />
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => cameraRef.current?.click()}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border-subtle bg-surface px-4 py-8 text-sm font-medium text-ink-primary"
-                >
-                  {photoPreview ? (
-                    <img src={photoPreview} alt="Proof" className="max-h-40 rounded-lg object-contain" />
-                  ) : (
-                    'Tap to take / choose photo (required)'
-                  )}
-                </button>
-                <textarea
-                  className="w-full rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm"
-                  rows={2}
-                  placeholder="What was fixed"
-                  value={remarks}
-                  onChange={(e) => setRemarks(e.target.value)}
-                />
-                <button
-                  type="submit"
-                  disabled={busy || !photoPath}
-                  className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-                >
-                  Submit denage → creates verify task
-                </button>
-              </form>
-            )}
-
-            {!isAssignee && (
-              <p className="text-sm text-ink-secondary">
-                Only assigned denager can densag this. Waiting for:{' '}
-                <strong>{item.denager?.name || 'unassigned'}</strong>
-              </p>
-            )}
-          </section>
-        )}
-
-        {/* Level 2 — Verify (approver/creator) — completes task */}
-        {item.status === 'awaiting_verify' && (
-          <section className="rounded-xl border border-border-subtle bg-surface-raised p-4">
-            <h2 className="text-sm font-semibold text-ink-primary">Verify denage</h2>
-            <p className="mt-1 text-xs text-ink-caption">
-              Approver / creator only. Pass unlocks next. Fail / snag again keeps same denager for
-              re-assign. Clarify stays here until densag again. Verifying completes the task.
-            </p>
-            {(item.iterations || []).slice(-1).map((it) => (
-              <div key={it.id} className="mt-3 space-y-2">
-                <p className="text-sm text-ink-secondary">
-                  #{it.sequence} · {it.denager?.name} · {it.remarks || '—'}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {(it.attachments || []).map((a) => (
-                    <a key={a.id} href={mediaUrl(a.url)} target="_blank" rel="noreferrer">
-                      <img
-                        src={mediaUrl(a.url)}
-                        alt="Proof"
-                        className="h-28 w-28 rounded-lg object-cover border border-border-subtle"
-                      />
-                    </a>
-                  ))}
-                </div>
-              </div>
-            ))}
-            {isApprover ? (
-              <>
-                <input
-                  className="mt-3 w-full rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm"
-                  placeholder="Note (optional)"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                />
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void decide('pass')}
-                    className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white"
-                  >
-                    Pass
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void decide('clarify')}
-                    className="rounded-lg border border-border-subtle px-4 py-2 text-sm"
-                  >
-                    Ask clarify
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void decide('fail', { denagerId: item.denagerId })}
-                    className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white"
-                  >
-                    Snag again
-                  </button>
-                </div>
-              </>
-            ) : (
-              <p className="mt-3 text-sm text-ink-secondary">
-                Waiting for {item.approver?.name || item.createdBy?.name} to verify.
-              </p>
-            )}
-          </section>
-        )}
-
-        {/* After L2/L3 verify — next unit layer options */}
-        {item.status === 'verified' && isApprover && (
-          <section className="rounded-xl border border-border-subtle bg-surface-raised p-4">
-            <h2 className="text-sm font-semibold text-ink-primary">
-              L{item.unitLevel || 2} verified
-            </h2>
-            {(item.unitLevel || 2) === 2 && (
-              <>
-                <p className="mt-1 text-xs text-ink-caption">
-                  L3 is optional. Skip L3 to unlock customer, or close this row and create an L3 snag
-                  on the unit later.
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void customerReady('skip_l3_customer')}
-                    className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white"
-                  >
-                    Skip L3 → customer ready
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void customerReady('close_layer')}
-                    className="rounded-lg border border-border-subtle px-4 py-2 text-sm"
-                  >
-                    Keep L3 available (close this snag)
-                  </button>
-                </div>
-              </>
-            )}
-            {(item.unitLevel || 2) === 3 && (
-              <>
-                <p className="mt-1 text-xs text-ink-caption">
-                  L3 done. Mark this unit ready for customer snag.
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void customerReady('customer')}
-                    className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white"
-                  >
-                    Ready for customer
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void customerReady('close_layer')}
-                    className="rounded-lg border border-border-subtle px-4 py-2 text-sm"
-                  >
-                    Close layer only
-                  </button>
-                </div>
-              </>
-            )}
-          </section>
-        )}
-
-        {item.status === 'awaiting_customer' && (
-          <section className="rounded-xl border border-border-subtle bg-surface-raised p-4">
-            <h2 className="text-sm font-semibold text-ink-primary">Customer visit</h2>
-            <p className="mt-1 text-xs text-ink-caption">Is the customer satisfied?</p>
-            <input
-              className="mt-3 w-full rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm"
-              placeholder="Note (optional)"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void decide('accept')}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white"
-              >
-                Satisfied
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void decide('reject', { denagerId: item.denagerId })}
-                className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white"
-              >
-                Not satisfied — densag again
-              </button>
+                {statusLabel(item.status)}
+              </span>
+              {waitingOn && (
+                <span className="text-xs text-slate-400">· Waiting on {waitingOn}</span>
+              )}
             </div>
-          </section>
-        )}
 
-        {item.status === 'awaiting_creator_final' && (
-          <section className="rounded-xl border border-border-subtle bg-surface-raised p-4">
-            <h2 className="text-sm font-semibold text-ink-primary">Creator final approval</h2>
-            <p className="mt-1 text-xs text-ink-caption">Customer accepted. Creator confirms to close.</p>
-            {isCreator ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void decide('accept')}
-                className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white"
-              >
-                Final close
-              </button>
-            ) : (
-              <p className="mt-2 text-sm text-ink-secondary">Waiting for {item.createdBy?.name}</p>
+            {item.description && (
+              <p className="mt-3 max-w-[70ch] text-sm leading-relaxed text-slate-600 whitespace-pre-wrap dark:text-slate-300">
+                {item.description}
+              </p>
             )}
-          </section>
-        )}
 
-        {item.status === 'closed' && (
-          <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
-            Closed.
-          </p>
-        )}
+            {error && (
+              <div className="mt-4 rounded-lg border border-red-100 bg-red-50/80 px-3 py-2 text-sm text-rose-700 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-200">
+                {error}
+              </div>
+            )}
 
-        <section>
-          <h2 className="mb-2 text-sm font-semibold text-ink-primary">Denage history</h2>
-          <ul className="space-y-2">
-            {(item.iterations || []).map((it) => (
-              <li key={it.id} className="rounded-lg border border-border-subtle px-3 py-2 text-sm">
-                <div className="font-medium">
-                  #{it.sequence} · {it.denager?.name} · {new Date(it.submittedAt).toLocaleString()}
-                </div>
-                {it.remarks && <p className="text-ink-secondary">{it.remarks}</p>}
-                <div className="mt-1 flex flex-wrap gap-2">
-                  {(it.attachments || []).map((a) => (
-                    <a key={a.id} href={mediaUrl(a.url)} target="_blank" rel="noreferrer">
-                      <img
-                        src={mediaUrl(a.url)}
-                        alt="proof"
-                        className="h-16 w-16 rounded object-cover"
-                      />
-                    </a>
+            <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+              <MetaCell label="Unit" emphasis="high">
+                {item.location?.name || '—'}
+              </MetaCell>
+              <MetaCell label="Layer" emphasis="high">
+                {item.levelNames?.[String(item.unitLevel || 1)] || `L${item.unitLevel || 1}`}
+              </MetaCell>
+              <MetaCell label="Category">
+                {['mep', 'electrical', 'plumbing', 'mechanical'].includes(String(item.category || '').toLowerCase()) ? 'MEP' : 'Civil'}
+              </MetaCell>
+              <MetaCell label="Vendor" emphasis="low">
+                {item.vendorName || '—'}
+              </MetaCell>
+              <MetaCell label="Creator">{item.createdBy?.name || '—'}</MetaCell>
+              <MetaCell label="Denager" emphasis="high">
+                {item.denager?.name || 'Unassigned'}
+              </MetaCell>
+              <MetaCell label="Approver">
+                {item.approver?.name || item.createdBy?.name || '—'}
+              </MetaCell>
+            </div>
+
+            {/* Current action — same placement as ActionButtons on task detail */}
+            {actionTitle && item.status !== 'closed' && (
+              <div className="mt-5 space-y-3">
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{actionTitle}</p>
+
+                {(item.status === 'awaiting_denage' || item.status === 'clarification') && (
+                  <>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Only the assigned denager can submit. Photo required — creates a verify task.
+                    </p>
+
+                    {isApprover && (
+                      <div className="flex flex-wrap items-end gap-2">
+                        <div className="min-w-[12rem] flex-1">
+                          <label className={detailPage.fieldLabel}>Assign denager</label>
+                          <select
+                            className={`mt-1 ${detailPage.fieldSelect}`}
+                            value={assignId}
+                            onChange={(e) => setAssignId(e.target.value)}
+                          >
+                            <option value="">Select…</option>
+                            {(item.denagers || []).map((d) => (
+                              <option key={d.userId} value={d.userId}>
+                                {d.user.name}
+                                {d.userId === item.denagerId ? ' (current)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy || !assignId}
+                          onClick={() => void assignDenager()}
+                          className={detailPage.btnSecondary}
+                        >
+                          Assign
+                        </button>
+                      </div>
+                    )}
+
+                    {isAssignee && item.denagerId ? (
+                      <form onSubmit={submitDenage} className="space-y-3">
+                        <input
+                          ref={cameraRef}
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={(e) => void onPickPhoto(e.target.files?.[0] || null)}
+                        />
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => cameraRef.current?.click()}
+                          className="flex w-full items-center justify-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 px-4 py-10 text-sm font-medium text-slate-500 transition hover:border-indigo-300 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400 dark:hover:border-indigo-500/50 dark:hover:text-slate-200"
+                        >
+                          {photoPreview ? (
+                            <img
+                              src={photoPreview}
+                              alt="Proof"
+                              className="max-h-44 rounded-lg object-contain"
+                            />
+                          ) : (
+                            'Tap to take / choose photo (required)'
+                          )}
+                        </button>
+                        <textarea
+                          className={detailPage.fieldTextarea}
+                          rows={2}
+                          placeholder="What was fixed"
+                          value={remarks}
+                          onChange={(e) => setRemarks(e.target.value)}
+                        />
+                        <button
+                          type="submit"
+                          disabled={busy || !photoPath}
+                          className={detailPage.btnPrimary}
+                        >
+                          Submit denage
+                        </button>
+                      </form>
+                    ) : (
+                      !isAssignee && (
+                        <p className="text-sm text-slate-500 dark:text-slate-400">
+                          Waiting for denager:{' '}
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            {item.denager?.name || 'unassigned'}
+                          </span>
+                        </p>
+                      )
+                    )}
+                  </>
+                )}
+
+                {item.status === 'awaiting_verify' && (
+                  <>
+                    {(item.iterations || []).slice(-1).map((it) => (
+                      <div key={it.id} className="space-y-2">
+                        <p className="text-sm text-slate-600 dark:text-slate-300">
+                          #{it.sequence} · {it.denager?.name} · {it.remarks || '—'}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {(it.attachments || []).map((a) => (
+                            <a key={a.id} href={mediaUrl(a.url)} target="_blank" rel="noreferrer">
+                              <img
+                                src={mediaUrl(a.url)}
+                                alt="Proof"
+                                className="h-28 w-28 rounded-lg border border-slate-200 object-cover dark:border-slate-700"
+                              />
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                    {isApprover ? (
+                      <div className="space-y-3">
+                        <input
+                          className={detailPage.fieldInput}
+                          placeholder="Note (optional)"
+                          value={reason}
+                          onChange={(e) => setReason(e.target.value)}
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void decide('pass')}
+                            className="inline-flex items-center justify-center rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                          >
+                            Pass
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void decide('clarify')}
+                            className={detailPage.btnSecondary}
+                          >
+                            Ask clarify
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void decide('fail', { denagerId: item.denagerId })}
+                            className="inline-flex items-center justify-center rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                          >
+                            Snag again
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-sm text-slate-500">
+                        Waiting for {item.approver?.name || item.createdBy?.name} to verify.
+                      </p>
+                    )}
+                  </>
+                )}
+
+                {item.status === 'verified' && isApprover && (
+                  <>
+                    {(item.unitLevel || 2) === 2 && (
+                      <>
+                        <p className="text-sm text-slate-500 dark:text-slate-400">
+                          L3 is optional. Skip to unlock customer, or keep L3 available for later.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void customerReady('skip_l3_customer')}
+                            className={detailPage.btnPrimary}
+                          >
+                            Skip L3 → customer ready
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void customerReady('close_layer')}
+                            className={detailPage.btnSecondary}
+                          >
+                            Keep L3 available
+                          </button>
+                        </div>
+                      </>
+                    )}
+                    {(item.unitLevel || 2) === 3 && (
+                      <>
+                        <p className="text-sm text-slate-500 dark:text-slate-400">
+                          L3 done. Mark this unit ready for customer snag.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void customerReady('customer')}
+                            className={detailPage.btnPrimary}
+                          >
+                            Ready for customer
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void customerReady('close_layer')}
+                            className={detailPage.btnSecondary}
+                          >
+                            Close layer only
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+
+                {item.status === 'awaiting_customer' && (
+                  <>
+                    <input
+                      className={detailPage.fieldInput}
+                      placeholder="Note (optional)"
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void decide('accept')}
+                        className="inline-flex items-center justify-center rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        Satisfied
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void decide('reject', { denagerId: item.denagerId })}
+                        className="inline-flex items-center justify-center rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                      >
+                        Not satisfied
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {item.status === 'awaiting_creator_final' &&
+                  (isCreator ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void decide('accept')}
+                      className="inline-flex items-center justify-center rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                    >
+                      Final close
+                    </button>
+                  ) : (
+                    <p className="text-sm text-slate-500">Waiting for {item.createdBy?.name}</p>
                   ))}
-                </div>
-              </li>
-            ))}
-            {(item.iterations || []).length === 0 && (
-              <p className="text-xs text-ink-caption">No denage yet.</p>
+              </div>
             )}
-          </ul>
-        </section>
-      </div>
+
+            {item.status === 'closed' && (
+              <div className="mt-5 rounded-lg border border-emerald-100 bg-emerald-50/80 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900/40 dark:bg-emerald-900/20 dark:text-emerald-200">
+                This snag is closed.
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-slate-100 dark:border-slate-800" />
+
+          {/* Defect photos */}
+          {defectPhotos.length > 0 && (
+            <div className="pt-5 pb-2">
+              <SectionLabel>Defect photo</SectionLabel>
+              <div className="flex flex-wrap gap-2">
+                {defectPhotos.map((a) => (
+                  <a key={a.id} href={mediaUrl(a.url)} target="_blank" rel="noreferrer">
+                    <img
+                      src={mediaUrl(a.url)}
+                      alt="Snag"
+                      className="h-28 w-28 rounded-lg border border-slate-200 object-cover dark:border-slate-700"
+                    />
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Sidebar — soft panels like Comments / History on task detail */}
+        <aside className="col-span-12 md:col-span-4">
+          <div className="sticky top-[88px] z-20 space-y-4">
+            <div className="rounded-xl border border-slate-100 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-800/40">
+              <SectionLabel className="mb-2.5 px-1">
+                Activity
+                {activityCount > 0 && (
+                  <span className="ml-1.5 font-normal normal-case tabular-nums text-slate-400">
+                    ({activityCount})
+                  </span>
+                )}
+              </SectionLabel>
+
+              {activityCount === 0 ? (
+                <p className="px-1 py-2 text-sm text-slate-400">No activity yet.</p>
+              ) : (
+                <ul className="max-h-[60vh] space-y-0 overflow-y-auto">
+                  {(item.iterations || [])
+                    .slice()
+                    .reverse()
+                    .map((it) => (
+                      <li
+                        key={it.id}
+                        className="border-b border-slate-100 px-1 py-3 last:border-0 dark:border-slate-800"
+                      >
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            Denage #{it.sequence}
+                          </span>
+                          <span className="text-[11px] text-slate-400">
+                            {it.denager?.name} · {new Date(it.submittedAt).toLocaleString()}
+                          </span>
+                        </div>
+                        {it.remarks && (
+                          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{it.remarks}</p>
+                        )}
+                        {(it.attachments || []).length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {(it.attachments || []).map((a) => (
+                              <a key={a.id} href={mediaUrl(a.url)} target="_blank" rel="noreferrer">
+                                <img
+                                  src={mediaUrl(a.url)}
+                                  alt="proof"
+                                  className="h-14 w-14 rounded-md border border-slate-200 object-cover dark:border-slate-700"
+                                />
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  {(item.decisions || [])
+                    .slice()
+                    .reverse()
+                    .map((d) => (
+                      <li
+                        key={d.id}
+                        className="border-b border-slate-100 px-1 py-3 last:border-0 dark:border-slate-800"
+                      >
+                        <div className="flex flex-wrap items-baseline gap-x-2">
+                          <span className="text-sm font-semibold capitalize text-slate-900 dark:text-slate-100">
+                            {d.decision.replace(/_/g, ' ')}
+                          </span>
+                          <span className="text-[11px] text-slate-400">
+                            {d.actor?.name} · {new Date(d.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                        {d.reason && (
+                          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{d.reason}</p>
+                        )}
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </aside>
+      </main>
     </div>
   );
 };

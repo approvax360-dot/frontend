@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate, useParams } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { isMeetingsV2Enabled } from '../utils/meetingsV2';
 import Login from '../pages/Login';
@@ -47,7 +47,6 @@ import InfoDeskDetail from '../pages/InfoDesk/InfoDeskDetail';
 import CreateInfoDesk from '../pages/InfoDesk/CreateInfoDesk';
 import InfoDeskTracking from '../pages/InfoDesk/InfoDeskTracking';
 import NotesWorkspacePage from '../pages/Notes/NotesWorkspacePage';
-import SnagProjectsPage from '../pages/Snag/SnagProjectsPage';
 import SnagProjectDetailPage from '../pages/Snag/SnagProjectDetailPage';
 import SnagItemDetailPage from '../pages/Snag/SnagItemDetailPage';
 import SuperAdminDashboard from '../pages/SuperAdmin/Dashboard';
@@ -64,9 +63,13 @@ import MomentumSettings from '../pages/Admin/MomentumSettings';
 import ChequeWorkflowTemplates from '../pages/Admin/ChequeWorkflowTemplates';
 import ApprovalManagement from '../pages/Admin/ApprovalManagement';
 import PcsHubPage from '../pcs/pages/PcsHubPage';
-import PcsProjectSetupPage from '../pcs/pages/PcsProjectSetupPage';
-import PcsProjectPackagesPage from '../pcs/pages/PcsProjectPackagesPage';
-import PcsWorkPackageLibraryPage from '../pcs/pages/PcsWorkPackageLibraryPage';
+import MailPackagesPage from '../pages/Admin/MailPackagesPage';
+import RecruitmentHome from '../pages/Recruitment/RecruitmentHome';
+import OfferTemplatePage from '../pages/Recruitment/OfferTemplatePage';
+import RequisitionForm from '../pages/Recruitment/RequisitionForm';
+import RequisitionWorkspace from '../pages/Recruitment/RequisitionWorkspace';
+import ConsultanciesPage from '../pages/Recruitment/ConsultanciesPage';
+import CandidatesPage from '../pages/Recruitment/CandidatesPage';
 import ProfilePage from '../pages/Settings/ProfilePage';
 import WebsiteLayout from '../components/website/WebsiteLayout';
 import WebsiteHome from '../pages/Website/Home';
@@ -84,6 +87,22 @@ const LegacyRedirect = ({ pattern }: { pattern: string }) => {
     path = path.replace(`:${key}`, value ?? '');
   });
   return <Navigate to={path} replace />;
+};
+
+const SnagProjectRedirect = () => {
+  const { projectId = '' } = useParams();
+  const location = useLocation();
+  return <Navigate to={`/pcs/projects/${projectId}/snag${location.search}`} replace />;
+};
+
+const PcsSnagProjectRedirect = () => {
+  const { projectId = '' } = useParams();
+  return <Navigate to={`/pcs/projects/${projectId}/snag`} replace />;
+};
+
+const SnagItemRedirect = () => {
+  const { id = '' } = useParams();
+  return <Navigate to={`/pcs/snag/items/${id}`} replace />;
 };
 
 const PrivateRoute = ({ children }: { children: ReactNode }) => {
@@ -251,6 +270,14 @@ const EagleEyeApp = () => {
             }
           />
           <Route
+            path="/admin/mail-packages"
+            element={
+              <AdminRoute>
+                <MailPackagesPage />
+              </AdminRoute>
+            }
+          />
+          <Route
             path="/admin/templates"
             element={
               <AdminRoute>
@@ -373,10 +400,18 @@ const EagleEyeApp = () => {
           <Route path="/infodesk/:id" element={<InfoDeskDetail />} />
           <Route path="/notes" element={<NotesWorkspacePage />} />
           <Route path="/notes/:id" element={<NotesWorkspacePage />} />
-          {/* Snagger — construction snag lifecycle */}
-          <Route path="/snag" element={<SnagProjectsPage />} />
-          <Route path="/snag/projects/:projectId" element={<SnagProjectDetailPage />} />
-          <Route path="/snag/items/:id" element={<SnagItemDetailPage />} />
+          <Route path="/recruitment" element={<RecruitmentHome />} />
+          <Route path="/recruitment/requisitions/new" element={<RequisitionForm />} />
+          <Route path="/recruitment/requisitions/:id" element={<RequisitionWorkspace />} />
+          <Route path="/recruitment/consultancies" element={<ConsultanciesPage />} />
+          <Route path="/recruitment/candidates" element={<CandidatesPage />} />
+          <Route path="/recruitment/offer-template" element={<OfferTemplatePage />} />
+          {/* Snagger lives under Project Control; keep legacy /snag URLs working */}
+          <Route path="/snag" element={<Navigate to="/pcs" replace />} />
+          <Route path="/snag/projects/:projectId" element={<SnagProjectRedirect />} />
+          <Route path="/snag/items/:id" element={<SnagItemRedirect />} />
+          <Route path="/pcs/projects/:projectId/snag" element={<SnagProjectDetailPage />} />
+          <Route path="/pcs/snag/items/:id" element={<SnagItemDetailPage />} />
           {/* Super Admin Routes */}
           <Route
             path="/super-admin"
@@ -427,11 +462,11 @@ const EagleEyeApp = () => {
             }
           />
           <Route path="/settings/profile" element={<ProfilePage />} />
-          {/* Project Control (PCS Phase 1A) */}
+          {/* Project Control — Snagger first; planning / work packages stay routed later */}
           <Route path="/pcs" element={<PcsHubPage />} />
-          <Route path="/pcs/library" element={<PcsWorkPackageLibraryPage />} />
-          <Route path="/pcs/projects/:projectId/setup" element={<PcsProjectSetupPage />} />
-          <Route path="/pcs/projects/:projectId/packages" element={<PcsProjectPackagesPage />} />
+          <Route path="/pcs/library" element={<Navigate to="/pcs" replace />} />
+          <Route path="/pcs/projects/:projectId/setup" element={<PcsSnagProjectRedirect />} />
+          <Route path="/pcs/projects/:projectId/packages" element={<PcsSnagProjectRedirect />} />
         </Route>
         {/* Catch-all - redirect to homepage (portfolio) */}
         <Route path="*" element={<Navigate to="/" replace />} />
