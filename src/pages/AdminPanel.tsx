@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
 import AdminStatCard from '../components/admin/AdminStatCard';
@@ -37,6 +37,7 @@ const defaultOrgAdminSettings = (): OrgAdminSettingsState => ({
 
 const AdminPanel = () => {
   const { user: currentUser } = useAuth();
+  const navigate = useNavigate();
   const { users, loading, error, createUser, updateUser, deleteUser } = useAdminUsers();
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
@@ -543,6 +544,16 @@ const AdminPanel = () => {
             title="Access & Rights"
             description="Manage access profiles and department authority"
             onClick={() => openModule('accessRights')}
+          />
+          <AdminModuleCard
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+              </svg>
+            }
+            title="Mail packages"
+            description="Morning digest schedule, user pool, and send estimate"
+            onClick={() => navigate('/admin/mail-packages')}
           />
           <AdminModuleCard
             icon={

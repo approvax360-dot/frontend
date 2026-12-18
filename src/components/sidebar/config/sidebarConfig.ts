@@ -97,6 +97,21 @@ export const sidebarConfig = {
           ],
         },
     {
+      id: 'recruitment',
+      name: 'Recruitment',
+      icon: 'users',
+      defaultPath: '/recruitment',
+      defaultExpanded: false,
+      group: 'operations',
+      items: [
+        { name: 'Recruitment home', path: '/recruitment', icon: 'users' },
+        { name: 'New requisition', path: '/recruitment/requisitions/new', icon: 'plus', roles: ['admin', 'hod', 'director', 'cfo'] },
+        { name: 'Candidates', path: '/recruitment/candidates', icon: 'users' },
+        { name: 'Consultancies', path: '/recruitment/consultancies', icon: 'document' },
+        { name: 'Offer template', path: '/recruitment/offer-template', icon: 'template' },
+      ],
+    },
+    {
       id: 'infodesk',
       name: 'InfoDesk',
       icon: 'megaphone',
@@ -148,6 +163,7 @@ export const sidebarConfig = {
       items: [
         { name: 'Momentum OS', path: '/admin/momentum', icon: 'chart', roles: ['admin'] },
         { name: 'Admin Panel', path: '/admin/panel', icon: 'users', roles: ['admin'] },
+        { name: 'Mail packages', path: '/admin/mail-packages', icon: 'mail', roles: ['admin'] },
         { name: 'Templates', path: '/admin/templates', icon: 'template', roles: ['admin'] },
       ],
       roles: ['admin'],

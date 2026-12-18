@@ -33,6 +33,9 @@ export default function WebsiteNavbar() {
           <NavLink to="/contact" className={({ isActive }) => (isActive ? navItemActive : navItem)}>
             Contact
           </NavLink>
+          <a href="/#download-apps" className={navItem}>
+            Download app
+          </a>
         </nav>
 
         <div className="flex items-center gap-2">

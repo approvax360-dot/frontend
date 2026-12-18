@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import api from '../../services/api';
+import GmailInboxPanel, { GmailStatus } from './GmailInboxPanel';
 
 interface InfoDeskItem {
   id: string;
@@ -32,14 +33,31 @@ interface InfoDeskItem {
 const InfoDeskInbox = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<
-    'all' | 'unread' | 'pending_acknowledgment' | 'acknowledged' | 'expired' | 'drafts'
-  >('all');
+    'all' | 'unread' | 'pending_acknowledgment' | 'acknowledged' | 'expired' | 'drafts' | 'gmail'
+  >(() => (new URLSearchParams(window.location.search).get('tab') === 'gmail' ? 'gmail' : 'all'));
   const [items, setItems] = useState<InfoDeskItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [publishingId, setPublishingId] = useState<string | null>(null);
+  const [gmailStatus, setGmailStatus] = useState<GmailStatus | null>(null);
+  const showGmailTab = !!gmailStatus && (gmailStatus.permitted || gmailStatus.canManage);
+
+  const fetchGmailStatus = async () => {
+    try {
+      const response: any = await api.get('/gmail/status');
+      setGmailStatus(response.data);
+    } catch {
+      setGmailStatus(null);
+    }
+  };
 
   useEffect(() => {
-    if (activeTab === 'drafts') {
+    fetchGmailStatus();
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'gmail') {
+      setLoading(false);
+    } else if (activeTab === 'drafts') {
       fetchDrafts();
     } else {
       fetchInbox();
@@ -173,6 +191,7 @@ const InfoDeskInbox = () => {
               { id: 'acknowledged', label: 'Acknowledged' },
               { id: 'expired', label: 'Expired' },
               { id: 'drafts', label: 'My Drafts' },
+              ...(showGmailTab ? [{ id: 'gmail', label: 'Gmail' }] : []),
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -190,7 +209,15 @@ const InfoDeskInbox = () => {
         </div>
 
         {/* Items List */}
-        {items.length === 0 ? (
+        {activeTab === 'gmail' ? (
+          gmailStatus && showGmailTab ? (
+            <GmailInboxPanel status={gmailStatus} onRefresh={fetchGmailStatus} />
+          ) : (
+            <div className="rounded-lg border border-slate-200 bg-white p-12 text-center dark:border-slate-700 dark:bg-slate-800">
+              <p className="text-slate-600 dark:text-slate-400">Gmail access has not been granted to you</p>
+            </div>
+          )
+        ) : items.length === 0 ? (
           <div className="rounded-lg border border-slate-200 bg-white p-12 text-center dark:border-slate-700 dark:bg-slate-800">
             <p className="text-slate-600 dark:text-slate-400">
               No items found in this tab

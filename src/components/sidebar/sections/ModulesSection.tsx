@@ -2,8 +2,6 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useSidebarStore } from '../../../stores/sidebarStore';
 import { useProjectStore } from '../../../stores/projectStore';
 import { useAuth } from '../../../contexts/AuthContext';
-import { useOrganizationStore } from '../../../stores/organizationStore';
-import { PCS_FEATURE_KEY } from '../../../pcs/types';
 import {
   getModulesForUser,
   getModuleItemsForUser,
@@ -25,24 +23,21 @@ const ModulesSection = () => {
   const { expandedSections, toggleSection } = useSidebarStore();
   const { selectProject } = useProjectStore();
   const { counts } = useBadgeCounts();
-  const { isFeatureEnabled } = useOrganizationStore();
 
   let modules = getModulesForUser(user?.role);
 
-  if (isFeatureEnabled(PCS_FEATURE_KEY)) {
-    modules = [
-      ...modules,
-      {
-        id: 'project-control',
-        name: 'Project Control',
-        icon: 'control',
-        defaultPath: '/pcs',
-        defaultExpanded: false,
-        group: 'operations' as ModuleGroup,
-        items: [{ name: 'Open setup', path: '/pcs', icon: 'control' }],
-      },
-    ];
-  }
+  modules = [
+    ...modules,
+    {
+      id: 'project-control',
+      name: 'Project Control',
+      icon: 'control',
+      defaultPath: '/pcs',
+      defaultExpanded: false,
+      group: 'operations' as ModuleGroup,
+      items: [{ name: 'Snagger', path: '/pcs', icon: 'snag' }],
+    },
+  ];
 
   const GROUP_ORDER: ModuleGroup[] = ['work', 'operations'];
   const groupedModules = GROUP_ORDER.map((group) => ({
@@ -118,7 +113,10 @@ const ModulesSection = () => {
                     }
 
                     if (item.path === '/pcs') {
-                      isActive = location.pathname.startsWith('/pcs');
+                      isActive =
+                        location.pathname === '/pcs' ||
+                        location.pathname.startsWith('/pcs/') ||
+                        location.pathname.startsWith('/snag');
                     }
 
                     const badgeKey = typeof item.badge === 'string' ? item.badge : undefined;
