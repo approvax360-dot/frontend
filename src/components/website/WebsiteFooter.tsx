@@ -21,6 +21,12 @@ export default function WebsiteFooter() {
               <Link className="block text-slate-300 hover:text-white" to="/pricing">
                 Pricing
               </Link>
+              <a className="block text-slate-300 hover:text-white" href="/#download-apps">
+                Download Android
+              </a>
+              <a className="block text-slate-300 hover:text-white" href="/#download-apps">
+                Download iOS
+              </a>
             </div>
           </div>
           <div>

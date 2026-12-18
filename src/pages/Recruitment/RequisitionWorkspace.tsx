@@ -44,6 +44,15 @@ function canSchedule(status?: string) {
   return ['shortlisted', 'interview_scheduled', 'in_progress'].includes(status || '');
 }
 
+function liveInterviews(app: any) {
+  return (app?.interviews || []).filter((iv: any) => iv.status !== 'cancelled');
+}
+
+function remainingStagesFor(app: any, stages: any[]) {
+  const used = new Set(liveInterviews(app).map((iv: any) => iv.stageId || iv.stage?.id).filter(Boolean));
+  return (stages || []).filter((stage) => stage.id && !used.has(stage.id));
+}
+
 function occupyingOfferSlot(status?: string) {
   return ['selected', 'offer_released', 'offer_accepted', 'joined'].includes(status || '');
 }
@@ -84,6 +93,13 @@ function parseScores(raw: unknown): Record<string, number> {
 
 const SCORE_LABELS = ['Poor', 'Fair', 'Average', 'Good', 'Excellent'];
 const MAX_RESCHEDULES_PER_ROUND = 2;
+
+const CONFIRMATION_BADGE: Record<string, { label: string; className: string }> = {
+  pending: { label: 'Draft · awaiting candidate', className: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
+  accepted: { label: 'Confirmed by candidate', className: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300' },
+  reschedule_requested: { label: 'Reschedule requested', className: 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300' },
+  declined: { label: 'Declined by candidate', className: 'bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300' },
+};
 const emptyEvalForm = {
   scheduleId: '',
   recommendation: 'proceed',
@@ -232,6 +248,12 @@ export default function RequisitionWorkspace() {
   const [schedule, setSchedule] = useState({
     applicationId: '', stageId: '', scheduledAt: '', durationMinutes: 60, mode: 'online', location: '', meetingLink: '', interviewerIds: [] as string[],
   });
+  const [scheduleScope, setScheduleScope] = useState<'one' | 'bulk'>('one');
+  const [roundMode, setRoundMode] = useState<'one' | 'all'>('one');
+  const [bulkIds, setBulkIds] = useState<string[]>([]);
+  const [slots, setSlots] = useState<Record<string, string>>({});
+  const [useSamePanel, setUseSamePanel] = useState(false);
+  const [samePanelIds, setSamePanelIds] = useState<string[]>([]);
   const [evalForm, setEvalForm] = useState(emptyEvalForm);
   const [closeIds, setCloseIds] = useState<string[]>([]);
   const [offer, setOffer] = useState({
@@ -314,10 +336,20 @@ export default function RequisitionWorkspace() {
     setNotice('');
   };
 
-  const openSchedule = (applicationId = '') => {
-    const stage = stages[0];
+  const openSchedule = (applicationId = '', opts?: { bulk?: boolean; allRounds?: boolean }) => {
+    const bulk = !!opts?.bulk;
+    const ids = bulk ? schedulable.map((app: any) => app.id) : (applicationId ? [applicationId] : schedulable[0] ? [schedulable[0].id] : []);
+    const app = applications.find((row: any) => row.id === (applicationId || ids[0]));
+    const remaining = remainingStagesFor(app, stages);
+    const stage = remaining[0] || stages[0];
+    setScheduleScope(bulk ? 'bulk' : 'one');
+    setRoundMode(opts?.allRounds ? 'all' : 'one');
+    setBulkIds(ids);
+    setSlots({});
+    setUseSamePanel(false);
+    setSamePanelIds(stage?.interviewerIds || []);
     setSchedule({
-      applicationId,
+      applicationId: applicationId || ids[0] || '',
       stageId: stage?.id || '',
       scheduledAt: '',
       durationMinutes: 60,
@@ -418,6 +450,68 @@ export default function RequisitionWorkspace() {
   const selectedStage = stages.find((s) => s.id === schedule.stageId) || stages[0];
   const selectedPanel = schedule.interviewerIds.length ? schedule.interviewerIds : selectedStage?.interviewerIds || [];
   const panelNames = users.filter((u) => selectedPanel.includes(u.id)).map((u) => u.name);
+  const scheduleApp = applications.find((app: any) => app.id === schedule.applicationId);
+  const remainingForSelected = remainingStagesFor(scheduleApp, stages);
+  const oneRoundOptions = remainingForSelected;
+  const panelForStage = (stage: any) => {
+    if (useSamePanel) return samePanelIds;
+    if (scheduleScope === 'one' && roundMode === 'one') return selectedPanel;
+    return stage?.interviewerIds || [];
+  };
+  const buildScheduleItems = () => {
+    const items: {
+      applicationId: string;
+      stageId: string;
+      scheduledAt: string;
+      interviewerIds: string[];
+      durationMinutes: number;
+      mode: string;
+      location: string;
+      meetingLink: string;
+    }[] = [];
+    const shared = {
+      durationMinutes: schedule.durationMinutes,
+      mode: schedule.mode,
+      location: schedule.location,
+      meetingLink: schedule.meetingLink,
+    };
+    if (scheduleScope === 'one') {
+      if (!schedule.applicationId) return items;
+      const rounds = roundMode === 'all'
+        ? remainingForSelected
+        : [oneRoundOptions.find((s) => s.id === schedule.stageId) || oneRoundOptions[0]].filter(Boolean);
+      for (const stage of rounds) {
+        items.push({
+          ...shared,
+          applicationId: schedule.applicationId,
+          stageId: stage.id,
+          scheduledAt: roundMode === 'all' ? (slots[stage.id] || '') : (slots.one || schedule.scheduledAt),
+          interviewerIds: panelForStage(stage),
+        });
+      }
+      return items;
+    }
+    for (const applicationId of bulkIds) {
+      const app = applications.find((row: any) => row.id === applicationId);
+      const remaining = remainingStagesFor(app, stages);
+      const rounds = roundMode === 'all'
+        ? remaining
+        : remaining.filter((stage) => stage.id === (schedule.stageId || remaining[0]?.id));
+      for (const stage of rounds) {
+        items.push({
+          ...shared,
+          applicationId,
+          stageId: stage.id,
+          scheduledAt: roundMode === 'all' ? (slots[`${applicationId}:${stage.id}`] || '') : (slots[applicationId] || ''),
+          interviewerIds: panelForStage(stage),
+        });
+      }
+    }
+    return items;
+  };
+  const scheduleItems = buildScheduleItems();
+  const scheduleReady = scheduleItems.length > 0
+    && scheduleItems.every((item) => item.scheduledAt && item.interviewerIds.length);
 
   if (!data) {
     return <div className="p-6 text-sm text-slate-500">{error || 'Loading requisition…'}</div>;
@@ -770,13 +864,18 @@ export default function RequisitionWorkspace() {
                 <div>
                   <p className={detailPage.sectionLabel}>Interviews</p>
                   <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                    Scheduled rounds appear below. Use Schedule interview to book a slot, assign the panel, or add rounds.
+                    Book one round, all remaining rounds, or the same rounds for several candidates. Rounds and panels can stay the same; only the date and time need to change.
                   </p>
                 </div>
                 {isHr && (
-                  <button type="button" className={detailPage.btnPrimary} onClick={() => openSchedule(schedulable[0]?.id || '')} disabled={!schedulable.length}>
-                    Schedule interview
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className={detailPage.btnSecondary} onClick={() => openSchedule(schedulable[0]?.id || '', { bulk: true })} disabled={!schedulable.length}>
+                      Bulk schedule
+                    </button>
+                    <button type="button" className={detailPage.btnPrimary} onClick={() => openSchedule(schedulable[0]?.id || '')} disabled={!schedulable.length}>
+                      Schedule interview
+                    </button>
+                  </div>
                 )}
               </div>
             </section>
@@ -804,14 +903,29 @@ export default function RequisitionWorkspace() {
                       )}
                     </div>
                     {isHr && (
-                      <button type="button" className={detailPage.btnSecondary} onClick={() => openSchedule(app.id)}>
-                        Schedule interview
-                      </button>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          className={detailPage.btnSecondary}
+                          onClick={() => openSchedule(app.id, { allRounds: true })}
+                          disabled={!remainingStagesFor(app, stages).length}
+                        >
+                          All remaining rounds
+                        </button>
+                        <button
+                          type="button"
+                          className={detailPage.btnSecondary}
+                          onClick={() => openSchedule(app.id)}
+                          disabled={!remainingStagesFor(app, stages).length}
+                        >
+                          {liveInterviews(app).length ? 'Schedule next round' : 'Schedule interview'}
+                        </button>
+                      </div>
                     )}
                   </div>
                   {(app.interviews || []).length === 0 && (
                     <p className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-4 text-sm text-slate-500 dark:border-slate-600">
-                      No interview scheduled for this candidate yet. Click Schedule interview to book the first round.
+                      No interview scheduled for this candidate yet. Book the next round, or schedule all remaining rounds in one go.
                     </p>
                   )}
                   <ul className="mt-3 space-y-3">
@@ -836,6 +950,17 @@ export default function RequisitionWorkspace() {
                               <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs capitalize text-slate-600 dark:bg-slate-900 dark:text-slate-300">
                                 {statusLabel(iv.status)}
                               </span>
+                              {iv.candidateConfirmation && iv.status !== 'cancelled' && iv.status !== 'completed' && (
+                                <span
+                                  className={`rounded-full px-2.5 py-1 text-xs font-semibold ${CONFIRMATION_BADGE[iv.candidateConfirmation.response]?.className || ''}`}
+                                  title={[
+                                    iv.candidateConfirmation.preferredSlot && `Prefers: ${iv.candidateConfirmation.preferredSlot}`,
+                                    iv.candidateConfirmation.note && `Note: ${iv.candidateConfirmation.note}`,
+                                  ].filter(Boolean).join('\n') || undefined}
+                                >
+                                  {CONFIRMATION_BADGE[iv.candidateConfirmation.response]?.label || iv.candidateConfirmation.response}
+                                </span>
+                              )}
                               {isHr && iv.status !== 'completed' && iv.status !== 'cancelled' && (
                                 <button
                                   type="button"
@@ -863,6 +988,13 @@ export default function RequisitionWorkspace() {
                               )}
                             </div>
                           </div>
+                          {iv.candidateConfirmation && ['reschedule_requested', 'declined'].includes(iv.candidateConfirmation.response)
+                            && (iv.candidateConfirmation.preferredSlot || iv.candidateConfirmation.note) && (
+                            <p className="mt-2 rounded-lg bg-orange-50 px-3 py-2 text-xs text-orange-900 dark:bg-orange-900/20 dark:text-orange-200">
+                              {iv.candidateConfirmation.preferredSlot && <>Prefers: <strong>{iv.candidateConfirmation.preferredSlot}</strong>. </>}
+                              {iv.candidateConfirmation.note}
+                            </p>
+                          )}
                           <div className="mt-3 grid gap-3 sm:grid-cols-2">
                             <Detail label="Panel" value={(iv.interviewers || []).map((u: any) => u.name).join(', ') || 'Assigned'} />
                             <Detail label="Mode" value={iv.mode} />
@@ -1170,11 +1302,13 @@ export default function RequisitionWorkspace() {
       {scheduleOpen && isHr && (
         <div className="fixed inset-0 z-40 flex justify-end">
           <button type="button" className="absolute inset-0 bg-slate-900/40" aria-label="Close schedule drawer" onClick={() => setScheduleOpen(false)} />
-          <aside className="relative z-10 flex h-full w-full max-w-xl flex-col overflow-hidden bg-white shadow-2xl dark:bg-slate-900">
+          <aside className="relative z-10 flex h-full w-full max-w-2xl flex-col overflow-hidden bg-white shadow-2xl dark:bg-slate-900">
             <div className="flex items-start justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-700">
               <div>
                 <p className={detailPage.sectionLabel}>Schedule interview</p>
-                <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Book a round</h2>
+                <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                  {scheduleScope === 'bulk' ? 'Book several candidates' : roundMode === 'all' ? 'Book all remaining rounds' : 'Book the next round'}
+                </h2>
               </div>
               <button type="button" className={detailPage.btnGhost} onClick={() => setScheduleOpen(false)}>Close</button>
             </div>
@@ -1182,27 +1316,134 @@ export default function RequisitionWorkspace() {
               className="flex min-h-0 flex-1 flex-col"
               onSubmit={(e: FormEvent) => {
                 e.preventDefault();
+                const items = buildScheduleItems();
+                if (!items.length) {
+                  setError('Choose at least one candidate and remaining round.');
+                  return;
+                }
+                if (items.some((item) => !item.scheduledAt)) {
+                  setError('Set a date and time for every slot.');
+                  return;
+                }
+                if (items.some((item) => !item.interviewerIds.length)) {
+                  setError('Assign a panel for every round before scheduling.');
+                  return;
+                }
                 void act(
-                  () => api.post(`/recruitment/applications/${schedule.applicationId}/interviews`, {
-                    ...schedule,
-                    stageId: schedule.stageId || selectedStage?.id,
-                    interviewerIds: selectedPanel,
-                  }).then(() => undefined),
-                  'Interview scheduled. Panel members and the candidate will be notified.',
-                ).then((ok) => {
-                  if (ok) setScheduleOpen(false);
+                  () => api.post(`/recruitment/requisitions/${id}/interviews/bulk`, { items }).then((res) => {
+                    const failed = res.data?.failed || [];
+                    if (failed.length) {
+                      setError(failed.map((row: any) => row.error).join(' '));
+                    }
+                  }),
+                  `${items.length} interview${items.length === 1 ? '' : 's'} scheduled. Panel members and candidates will be notified.`,
+                ).then(async (ok) => {
+                  if (!ok) return;
+                  if (scheduleScope === 'one' && roundMode === 'one' && schedule.applicationId) {
+                    const fresh = await api.get(`/recruitment/requisitions/${id}`);
+                    const app = (fresh.data.applications || []).find((row: any) => row.id === schedule.applicationId);
+                    const next = remainingStagesFor(app, fresh.data.stages || [])[0];
+                    if (next) {
+                      setData(fresh.data);
+                      setStages(fresh.data.stages || []);
+                      setSchedule((current) => ({
+                        ...current,
+                        stageId: next.id,
+                        scheduledAt: '',
+                        interviewerIds: next.interviewerIds || [],
+                      }));
+                      setSlots({});
+                      setSamePanelIds(next.interviewerIds || []);
+                      setNotice(`${app?.candidate?.name || 'Candidate'} next round is ready to book.`);
+                      return;
+                    }
+                  }
+                  setScheduleOpen(false);
                 });
               }}
             >
               <div className="min-h-0 flex-1 space-y-4 overflow-auto px-5 py-4">
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className={scheduleScope === 'one' ? detailPage.btnPrimary : detailPage.btnSecondary}
+                    onClick={() => {
+                      setScheduleScope('one');
+                      setBulkIds(schedule.applicationId ? [schedule.applicationId] : []);
+                    }}
+                  >
+                    One candidate
+                  </button>
+                  <button
+                    type="button"
+                    className={scheduleScope === 'bulk' ? detailPage.btnPrimary : detailPage.btnSecondary}
+                    onClick={() => {
+                      setScheduleScope('bulk');
+                      setBulkIds(schedulable.map((app: any) => app.id));
+                    }}
+                  >
+                    Several candidates
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={roundMode === 'one' ? detailPage.btnPrimary : detailPage.btnSecondary} onClick={() => setRoundMode('one')}>
+                    One round
+                  </button>
+                  <button type="button" className={roundMode === 'all' ? detailPage.btnPrimary : detailPage.btnSecondary} onClick={() => setRoundMode('all')}>
+                    All remaining rounds
+                  </button>
+                </div>
+
+                {scheduleScope === 'one' ? (
                   <label className={detailPage.fieldLabel}>
                     Candidate
-                    <select className={`${detailPage.fieldSelect} mt-1`} value={schedule.applicationId} onChange={(e) => setSchedule({ ...schedule, applicationId: e.target.value })} required>
+                    <select
+                      className={`${detailPage.fieldSelect} mt-1`}
+                      value={schedule.applicationId}
+                      onChange={(e) => {
+                        const app = applications.find((row: any) => row.id === e.target.value);
+                        const remaining = remainingStagesFor(app, stages);
+                        const stage = remaining[0] || stages[0];
+                        setSchedule({ ...schedule, applicationId: e.target.value, stageId: stage?.id || '', interviewerIds: stage?.interviewerIds || [], scheduledAt: '' });
+                        setSlots({});
+                      }}
+                      required
+                    >
                       <option value="">Select candidate</option>
                       {schedulable.map((a: any) => <option key={a.id} value={a.id}>{a.candidate?.name}</option>)}
                     </select>
                   </label>
+                ) : (
+                  <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className={detailPage.fieldLabel}>Candidates</p>
+                      <button
+                        type="button"
+                        className="text-xs font-medium text-indigo-600"
+                        onClick={() => setBulkIds(bulkIds.length === schedulable.length ? [] : schedulable.map((app: any) => app.id))}
+                      >
+                        {bulkIds.length === schedulable.length ? 'Clear all' : 'Select all'}
+                      </button>
+                    </div>
+                    <ul className="mt-2 max-h-40 space-y-1 overflow-auto">
+                      {schedulable.map((app: any) => (
+                        <li key={app.id}>
+                          <label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-900">
+                            <input
+                              type="checkbox"
+                              checked={bulkIds.includes(app.id)}
+                              onChange={() => setBulkIds((current) => current.includes(app.id) ? current.filter((item) => item !== app.id) : [...current, app.id])}
+                            />
+                            <span>{app.candidate?.name}</span>
+                            <span className="text-xs text-slate-500">{remainingStagesFor(app, stages).length} round{remainingStagesFor(app, stages).length === 1 ? '' : 's'} left</span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {roundMode === 'one' && (
                   <label className={detailPage.fieldLabel}>
                     Round
                     <select
@@ -1215,17 +1456,12 @@ export default function RequisitionWorkspace() {
                       required
                     >
                       <option value="">Select round</option>
-                      {stages.map((s) => <option key={s.id} value={s.id}>{s.roundOrder}. {s.name}</option>)}
+                      {(scheduleScope === 'one' ? oneRoundOptions : stages).map((s) => <option key={s.id} value={s.id}>{s.roundOrder}. {s.name}</option>)}
                     </select>
                   </label>
-                  <label className={`${detailPage.fieldLabel} sm:col-span-2`}>
-                    Date and time
-                    <InterviewDateTimePicker
-                      value={schedule.scheduledAt}
-                      onChange={(scheduledAt) => setSchedule({ ...schedule, scheduledAt })}
-                      required
-                    />
-                  </label>
+                )}
+
+                <div className="grid gap-3 sm:grid-cols-2">
                   <label className={detailPage.fieldLabel}>Duration (minutes)<input type="number" className={`${detailPage.fieldInput} mt-1`} value={schedule.durationMinutes} onChange={(e) => setSchedule({ ...schedule, durationMinutes: Number(e.target.value) })} /></label>
                   <label className={detailPage.fieldLabel}>
                     Mode
@@ -1237,9 +1473,94 @@ export default function RequisitionWorkspace() {
                   <label className={`${detailPage.fieldLabel} sm:col-span-2`}>Meeting link<input className={`${detailPage.fieldInput} mt-1`} value={schedule.meetingLink} onChange={(e) => setSchedule({ ...schedule, meetingLink: e.target.value })} /></label>
                   <label className={`${detailPage.fieldLabel} sm:col-span-2`}>Location / address<input className={`${detailPage.fieldInput} mt-1`} value={schedule.location} onChange={(e) => setSchedule({ ...schedule, location: e.target.value })} /></label>
                 </div>
-                <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm dark:bg-slate-800">
-                  Panel for this round: {panelNames.join(', ') || 'Add or edit rounds below and assign the panel before scheduling.'}
+
+                <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+                  <input type="checkbox" checked={useSamePanel} onChange={(e) => setUseSamePanel(e.target.checked)} />
+                  Use the same interviewer panel for every selected candidate and round
+                </label>
+                {useSamePanel && (
+                  <PanelPicker users={users} value={samePanelIds} onChange={setSamePanelIds} emptyLabel="Assign the shared panel" />
+                )}
+                {!useSamePanel && scheduleScope === 'one' && roundMode === 'one' && (
+                  <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm dark:bg-slate-800">
+                    Panel for this round: {panelNames.join(', ') || 'Add or edit rounds below and assign the panel before scheduling.'}
+                  </div>
+                )}
+                {!useSamePanel && (scheduleScope === 'bulk' || roundMode === 'all') && (
+                  <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    Each round keeps its assigned panel. After that, only the date and time change per candidate.
+                  </p>
+                )}
+
+                <div className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                  <p className={detailPage.fieldLabel}>Date and time</p>
+                  {scheduleScope === 'one' && roundMode === 'one' && (
+                    <InterviewDateTimePicker
+                      value={slots.one || schedule.scheduledAt}
+                      onChange={(scheduledAt) => {
+                        setSlots({ ...slots, one: scheduledAt });
+                        setSchedule({ ...schedule, scheduledAt });
+                      }}
+                      required
+                    />
+                  )}
+                  {scheduleScope === 'one' && roundMode === 'all' && remainingForSelected.map((stage) => (
+                    <label key={stage.id} className={detailPage.fieldLabel}>
+                      {stage.roundOrder}. {stage.name}
+                      <InterviewDateTimePicker
+                        value={slots[stage.id] || ''}
+                        onChange={(scheduledAt) => setSlots((current) => ({ ...current, [stage.id]: scheduledAt }))}
+                        required
+                      />
+                    </label>
+                  ))}
+                  {scheduleScope === 'bulk' && roundMode === 'one' && bulkIds.map((applicationId) => {
+                    const app = applications.find((row: any) => row.id === applicationId);
+                    const remaining = remainingStagesFor(app, stages);
+                    const stage = remaining.find((row) => row.id === schedule.stageId);
+                    if (!stage) {
+                      return (
+                        <p key={applicationId} className="text-xs text-slate-500">
+                          {app?.candidate?.name}: this round is already scheduled.
+                        </p>
+                      );
+                    }
+                    return (
+                      <label key={applicationId} className={detailPage.fieldLabel}>
+                        {app?.candidate?.name} · {stage.name}
+                        <InterviewDateTimePicker
+                          value={slots[applicationId] || ''}
+                          onChange={(scheduledAt) => setSlots((current) => ({ ...current, [applicationId]: scheduledAt }))}
+                          required
+                        />
+                      </label>
+                    );
+                  })}
+                  {scheduleScope === 'bulk' && roundMode === 'all' && bulkIds.map((applicationId) => {
+                    const app = applications.find((row: any) => row.id === applicationId);
+                    const remaining = remainingStagesFor(app, stages);
+                    return (
+                      <div key={applicationId} className="space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800">
+                        <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{app?.candidate?.name}</p>
+                        {remaining.length === 0 && <p className="text-xs text-slate-500">All rounds are already scheduled.</p>}
+                        {remaining.map((stage) => (
+                          <label key={`${applicationId}:${stage.id}`} className={detailPage.fieldLabel}>
+                            {stage.roundOrder}. {stage.name}
+                            <InterviewDateTimePicker
+                              value={slots[`${applicationId}:${stage.id}`] || ''}
+                              onChange={(scheduledAt) => setSlots((current) => ({ ...current, [`${applicationId}:${stage.id}`]: scheduledAt }))}
+                              required
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    );
+                  })}
+                  {scheduleScope === 'one' && roundMode === 'all' && remainingForSelected.length === 0 && (
+                    <p className="text-sm text-slate-500">All rounds are already scheduled for this candidate.</p>
+                  )}
                 </div>
+
                 <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                   <div className="flex items-center justify-between gap-2">
                     <p className={detailPage.fieldLabel}>Rounds and panel</p>
@@ -1290,7 +1611,9 @@ export default function RequisitionWorkspace() {
               </div>
               <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-700">
                 <button type="button" className={detailPage.btnSecondary} onClick={() => setScheduleOpen(false)}>Cancel</button>
-                <button className={detailPage.btnPrimary} disabled={!selectedPanel.length || !schedule.applicationId}>Schedule interview</button>
+                <button className={detailPage.btnPrimary} disabled={!scheduleReady}>
+                  {scheduleItems.length > 1 ? `Schedule ${scheduleItems.length} interviews` : 'Schedule interview'}
+                </button>
               </div>
             </form>
           </aside>

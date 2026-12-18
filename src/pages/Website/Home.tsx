@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useEffect, useRef } from 'react';
 import { publicOrganizationSignupPath, publicSignupPath } from '../../lib/publicRegistration';
+import AppDownloadButtons from '../../components/website/AppDownloadButtons';
 
 export default function Home() {
   const heroRef = useRef<HTMLDivElement>(null);
@@ -93,6 +94,15 @@ export default function Home() {
               >
                 Read the Manifesto
               </Link>
+            </div>
+            <div className="mt-10 max-w-xl">
+              <p className="text-sm font-semibold text-slate-800">Download the ApprovaX app</p>
+              <p className="mt-1 text-sm" style={{ color: '#4A5568' }}>
+                Get the latest stable Android and iOS builds.
+              </p>
+              <div className="mt-4">
+                <AppDownloadButtons />
+              </div>
             </div>
           </div>
         </div>
@@ -393,6 +403,12 @@ export default function Home() {
               >
                 See the system mechanics
               </Link>
+            </div>
+            <div className="mx-auto mt-10 max-w-xl text-left">
+              <p className="text-center text-sm font-semibold text-white">Download the latest stable app</p>
+              <div className="mt-4">
+                <AppDownloadButtons />
+              </div>
             </div>
           </div>
         </div>

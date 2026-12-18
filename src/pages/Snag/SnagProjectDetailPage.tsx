@@ -3,6 +3,11 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import api from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import PcsProjectNav from '../../pcs/components/PcsProjectNav';
+import SnagLocationImportPanel from './SnagLocationImportPanel';
+import SnagWorkfrontManager, { type SnagWorkfront } from './SnagWorkfrontManager';
+import SnagLocationList from './SnagLocationList';
+import SnagStatusBoard from './SnagStatusBoard';
+import SnagDrawer from './SnagDrawer';
 
 type Person = { id: string; name: string; email: string };
 
@@ -30,6 +35,10 @@ type SnagItem = {
   unitLevel?: number;
   category: string;
   vendorName?: string | null;
+  dueDate?: string | null;
+  subUnit?: string | null;
+  subCategory?: string | null;
+  categoryLabel?: string | null;
   createdById?: string;
   locationId?: string;
   location?: { id: string; name: string; type: string };
@@ -47,7 +56,14 @@ type UnitBoardRow = {
   parentType?: string | null;
   statusColor: 'green' | 'blue' | 'red' | 'slate';
   openCount: number;
+  openCivil?: number;
+  openMep?: number;
+  overdueCount?: number;
   totalCount: number;
+  sortOrder?: number;
+  towerId?: string | null;
+  towerName?: string | null;
+  floorName?: string | null;
 };
 
 type PoolBucket = {
@@ -66,6 +82,7 @@ type SnagDashboard = {
   underProgress: number;
   done: number;
   rejected: number;
+  overdue?: number;
 };
 
 type UnitLayer = { level: number; label: string; enabled: boolean; done: boolean };
@@ -90,20 +107,6 @@ const STATUS_CHIP: Record<string, string> = {
   awaiting_creator_final: 'bg-blue-100 text-blue-900',
   closed: 'bg-emerald-100 text-emerald-900',
   rejected: 'bg-rose-100 text-rose-900',
-};
-
-const UNIT_COLOR: Record<string, string> = {
-  red: 'border-rose-300 bg-rose-50 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/50',
-  green: 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40',
-  blue: 'border-sky-300 bg-sky-50 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/40',
-  slate: 'border-border-subtle bg-surface-raised hover:bg-surface',
-};
-
-const UNIT_DOT: Record<string, string> = {
-  red: 'bg-rose-500',
-  green: 'bg-emerald-500',
-  blue: 'bg-sky-500',
-  slate: 'bg-slate-400',
 };
 
 function waitingOnLabel(item: SnagItem): string {
@@ -288,6 +291,7 @@ const SnagProjectDetailPage = () => {
   const [projectName, setProjectName] = useState('');
   const [members, setMembers] = useState<Member[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
+  const [workfronts, setWorkfronts] = useState<SnagWorkfront[]>([]);
   const [items, setItems] = useState<SnagItem[]>([]);
   const [unitBoard, setUnitBoard] = useState<UnitBoardRow[]>([]);
   const [unitProgress, setUnitProgress] = useState<Record<string, { layers: UnitLayer[] }>>({});
@@ -312,8 +316,6 @@ const SnagProjectDetailPage = () => {
   const [filterLevel, setFilterLevel] = useState('all');
   const [filterTrade, setFilterTrade] = useState('all');
   const [busy, setBusy] = useState(false);
-  const [importMsg, setImportMsg] = useState('');
-  const importRef = useRef<HTMLInputElement>(null);
   const [openPeopleLevel, setOpenPeopleLevel] = useState<number | null>(null);
 
   // create form
@@ -329,8 +331,9 @@ const SnagProjectDetailPage = () => {
   const cameraRef = useRef<HTMLInputElement>(null);
 
   // setup locations
+  const [setupDrawer, setSetupDrawer] = useState<'workfront' | 'upload' | 'location' | null>(null);
   const [locName, setLocName] = useState('');
-  const [locType, setLocType] = useState('unit');
+  const [locType, setLocType] = useState('building');
   const [locParentId, setLocParentId] = useState('');
 
   // people pool editor draft: level -> role -> userIds
@@ -353,6 +356,7 @@ const SnagProjectDetailPage = () => {
       setProjectName(data.project?.name || 'Project');
       setMembers(data.members || []);
       setLocations(data.locations || []);
+      setWorkfronts(data.workfronts || []);
       setItems(data.items || []);
       setUnitBoard(data.unitBoard || []);
       setUnitProgress(data.unitProgress || {});
@@ -411,6 +415,14 @@ const SnagProjectDetailPage = () => {
     () => unitBoard.find((u) => u.id === selectedUnitId) || locations.find((l) => l.id === selectedUnitId),
     [unitBoard, locations, selectedUnitId],
   );
+  const selectedFloor = useMemo(() => {
+    const unit = unitBoard.find((u) => u.id === selectedUnitId);
+    const digits = unit?.name.match(/(\d{3,4})\s*$/)?.[1];
+    const inferred = digits ? (Math.floor(Number(digits) / 100) === 0 ? 'Ground' : String(Math.floor(Number(digits) / 100))) : '';
+    const floor = unit?.floorName || inferred;
+    if (!floor) return '';
+    return /^\d+$/.test(floor) ? `Floor ${floor}` : floor;
+  }, [unitBoard, selectedUnitId]);
 
   const selectedUnitLayers = useMemo(() => {
     if (!selectedUnitId) return [];
@@ -454,20 +466,6 @@ const SnagProjectDetailPage = () => {
     if (first) setSnagUnitLevel(first.level);
   }, [selectedUnitId, selectedUnitLayers]);
 
-  const floorGroups = useMemo(() => {
-    const groups = new Map<string, { key: string; label: string; units: UnitBoardRow[] }>();
-    for (const u of unitBoard) {
-      const key = u.parentId || '_root';
-      const label =
-        u.parentName && u.parentType
-          ? `${u.parentType}: ${u.parentName}`
-          : u.parentName || 'Units';
-      if (!groups.has(key)) groups.set(key, { key, label, units: [] });
-      groups.get(key)!.units.push(u);
-    }
-    return Array.from(groups.values());
-  }, [unitBoard]);
-
   const unitItems = useMemo(() => {
     if (!selectedUnitId) return [];
     return items.filter((i) => i.locationId === selectedUnitId || i.location?.id === selectedUnitId);
@@ -482,6 +480,8 @@ const SnagProjectDetailPage = () => {
       if (!q) return true;
       return (
         item.title.toLowerCase().includes(q) ||
+        (item.vendorName || '').toLowerCase().includes(q) ||
+        (item.subUnit || '').toLowerCase().includes(q) ||
         (item.denager?.name || '').toLowerCase().includes(q) ||
         (item.createdBy?.name || '').toLowerCase().includes(q)
       );
@@ -489,7 +489,7 @@ const SnagProjectDetailPage = () => {
   }, [unitItems, search, filterStage, filterLevel, filterTrade]);
 
   const parentOptions = useMemo(
-    () => locations.filter((l) => l.type !== 'area' && l.type !== 'unit'),
+    () => locations.filter((l) => l.type === 'building' || l.type === 'floor'),
     [locations],
   );
 
@@ -683,7 +683,7 @@ const SnagProjectDetailPage = () => {
       const url = URL.createObjectURL(res.data);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'snag_units_import_template.xlsx';
+      a.download = 'snag_list_template.xlsx';
       a.click();
       URL.revokeObjectURL(url);
     } catch (err: any) {
@@ -691,32 +691,21 @@ const SnagProjectDetailPage = () => {
     }
   };
 
-  const importLocations = async (file: File | null) => {
-    if (!file) return;
-    setBusy(true);
-    setImportMsg('');
-    setError('');
+  const exportSnags = async () => {
     try {
-      const form = new FormData();
-      form.append('file', file);
-      const { data } = await api.post(`/snag/projects/${projectId}/locations/import`, form, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      setImportMsg(
-        `Imported: ${data.created} created, ${data.skipped} skipped` +
-          (data.errorCount ? `, ${data.errorCount} row errors` : ''),
-      );
-      if (data.errors?.length) {
-        setError(data.errors.slice(0, 5).join(' · '));
-      }
-      await load();
+      const res = await api.get(`/snag/projects/${projectId}/snags/export`, { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `snag_list_${(projectName || 'project').replace(/[^\w-]+/g, '_')}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
     } catch (err: any) {
-      setError(err?.response?.data?.error || 'Import failed');
-    } finally {
-      setBusy(false);
-      if (importRef.current) importRef.current.value = '';
+      setError(err?.response?.data?.error || 'Failed to export snags');
     }
   };
+
+  const snagCounts = useMemo(() => Object.fromEntries(unitBoard.map((u) => [u.id, u.totalCount ?? 0])), [unitBoard]);
 
   const peopleSource = isAdmin ? orgUsers : members.map((m) => m.user);
 
@@ -728,8 +717,10 @@ const SnagProjectDetailPage = () => {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-surface">
-      <PcsProjectNav projectName={projectName} />
-      <div className="shrink-0 border-b border-border-subtle bg-surface-raised px-4 py-3 sm:px-6">
+      <div className="hidden shrink-0 sm:block">
+        <PcsProjectNav projectName={projectName} />
+      </div>
+      <div className="shrink-0 border-b border-border-subtle bg-surface-raised px-3 py-3 sm:px-6">
         {selectedUnitId ? (
           <button
             type="button"
@@ -743,19 +734,19 @@ const SnagProjectDetailPage = () => {
             ← Project Control
           </Link>
         )}
-        <h1 className="mt-1 text-lg font-semibold text-ink-primary">
+        <h1 className="mt-1 truncate text-base font-semibold text-ink-primary sm:text-lg">
           {selectedUnitId
             ? `${(selectedUnit as any)?.name || 'Unit'} · ${projectName}`
             : projectName}
         </h1>
         {!selectedUnitId && (
-          <div className="mt-3 flex gap-1">
+          <div className="-mx-1 mt-3 flex gap-1 overflow-x-auto px-1">
             {(['units', 'people', 'setup'] as const).map((t) => (
               <button
                 key={t}
                 type="button"
                 onClick={() => setTab(t)}
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium capitalize ${
+                className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium capitalize ${
                   tab === t ? 'bg-primary text-white' : 'text-ink-secondary hover:bg-surface'
                 }`}
               >
@@ -771,7 +762,7 @@ const SnagProjectDetailPage = () => {
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto px-4 py-4 sm:px-6">
+      <div className="min-h-0 flex-1 overflow-auto px-3 py-3 sm:px-6 sm:py-4">
         {error && (
           <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
             {error}
@@ -781,7 +772,7 @@ const SnagProjectDetailPage = () => {
         {/* —— Unit board —— */}
         {!selectedUnitId && tab === 'units' && (
           <div className="space-y-6">
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
               {[
                 { label: 'Current snags', value: dashboard.total },
                 { label: 'Civil', value: dashboard.civil },
@@ -790,71 +781,24 @@ const SnagProjectDetailPage = () => {
                 { label: 'Under progress', value: dashboard.underProgress },
                 { label: 'Done', value: dashboard.done },
                 { label: 'Rejected', value: dashboard.rejected },
+                { label: 'Overdue', value: dashboard.overdue ?? 0 },
               ].map((card) => (
-                <div key={card.label} className="rounded-xl border border-border-subtle bg-surface-raised px-3 py-3">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-caption">{card.label}</p>
-                  <p className="mt-1 text-2xl font-semibold text-ink-primary">{card.value}</p>
+                <div key={card.label} className="rounded-xl border border-border-subtle bg-surface-raised px-3 py-2 sm:py-3">
+                  <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-ink-caption">{card.label}</p>
+                  <p className="mt-0.5 text-xl font-semibold text-ink-primary sm:mt-1 sm:text-2xl">{card.value}</p>
                 </div>
               ))}
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs text-ink-caption">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-rose-500" /> Needs denage
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-sky-500" /> In progress
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Done
-              </span>
-            </div>
-
-            {floorGroups.length === 0 ? (
-              <p className="text-sm text-ink-secondary">
-                No units yet. Add floors/units under <strong>Add units</strong>.
-              </p>
-            ) : (
-              floorGroups.map((group) => (
-                <section key={group.key}>
-                  <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-caption">
-                    {group.label}
-                  </h2>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-                    {group.units.map((u) => (
-                      <button
-                        key={u.id}
-                        type="button"
-                        onClick={() => openUnit(u.id)}
-                        className={`rounded-xl border px-3 py-3 text-left transition ${
-                          UNIT_COLOR[u.statusColor] || UNIT_COLOR.slate
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-1">
-                          <span className="font-medium text-ink-primary">{u.name}</span>
-                          <span
-                            className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
-                              UNIT_DOT[u.statusColor] || UNIT_DOT.slate
-                            }`}
-                          />
-                        </div>
-                        <div className="mt-1 text-[11px] text-ink-caption">
-                          {u.openCount} open · {u.totalCount} total
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              ))
-            )}
+            <SnagStatusBoard units={unitBoard} workfronts={workfronts} onOpen={openUnit} />
           </div>
         )}
 
         {/* —— Unit snag list (current table) —— */}
         {selectedUnitId && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
               <input
-                className="min-w-[10rem] flex-1 rounded-lg border border-border-subtle bg-surface-raised px-3 py-2 text-sm"
+                className="col-span-2 min-w-[10rem] flex-1 rounded-lg border border-border-subtle bg-surface-raised px-3 py-2 text-sm"
                 placeholder="Search snags…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -1078,11 +1022,121 @@ const SnagProjectDetailPage = () => {
               </div>
             )}
 
-            <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface-raised">
-              <table className="w-full min-w-[680px] text-left text-sm">
+            <div className="space-y-2 md:hidden">
+              {filteredItems.length === 0 ? (
+                <p className="rounded-xl border border-border-subtle bg-surface-raised px-3 py-10 text-center text-sm text-ink-secondary">
+                  No snags for this unit yet.
+                </p>
+              ) : (
+                filteredItems.map((item) => {
+                  const overdue =
+                    !!item.dueDate && item.status !== 'closed' && item.status !== 'rejected' && item.dueDate < new Date().toISOString().slice(0, 10);
+                  const canDelete = isAdmin || item.createdById === user?.id || item.createdBy?.id === user?.id;
+                  return (
+                    <div
+                      key={item.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => navigate(`/pcs/snag/items/${item.id}`)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') navigate(`/pcs/snag/items/${item.id}`);
+                      }}
+                      className="rounded-xl border border-border-subtle bg-surface-raised p-3 active:bg-surface"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="line-clamp-2 text-sm font-semibold text-ink-primary">{item.title}</p>
+                          <p className="mt-0.5 truncate text-xs text-ink-caption">
+                            {item.subCategory ? `${item.categoryLabel ? `${item.categoryLabel} / ` : ''}${item.subCategory} · ` : ''}
+                            by {item.createdBy?.name || '—'}
+                          </p>
+                        </div>
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_CHIP[item.status] || 'bg-slate-100'}`}>
+                          {STATUS_LABEL[item.status] || item.status}
+                        </span>
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+                        {item.subUnit && (
+                          <span className="rounded bg-indigo-100 px-1.5 py-0.5 font-semibold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">
+                            {item.subUnit}
+                          </span>
+                        )}
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold dark:bg-slate-800">{levelLabel(item.unitLevel, levelNames)}</span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-semibold ${snagTrade(item.category) === 'mep' ? 'bg-sky-100 text-sky-900' : 'bg-amber-100 text-amber-900'}`}
+                        >
+                          {tradeLabel(item.category)}
+                        </span>
+                        {item.dueDate && (
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-semibold ${
+                              overdue ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                            }`}
+                          >
+                            Due {item.dueDate.split('-').reverse().join('-')}
+                          </span>
+                        )}
+                      </div>
+                      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                        <div className="min-w-0">
+                          <dt className="text-ink-caption">Vendor</dt>
+                          <dd className="truncate font-medium text-ink-primary">{item.vendorName || '—'}</dd>
+                        </div>
+                        <div className="min-w-0">
+                          <dt className="text-ink-caption">Floor</dt>
+                          <dd className="truncate text-ink-secondary">{selectedFloor || '—'}</dd>
+                        </div>
+                        <div className="min-w-0">
+                          <dt className="text-ink-caption">Assigned</dt>
+                          <dd className="truncate text-ink-secondary">{item.denager?.name || '—'}</dd>
+                        </div>
+                        <div className="min-w-0">
+                          <dt className="text-ink-caption">Waiting on</dt>
+                          <dd className="truncate text-ink-secondary">{waitingOnLabel(item)}</dd>
+                        </div>
+                      </dl>
+                      {canDelete && (
+                        <div className="mt-2 flex justify-end border-t border-border-subtle/70 pt-2">
+                          <button
+                            type="button"
+                            className="rounded-lg px-3 py-1.5 text-xs font-medium text-rose-600 active:bg-rose-50"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void deleteSnag(item.id, item.title);
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="hidden overflow-x-auto rounded-xl border border-border-subtle bg-surface-raised md:block">
+              <table className="w-full min-w-[1080px] table-fixed text-left text-sm">
+                <colgroup>
+                  <col className="w-[26%]" />
+                  <col className="w-[9%]" />
+                  <col className="w-[6%]" />
+                  <col className="w-[11%]" />
+                  <col className="w-[8%]" />
+                  <col className="w-[6%]" />
+                  <col className="w-[6%]" />
+                  <col className="w-[9%]" />
+                  <col className="w-[9%]" />
+                  <col className="w-[7%]" />
+                  <col className="w-[3%]" />
+                </colgroup>
                 <thead className="border-b border-border-subtle text-xs uppercase text-ink-caption">
                   <tr>
                     <th className="px-3 py-2.5">Snag</th>
+                    <th className="px-3 py-2.5">Sub unit</th>
+                    <th className="px-3 py-2.5">Floor</th>
+                    <th className="px-3 py-2.5">Vendor</th>
+                    <th className="px-3 py-2.5">Due</th>
                     <th className="px-3 py-2.5">Level</th>
                     <th className="px-3 py-2.5">Type</th>
                     <th className="px-3 py-2.5">Stage</th>
@@ -1094,7 +1148,7 @@ const SnagProjectDetailPage = () => {
                 <tbody>
                   {filteredItems.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-3 py-10 text-center text-ink-secondary">
+                      <td colSpan={11} className="px-3 py-10 text-center text-ink-secondary">
                         No snags for this unit yet.
                       </td>
                     </tr>
@@ -1111,10 +1165,47 @@ const SnagProjectDetailPage = () => {
                         className="cursor-pointer border-b border-border-subtle/70 hover:bg-surface/80"
                       >
                         <td className="px-3 py-2.5">
-                          <div className="font-medium text-ink-primary">{item.title}</div>
-                          <div className="text-xs text-ink-caption">
+                          <div className="truncate font-medium text-ink-primary" title={item.title}>
+                            {item.title}
+                          </div>
+                          <div
+                            className="truncate text-xs text-ink-caption"
+                            title={[item.categoryLabel, item.subCategory, item.createdBy?.name ? `by ${item.createdBy.name}` : ''].filter(Boolean).join(' · ')}
+                          >
+                            {item.subCategory ? `${item.categoryLabel ? `${item.categoryLabel} / ` : ''}${item.subCategory} · ` : ''}
                             by {item.createdBy?.name || '—'}
                           </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          {item.subUnit ? (
+                            <span
+                              className="inline-block max-w-full truncate rounded bg-indigo-100 px-1.5 py-0.5 text-xs font-semibold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200"
+                              title={item.subUnit}
+                            >
+                              {item.subUnit}
+                            </span>
+                          ) : (
+                            <span className="text-ink-caption">—</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-ink-secondary">{selectedFloor || '—'}</td>
+                        <td className="truncate px-3 py-2.5 font-medium text-ink-primary" title={item.vendorName || ''}>
+                          {item.vendorName || <span className="font-normal text-ink-caption">—</span>}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          {item.dueDate ? (
+                            <span
+                              className={`whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-semibold ${
+                                item.status !== 'closed' && item.status !== 'rejected' && item.dueDate < new Date().toISOString().slice(0, 10)
+                                  ? 'bg-red-100 text-red-800'
+                                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                              }`}
+                            >
+                              {item.dueDate.split('-').reverse().join('-')}
+                            </span>
+                          ) : (
+                            <span className="text-ink-caption">—</span>
+                          )}
                         </td>
                         <td className="px-3 py-2.5">
                           <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold dark:bg-slate-800">
@@ -1135,10 +1226,12 @@ const SnagProjectDetailPage = () => {
                             {STATUS_LABEL[item.status] || item.status}
                           </span>
                         </td>
-                        <td className="px-3 py-2.5 text-ink-secondary">
+                        <td className="truncate px-3 py-2.5 text-ink-secondary" title={item.denager?.name || ''}>
                           {item.denager?.name || '—'}
                         </td>
-                        <td className="px-3 py-2.5 text-ink-secondary">{waitingOnLabel(item)}</td>
+                        <td className="truncate px-3 py-2.5 text-ink-secondary" title={waitingOnLabel(item)}>
+                          {waitingOnLabel(item)}
+                        </td>
                         <td className="px-3 py-2.5 text-right">
                           {(isAdmin ||
                             item.createdById === user?.id ||
@@ -1287,48 +1380,91 @@ const SnagProjectDetailPage = () => {
 
         {/* —— Add units / floors + Excel import —— */}
         {!selectedUnitId && tab === 'setup' && (
-          <div className="space-y-6">
-            {isAdmin && (
-              <div className="rounded-xl border border-border-subtle bg-surface-raised p-4">
-                <h2 className="text-sm font-semibold text-ink-primary">Import units (Excel)</h2>
-                <p className="mt-1 text-xs text-ink-caption">
-                  Format: Tower/Building → Floor → Type (unit/lobby/area) → Name. Download the
-                  template, fill rows, then upload.
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+              {isAdmin && (
+                <>
                   <button
                     type="button"
-                    onClick={() => void downloadTemplate()}
-                    className="rounded-lg border border-border-subtle px-3 py-2 text-sm font-medium"
-                  >
-                    Download template
-                  </button>
-                  <input
-                    ref={importRef}
-                    type="file"
-                    accept=".xlsx,.xls"
-                    className="hidden"
-                    onChange={(e) => void importLocations(e.target.files?.[0] || null)}
-                  />
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => importRef.current?.click()}
-                    className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+                    onClick={() => setSetupDrawer('upload')}
+                    className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-white"
                   >
                     Upload Excel
                   </button>
-                </div>
-                {importMsg && (
-                  <p className="mt-2 text-sm text-emerald-700 dark:text-emerald-300">{importMsg}</p>
+                  <button
+                    type="button"
+                    onClick={() => setSetupDrawer('workfront')}
+                    className="rounded-lg border border-border-subtle bg-surface-raised px-3 py-2 text-sm font-medium text-ink-primary"
+                  >
+                    + Workfront
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSetupDrawer('location')}
+                    className="rounded-lg border border-border-subtle bg-surface-raised px-3 py-2 text-sm font-medium text-ink-primary"
+                  >
+                    + Location
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => void downloadTemplate()}
+                className="rounded-lg border border-border-subtle bg-surface-raised px-3 py-2 text-sm font-medium text-ink-primary"
+              >
+                Template
+              </button>
+              <button
+                type="button"
+                onClick={() => void exportSnags()}
+                className="rounded-lg border border-border-subtle bg-surface-raised px-3 py-2 text-sm font-medium text-ink-primary"
+              >
+                Export
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-border-subtle bg-surface-raised p-3 sm:p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-ink-primary">Workfronts ({workfronts.length})</h2>
+                <button type="button" onClick={() => setSetupDrawer('workfront')} className="text-xs font-medium text-primary">
+                  {isAdmin ? 'Manage' : 'View'}
+                </button>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {workfronts.length === 0 ? (
+                  <span className="text-xs text-ink-caption">None yet — add workfronts before uploading.</span>
+                ) : (
+                  workfronts.map((w) => (
+                    <span key={w.id} className="rounded-full border border-border-subtle bg-surface px-2.5 py-1 text-xs text-ink-secondary">
+                      {w.name} · <strong className="text-ink-primary">{locations.filter((l) => l.type === w.key).length}</strong>
+                    </span>
+                  ))
                 )}
               </div>
+            </div>
+
+            {projectId && (
+              <SnagDrawer open={setupDrawer === 'workfront'} title={`Workfronts (${workfronts.length})`} onClose={() => setSetupDrawer(null)}>
+                <SnagWorkfrontManager projectId={projectId} workfronts={workfronts} locations={locations} canEdit={isAdmin} onChanged={load} />
+              </SnagDrawer>
+            )}
+            {isAdmin && projectId && (
+              <SnagDrawer open={setupDrawer === 'upload'} title="Upload snag list" onClose={() => setSetupDrawer(null)} wide>
+                <SnagLocationImportPanel
+                  projectId={projectId}
+                  onImported={load}
+                  onDownloadTemplate={() => void downloadTemplate()}
+                  onExport={() => void exportSnags()}
+                  workfronts={workfronts}
+                  levelOptions={LEVELS.map((lvl) => ({ value: lvl, label: levelLabel(lvl, levelNames) }))}
+                />
+              </SnagDrawer>
             )}
 
             {isAdmin && (
-              <form onSubmit={addLocation} className="rounded-xl border border-border-subtle bg-surface-raised p-4">
-                <h2 className="text-sm font-semibold text-ink-primary">Add one location</h2>
-                <div className="mt-3 flex flex-wrap gap-2">
+              <SnagDrawer open={setupDrawer === 'location'} title="Add location" onClose={() => setSetupDrawer(null)}>
+              <form onSubmit={addLocation}>
+                <div className="grid gap-2">
                   <input
                     className="min-w-[10rem] flex-1 rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm"
                     placeholder="Name (e.g. Unit 302)"
@@ -1343,9 +1479,11 @@ const SnagProjectDetailPage = () => {
                   >
                     <option value="building">Building / Block</option>
                     <option value="floor">Floor</option>
-                    <option value="lobby">Lobby</option>
-                    <option value="unit">Unit</option>
-                    <option value="area">Area</option>
+                    {workfronts.map((w) => (
+                      <option key={w.key} value={w.key}>
+                        {w.name}
+                      </option>
+                    ))}
                   </select>
                   <select
                     className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm"
@@ -1368,20 +1506,18 @@ const SnagProjectDetailPage = () => {
                   </button>
                 </div>
               </form>
+              </SnagDrawer>
             )}
-            <ul className="space-y-1">
-              {locations.map((l) => (
-                <li
-                  key={l.id}
-                  className="flex items-center gap-2 rounded-lg border border-border-subtle px-3 py-2 text-sm"
-                >
-                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase dark:bg-slate-800">
-                    {l.type}
-                  </span>
-                  <span className="font-medium">{l.name}</span>
-                </li>
-              ))}
-            </ul>
+            {projectId && (
+              <SnagLocationList
+                projectId={projectId}
+                locations={locations}
+                workfronts={workfronts}
+                snagCounts={snagCounts}
+                canEdit={isAdmin}
+                onChanged={load}
+              />
+            )}
           </div>
         )}
       </div>

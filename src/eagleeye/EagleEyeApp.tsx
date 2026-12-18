@@ -78,6 +78,7 @@ import WebsitePricing from '../pages/Website/Pricing';
 import WebsiteSecurity from '../pages/Website/Security';
 import WebsiteContact from '../pages/Website/Contact';
 import WebsiteManifesto from '../pages/Website/Manifesto';
+import AppUploadPage from '../pages/AppUploadPage';
 
 /** Redirects a legacy /documents/* URL to its /meetings/* replacement, preserving params. */
 const LegacyRedirect = ({ pattern }: { pattern: string }) => {
@@ -114,6 +115,13 @@ const AdminRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated, user } = useAuth();
   if (!isAuthenticated) return <Navigate to="/login" />;
   if (user?.role !== 'admin') return <Navigate to="/workspace" />;
+  return <>{children}</>;
+};
+
+const AppManagerRoute = ({ children }: { children: ReactNode }) => {
+  const { isAuthenticated, user } = useAuth();
+  if (!isAuthenticated) return <Navigate to="/login" />;
+  if (user?.role !== 'admin' && !user?.isSuperAdmin) return <Navigate to="/workspace" />;
   return <>{children}</>;
 };
 
@@ -167,6 +175,14 @@ const EagleEyeApp = () => {
         <Route path="/signup" element={isPublicSignupEnabled() ? <Signup /> : <Navigate to="/contact" replace />} />
         <Route path="/signup/organization" element={isPublicSignupEnabled() ? <OrganizationSignup /> : <Navigate to="/contact" replace />} />
         <Route path="/test-login" element={<TestLogin />} />
+        <Route
+          path="/app-upload"
+          element={
+            <AppManagerRoute>
+              <AppUploadPage />
+            </AppManagerRoute>
+          }
+        />
         {/* Redirect /dashboard to /workspace for backward compatibility */}
         <Route path="/dashboard" element={<Navigate to="/workspace" replace />} />
         {/* Persistent AppShell wrapper for all EagleEye routes */}

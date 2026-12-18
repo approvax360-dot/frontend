@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { DayPicker } from 'react-day-picker';
 import { format } from 'date-fns';
 import { detailPage } from '../../components/detail/styles';
@@ -33,9 +34,9 @@ function toLocalValue(date: Date, hour12: number, minute: number, ampm: 'AM' | '
   return `${year}-${month}-${day}T${String(hour24).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
-function clockPoint(index: number, total: number, radius: number) {
+function clockPercent(index: number, total: number, radiusPct: number) {
   const angle = (index / total) * Math.PI * 2 - Math.PI / 2;
-  return { x: 96 + radius * Math.cos(angle), y: 96 + radius * Math.sin(angle) };
+  return { left: 50 + radiusPct * Math.cos(angle), top: 50 + radiusPct * Math.sin(angle) };
 }
 
 export default function InterviewDateTimePicker({ value, onChange, required }: Props) {
@@ -46,7 +47,23 @@ export default function InterviewDateTimePicker({ value, onChange, required }: P
   const [minute, setMinute] = useState(parsed.minute);
   const [ampm, setAmpm] = useState<'AM' | 'PM'>(parsed.ampm);
   const [clockMode, setClockMode] = useState<'hour' | 'minute'>('hour');
-  const rootRef = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState({ top: 8, left: 8, width: 360 });
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  const placePopover = () => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const width = Math.min(window.innerWidth - 16, 360);
+    const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8);
+    const estimatedHeight = Math.min(window.innerHeight - 16, 560);
+    const below = rect.bottom + 8;
+    const top = below + 280 > window.innerHeight - 8
+      ? Math.max(8, window.innerHeight - estimatedHeight - 8)
+      : below;
+    setCoords({ top, left, width });
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -56,15 +73,25 @@ export default function InterviewDateTimePicker({ value, onChange, required }: P
     setMinute(next.minute);
     setAmpm(next.ampm);
     setClockMode('hour');
+    placePopover();
   }, [open, value]);
 
   useEffect(() => {
     if (!open) return;
     const onDoc = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (triggerRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
+      setOpen(false);
     };
+    const onReposition = () => placePopover();
     document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
+    window.addEventListener('resize', onReposition);
+    window.addEventListener('scroll', onReposition, true);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      window.removeEventListener('resize', onReposition);
+      window.removeEventListener('scroll', onReposition, true);
+    };
   }, [open]);
 
   const label = useMemo(() => {
@@ -82,14 +109,17 @@ export default function InterviewDateTimePicker({ value, onChange, required }: P
 
   const hourMarks = Array.from({ length: 12 }, (_, i) => i + 1);
   const minuteMarks = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+  const minuteOptions = minuteMarks.includes(minute) ? minuteMarks : [...minuteMarks, minute].sort((a, b) => a - b);
   const handAngle = clockMode === 'hour'
     ? ((hour12 % 12) / 12) * 360
     : (minute / 60) * 360;
+  const marks = clockMode === 'hour' ? hourMarks : minuteMarks;
 
   return (
-    <div ref={rootRef} className="relative mt-1">
+    <div className="relative mt-1">
       <input type="hidden" value={value} required={required} readOnly />
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         className={`${detailPage.fieldInput} flex items-center justify-between text-left`}
@@ -105,73 +135,96 @@ export default function InterviewDateTimePicker({ value, onChange, required }: P
         </span>
       </button>
 
-      {open && (
-        <div className="absolute z-30 mt-2 w-[min(100%,28rem)] rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-          <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
-            <DayPicker
-              mode="single"
-              selected={date}
-              onSelect={(next) => next && setDate(next)}
-              disabled={{ before: new Date(new Date().setHours(0, 0, 0, 0)) }}
-              className="mx-auto"
-            />
-            <div className="flex flex-col items-center">
-              <p className={detailPage.fieldLabel}>{clockMode === 'hour' ? 'Select hour' : 'Select minutes'}</p>
-              <div className="mt-2 flex gap-1 rounded-lg bg-slate-100 p-1 text-sm dark:bg-slate-800">
-                <button type="button" className={`rounded-md px-2 py-1 ${clockMode === 'hour' ? 'bg-white font-semibold dark:bg-slate-700' : ''}`} onClick={() => setClockMode('hour')}>
-                  {String(hour12).padStart(2, '0')}
-                </button>
-                <span className="px-1 py-1">:</span>
-                <button type="button" className={`rounded-md px-2 py-1 ${clockMode === 'minute' ? 'bg-white font-semibold dark:bg-slate-700' : ''}`} onClick={() => setClockMode('minute')}>
-                  {String(minute).padStart(2, '0')}
-                </button>
-                <button type="button" className={`ml-1 rounded-md px-2 py-1 ${ampm === 'AM' ? 'bg-indigo-600 text-white' : ''}`} onClick={() => setAmpm('AM')}>AM</button>
-                <button type="button" className={`rounded-md px-2 py-1 ${ampm === 'PM' ? 'bg-indigo-600 text-white' : ''}`} onClick={() => setAmpm('PM')}>PM</button>
+      {open && createPortal(
+        <div
+          ref={popoverRef}
+          className="fixed z-[80] max-h-[min(36rem,calc(100vh-1rem))] overflow-auto rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+          style={{ top: coords.top, left: coords.left, width: coords.width }}
+        >
+          <DayPicker
+            mode="single"
+            selected={date}
+            onSelect={(next) => next && setDate(next)}
+            disabled={{ before: new Date(new Date().setHours(0, 0, 0, 0)) }}
+            className="mx-auto"
+          />
+          <div className="mt-3 border-t border-slate-200 pt-3 dark:border-slate-700">
+            <p className={detailPage.fieldLabel}>{clockMode === 'hour' ? 'Select hour' : 'Select minutes'}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <label className="text-xs text-slate-500">
+                Hour
+                <select
+                  className={`${detailPage.fieldSelect} mt-1 min-w-[4.5rem]`}
+                  value={hour12}
+                  onChange={(e) => {
+                    setHour12(Number(e.target.value));
+                    setClockMode('minute');
+                  }}
+                >
+                  {hourMarks.map((hour) => <option key={hour} value={hour}>{String(hour).padStart(2, '0')}</option>)}
+                </select>
+              </label>
+              <label className="text-xs text-slate-500">
+                Minute
+                <select
+                  className={`${detailPage.fieldSelect} mt-1 min-w-[4.5rem]`}
+                  value={minute}
+                  onChange={(e) => setMinute(Number(e.target.value))}
+                >
+                  {minuteOptions.map((mark) => <option key={mark} value={mark}>{String(mark).padStart(2, '0')}</option>)}
+                </select>
+              </label>
+              <div className="mt-4 flex gap-1">
+                <button type="button" className={`rounded-md px-2 py-1 text-sm ${ampm === 'AM' ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800'}`} onClick={() => setAmpm('AM')}>AM</button>
+                <button type="button" className={`rounded-md px-2 py-1 text-sm ${ampm === 'PM' ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800'}`} onClick={() => setAmpm('PM')}>PM</button>
               </div>
-              <svg viewBox="0 0 192 192" className="mt-3 h-44 w-44">
-                <circle cx="96" cy="96" r="88" className="fill-slate-50 stroke-slate-200 dark:fill-slate-800 dark:stroke-slate-700" />
-                <line
-                  x1="96"
-                  y1="96"
-                  x2={96 + 58 * Math.cos((handAngle - 90) * Math.PI / 180)}
-                  y2={96 + 58 * Math.sin((handAngle - 90) * Math.PI / 180)}
-                  className="stroke-indigo-600"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                />
-                <circle cx="96" cy="96" r="4" className="fill-indigo-600" />
-                {(clockMode === 'hour' ? hourMarks : minuteMarks).map((mark, index) => {
-                  const point = clockPoint(clockMode === 'hour' ? mark : index, 12, 68);
-                  const active = clockMode === 'hour' ? mark === hour12 : mark === minute;
-                  return (
-                    <g key={mark} className="cursor-pointer" onClick={() => {
+            </div>
+            <div className="mt-2 flex gap-1 rounded-lg bg-slate-100 p-1 text-sm dark:bg-slate-800">
+              <button type="button" className={`rounded-md px-2 py-1 ${clockMode === 'hour' ? 'bg-white font-semibold dark:bg-slate-700' : ''}`} onClick={() => setClockMode('hour')}>
+                Hour {String(hour12).padStart(2, '0')}
+              </button>
+              <button type="button" className={`rounded-md px-2 py-1 ${clockMode === 'minute' ? 'bg-white font-semibold dark:bg-slate-700' : ''}`} onClick={() => setClockMode('minute')}>
+                Min {String(minute).padStart(2, '0')}
+              </button>
+            </div>
+            <div className="relative mx-auto mt-3 h-44 w-44 rounded-full bg-slate-50 dark:bg-slate-800">
+              <span
+                className="absolute left-1/2 top-1/2 h-[3.6rem] w-[3px] origin-bottom rounded-full bg-indigo-600"
+                style={{ transform: `translate(-50%, -100%) rotate(${handAngle}deg)` }}
+              />
+              <span className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-600" />
+              {marks.map((mark, index) => {
+                const point = clockPercent(clockMode === 'hour' ? mark : index, 12, 36);
+                const active = clockMode === 'hour' ? mark === hour12 : mark === minute;
+                return (
+                  <button
+                    key={`${clockMode}-${mark}`}
+                    type="button"
+                    className={`absolute flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-xs ${
+                      active ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-indigo-50 dark:text-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                    style={{ left: `${point.left}%`, top: `${point.top}%` }}
+                    onClick={() => {
                       if (clockMode === 'hour') {
                         setHour12(mark);
                         setClockMode('minute');
                       } else {
                         setMinute(mark);
                       }
-                    }}>
-                      <circle cx={point.x} cy={point.y} r="14" className={active ? 'fill-indigo-600' : 'fill-transparent'} />
-                      <text
-                        x={point.x}
-                        y={point.y + 4}
-                        textAnchor="middle"
-                        className={`text-[11px] ${active ? 'fill-white' : 'fill-slate-700 dark:fill-slate-200'}`}
-                      >
-                        {clockMode === 'hour' ? mark : String(mark).padStart(2, '0')}
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
+                    }}
+                  >
+                    {clockMode === 'hour' ? mark : String(mark).padStart(2, '0')}
+                  </button>
+                );
+              })}
             </div>
           </div>
-          <div className="mt-2 flex justify-end gap-2">
+          <div className="mt-3 flex justify-end gap-2">
             <button type="button" className={detailPage.btnSecondary} onClick={() => setOpen(false)}>Cancel</button>
             <button type="button" className={detailPage.btnPrimary} onClick={apply} disabled={!date}>Set date and time</button>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

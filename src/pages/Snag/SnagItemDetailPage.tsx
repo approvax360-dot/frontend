@@ -133,7 +133,7 @@ const statusAccentStyles: Record<string, string> = {
 
 /** Minimal journey line — same language as TaskJourney on Task Detail. */
 function SnagJourney({ stage }: { stage: string }) {
-  const order = STEPS.map((s) => s.key);
+  const order: string[] = STEPS.map((s) => s.key);
   const activeIdx = order.indexOf(stage === 'blocked' ? 'denage' : stage);
 
   return (
