@@ -287,6 +287,10 @@ const SnagProjectDetailPage = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin' || !!user?.isSuperAdmin;
+  const [isManager, setIsManager] = useState(false);
+  const canManage = isAdmin || isManager;
+  const [managers, setManagers] = useState<Person[]>([]);
+  const [managerDraft, setManagerDraft] = useState<string[]>([]);
 
   const [projectName, setProjectName] = useState('');
   const [members, setMembers] = useState<Member[]>([]);
@@ -354,6 +358,10 @@ const SnagProjectDetailPage = () => {
     try {
       const { data } = await api.get(`/snag/projects/${projectId}`);
       setProjectName(data.project?.name || 'Project');
+      const manages = isAdmin || !!data.canManage;
+      setIsManager(!!data.canManage);
+      setManagers(data.managers || []);
+      setManagerDraft((data.managers || []).map((m: Person) => m.id));
       setMembers(data.members || []);
       setLocations(data.locations || []);
       setWorkfronts(data.workfronts || []);
@@ -390,7 +398,7 @@ const SnagProjectDetailPage = () => {
       }
       setPoolDraft(draft);
 
-      if (isAdmin) {
+      if (manages) {
         const u = await api.get('/users');
         setOrgUsers(
           (Array.isArray(u.data) ? u.data : []).map((x: any) => ({
@@ -406,6 +414,20 @@ const SnagProjectDetailPage = () => {
       setLoading(false);
     }
   }, [projectId, isAdmin]);
+
+  const saveManagers = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const { data } = await api.put(`/snag/projects/${projectId}/managers`, { userIds: managerDraft });
+      setManagers(data.managers || []);
+      setManagerDraft((data.managers || []).map((m: Person) => m.id));
+    } catch (err: any) {
+      setError(err?.response?.data?.error || 'Failed to save project managers');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     void load();
@@ -707,7 +729,7 @@ const SnagProjectDetailPage = () => {
 
   const snagCounts = useMemo(() => Object.fromEntries(unitBoard.map((u) => [u.id, u.totalCount ?? 0])), [unitBoard]);
 
-  const peopleSource = isAdmin ? orgUsers : members.map((m) => m.user);
+  const peopleSource = canManage ? orgUsers : members.map((m) => m.user);
 
   if (loading) {
     return (
@@ -1031,7 +1053,7 @@ const SnagProjectDetailPage = () => {
                 filteredItems.map((item) => {
                   const overdue =
                     !!item.dueDate && item.status !== 'closed' && item.status !== 'rejected' && item.dueDate < new Date().toISOString().slice(0, 10);
-                  const canDelete = isAdmin || item.createdById === user?.id || item.createdBy?.id === user?.id;
+                  const canDelete = canManage || item.createdById === user?.id || item.createdBy?.id === user?.id;
                   return (
                     <div
                       key={item.id}
@@ -1233,7 +1255,7 @@ const SnagProjectDetailPage = () => {
                           {waitingOnLabel(item)}
                         </td>
                         <td className="px-3 py-2.5 text-right">
-                          {(isAdmin ||
+                          {(canManage ||
                             item.createdById === user?.id ||
                             item.createdBy?.id === user?.id) && (
                             <button
@@ -1263,10 +1285,40 @@ const SnagProjectDetailPage = () => {
             <p className="text-sm text-ink-secondary">
               Rename each level, then open it to set Snag, Denag, Civil approver, and MEP approver.
             </p>
-            {!isAdmin && (
-              <p className="text-sm text-amber-600">Admin only can edit pools and level names.</p>
+            {!canManage && (
+              <p className="text-sm text-amber-600">Only admins and snag project managers can edit pools and level names.</p>
             )}
-            {isAdmin && (
+            <div className="rounded-xl border border-border-subtle bg-surface-raised p-3 sm:p-4">
+              <h2 className="text-sm font-semibold text-ink-primary">Snag project managers</h2>
+              <p className="mt-0.5 text-xs text-ink-caption">
+                Can upload Excel, add units and workfronts, and set level people for this project — without being an org admin.
+              </p>
+              {isAdmin ? (
+                <>
+                  <div className="mt-3 max-w-md">
+                    <PeopleSearchSelect
+                      people={orgUsers}
+                      selectedIds={managerDraft}
+                      disabled={busy}
+                      onToggle={(userId) =>
+                        setManagerDraft((prev) => (prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]))
+                      }
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy || [...managerDraft].sort().join() === managers.map((m) => m.id).sort().join()}
+                    onClick={() => void saveManagers()}
+                    className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                  >
+                    Save managers
+                  </button>
+                </>
+              ) : (
+                <p className="mt-2 text-sm text-ink-secondary">{managers.map((m) => m.name).join(', ') || 'None'}</p>
+              )}
+            </div>
+            {canManage && (
               <div className="rounded-xl border border-border-subtle bg-surface-raised p-4">
                 <h2 className="text-sm font-semibold text-ink-primary">Rename levels</h2>
                 <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -1344,13 +1396,13 @@ const SnagProjectDetailPage = () => {
                             <PeopleSearchSelect
                               people={peopleSource}
                               selectedIds={poolDraft[lvl]?.[role.key] || []}
-                              disabled={!isAdmin || busy}
+                              disabled={!canManage || busy}
                               onToggle={(userId) => togglePoolUser(lvl, role.key, userId)}
                             />
                           </div>
                         ))}
                       </div>
-                      {isAdmin && (
+                      {canManage && (
                         <div className="mt-4 flex flex-wrap gap-2 border-t border-border-subtle pt-3">
                           <button
                             type="button"
@@ -1382,7 +1434,7 @@ const SnagProjectDetailPage = () => {
         {!selectedUnitId && tab === 'setup' && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-              {isAdmin && (
+              {canManage && (
                 <>
                   <button
                     type="button"
@@ -1427,7 +1479,7 @@ const SnagProjectDetailPage = () => {
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-ink-primary">Workfronts ({workfronts.length})</h2>
                 <button type="button" onClick={() => setSetupDrawer('workfront')} className="text-xs font-medium text-primary">
-                  {isAdmin ? 'Manage' : 'View'}
+                  {canManage ? 'Manage' : 'View'}
                 </button>
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1445,10 +1497,10 @@ const SnagProjectDetailPage = () => {
 
             {projectId && (
               <SnagDrawer open={setupDrawer === 'workfront'} title={`Workfronts (${workfronts.length})`} onClose={() => setSetupDrawer(null)}>
-                <SnagWorkfrontManager projectId={projectId} workfronts={workfronts} locations={locations} canEdit={isAdmin} onChanged={load} />
+                <SnagWorkfrontManager projectId={projectId} workfronts={workfronts} locations={locations} canEdit={canManage} onChanged={load} />
               </SnagDrawer>
             )}
-            {isAdmin && projectId && (
+            {canManage && projectId && (
               <SnagDrawer open={setupDrawer === 'upload'} title="Upload snag list" onClose={() => setSetupDrawer(null)} wide>
                 <SnagLocationImportPanel
                   projectId={projectId}
@@ -1461,7 +1513,7 @@ const SnagProjectDetailPage = () => {
               </SnagDrawer>
             )}
 
-            {isAdmin && (
+            {canManage && (
               <SnagDrawer open={setupDrawer === 'location'} title="Add location" onClose={() => setSetupDrawer(null)}>
               <form onSubmit={addLocation}>
                 <div className="grid gap-2">
@@ -1514,7 +1566,7 @@ const SnagProjectDetailPage = () => {
                 locations={locations}
                 workfronts={workfronts}
                 snagCounts={snagCounts}
-                canEdit={isAdmin}
+                canEdit={canManage}
                 onChanged={load}
               />
             )}

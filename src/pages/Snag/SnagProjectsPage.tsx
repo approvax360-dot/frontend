@@ -15,6 +15,7 @@ type SnagProjectRow = {
     isCustomer?: boolean;
     isLevel2?: boolean;
   };
+  isManager?: boolean;
 };
 
 type EligibleProject = {
@@ -117,13 +118,14 @@ const SnagProjectsPage = () => {
                         <span className="text-xs text-ink-caption">
                           {p._count?.snagItems ?? 0} snags · {p._count?.snagLocations ?? 0} locations ·{' '}
                           {p._count?.snagMembers ?? 0} people
-                          {p.myRoles && (
+                          {(p.myRoles || p.isManager) && (
                             <>
                               {' · '}
                               {[
-                                p.myRoles.isSnagger && 'Snag',
-                                p.myRoles.isDenager && 'Denag',
-                                p.myRoles.isCustomer && 'Customer',
+                                p.isManager && 'Manager',
+                                p.myRoles?.isSnagger && 'Snag',
+                                p.myRoles?.isDenager && 'Denag',
+                                p.myRoles?.isCustomer && 'Customer',
                               ]
                                 .filter(Boolean)
                                 .join(' / ')}
