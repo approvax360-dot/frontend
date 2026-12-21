@@ -98,6 +98,10 @@ const STATUS_LABEL: Record<string, string> = {
   rejected: 'Rejected',
 };
 
+const STICKY_LEFT =
+  'sticky left-0 z-10 w-[18rem] min-w-[18rem] max-w-[18rem] shadow-[1px_0_0_0_rgb(148_163_184/0.3)]';
+const STICKY_RIGHT = 'sticky right-0 z-10 w-16 shadow-[-1px_0_0_0_rgb(148_163_184/0.3)]';
+
 const STATUS_CHIP: Record<string, string> = {
   awaiting_denage: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
   clarification: 'bg-orange-100 text-orange-900',
@@ -1138,23 +1142,10 @@ const SnagProjectDetailPage = () => {
             </div>
 
             <div className="hidden overflow-x-auto rounded-xl border border-border-subtle bg-surface-raised md:block">
-              <table className="w-full min-w-[1080px] table-fixed text-left text-sm">
-                <colgroup>
-                  <col className="w-[26%]" />
-                  <col className="w-[9%]" />
-                  <col className="w-[6%]" />
-                  <col className="w-[11%]" />
-                  <col className="w-[8%]" />
-                  <col className="w-[6%]" />
-                  <col className="w-[6%]" />
-                  <col className="w-[9%]" />
-                  <col className="w-[9%]" />
-                  <col className="w-[7%]" />
-                  <col className="w-[3%]" />
-                </colgroup>
+              <table className="w-full whitespace-nowrap text-left text-sm">
                 <thead className="border-b border-border-subtle text-xs uppercase text-ink-caption">
                   <tr>
-                    <th className="px-3 py-2.5">Snag</th>
+                    <th className={`${STICKY_LEFT} bg-surface-raised px-3 py-2.5`}>Snag</th>
                     <th className="px-3 py-2.5">Sub unit</th>
                     <th className="px-3 py-2.5">Floor</th>
                     <th className="px-3 py-2.5">Vendor</th>
@@ -1164,7 +1155,7 @@ const SnagProjectDetailPage = () => {
                     <th className="px-3 py-2.5">Stage</th>
                     <th className="px-3 py-2.5">Assigned</th>
                     <th className="px-3 py-2.5">Waiting on</th>
-                    <th className="w-16 px-3 py-2.5" />
+                    <th className={`${STICKY_RIGHT} bg-surface-raised px-3 py-2.5`} />
                   </tr>
                 </thead>
                 <tbody>
@@ -1184,9 +1175,9 @@ const SnagProjectDetailPage = () => {
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') navigate(`/pcs/snag/items/${item.id}`);
                         }}
-                        className="cursor-pointer border-b border-border-subtle/70 hover:bg-surface/80"
+                        className="group cursor-pointer border-b border-border-subtle/70 hover:bg-surface/80"
                       >
-                        <td className="px-3 py-2.5">
+                        <td className={`${STICKY_LEFT} bg-surface-raised px-3 py-2.5 group-hover:bg-surface`}>
                           <div className="truncate font-medium text-ink-primary" title={item.title}>
                             {item.title}
                           </div>
@@ -1211,7 +1202,7 @@ const SnagProjectDetailPage = () => {
                           )}
                         </td>
                         <td className="px-3 py-2.5 text-ink-secondary">{selectedFloor || '—'}</td>
-                        <td className="truncate px-3 py-2.5 font-medium text-ink-primary" title={item.vendorName || ''}>
+                        <td className="max-w-[14rem] truncate px-3 py-2.5 font-medium text-ink-primary" title={item.vendorName || ''}>
                           {item.vendorName || <span className="font-normal text-ink-caption">—</span>}
                         </td>
                         <td className="px-3 py-2.5">
@@ -1248,13 +1239,13 @@ const SnagProjectDetailPage = () => {
                             {STATUS_LABEL[item.status] || item.status}
                           </span>
                         </td>
-                        <td className="truncate px-3 py-2.5 text-ink-secondary" title={item.denager?.name || ''}>
+                        <td className="max-w-[12rem] truncate px-3 py-2.5 text-ink-secondary" title={item.denager?.name || ''}>
                           {item.denager?.name || '—'}
                         </td>
-                        <td className="truncate px-3 py-2.5 text-ink-secondary" title={waitingOnLabel(item)}>
+                        <td className="max-w-[14rem] truncate px-3 py-2.5 text-ink-secondary" title={waitingOnLabel(item)}>
                           {waitingOnLabel(item)}
                         </td>
-                        <td className="px-3 py-2.5 text-right">
+                        <td className={`${STICKY_RIGHT} bg-surface-raised px-3 py-2.5 text-right group-hover:bg-surface`}>
                           {(canManage ||
                             item.createdById === user?.id ||
                             item.createdBy?.id === user?.id) && (

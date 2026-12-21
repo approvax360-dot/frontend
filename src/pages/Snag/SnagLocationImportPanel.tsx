@@ -53,6 +53,7 @@ type SnagListSync = {
   duplicates?: number;
   duplicateRows?: string[];
   alreadyInSnagger?: number;
+  expandedUnits?: number;
   errors: string[];
   sheets: { sheet: string; rows: number; missingColumns: string[] }[];
 };
@@ -77,6 +78,40 @@ const changeCount = (s?: SnagSync | null) =>
   s ? s.pendingNew + s.doneNew + s.closedExisting + s.dueUpdated : 0;
 
 const listChangeCount = (s?: SnagListSync | null) => (s ? s.created + s.updated + s.closed : 0);
+
+type ImportProgress = { phase: string; done: number; total: number; dryRun: boolean; bytes?: boolean; elapsedMs?: number };
+
+const ImportProgressBar = ({ progress }: { progress: ImportProgress }) => {
+  const pct = progress.total ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : null;
+  const count = progress.bytes
+    ? `${(progress.done / 1048576).toFixed(1)} / ${(progress.total / 1048576).toFixed(1)} MB`
+    : progress.total
+      ? `${progress.done.toLocaleString()} / ${progress.total.toLocaleString()} rows`
+      : '';
+  const secs = progress.elapsedMs ? Math.round(progress.elapsedMs / 1000) : 0;
+  return (
+    <div className="mt-3 rounded-lg border border-border-subtle bg-surface-raised p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="font-medium text-ink-primary">
+          {progress.dryRun ? 'Preview' : 'Import'} · {progress.phase}…
+        </span>
+        <span className="text-ink-caption">
+          {count}
+          {pct != null ? ` · ${pct}%` : ''}
+          {secs ? ` · ${secs}s` : ''}
+        </span>
+      </div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-border-subtle">
+        {pct != null ? (
+          <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${Math.max(pct, 2)}%` }} />
+        ) : (
+          <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
+        )}
+      </div>
+      {!progress.dryRun && <p className="mt-1.5 text-[11px] text-ink-caption">The import keeps running on the server even if you leave this page.</p>}
+    </div>
+  );
+};
 
 const typeLabel = (key: string) => ENTITY_TYPES.find((t) => t.key === key)?.label || (key === 'building' ? 'Towers' : key === 'floor' ? 'Floors' : key);
 
@@ -107,10 +142,12 @@ const SnagLocationImportPanel = ({
   const [done, setDone] = useState<ImportResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [progress, setProgress] = useState<ImportProgress | null>(null);
 
   const run = async (dryRun: boolean, source: { file?: File | null; sheetUrl?: string }) => {
     setBusy(true);
     setError('');
+    setProgress({ phase: source.file ? 'Uploading file' : 'Fetching sheet', done: 0, total: 0, dryRun });
     try {
       const form = new FormData();
       if (source.file) form.append('file', source.file);
@@ -120,9 +157,28 @@ const SnagLocationImportPanel = ({
       form.append('includeDone', String(includeDone));
       form.append('createLocations', String(createLocations));
       if (defaultTower.trim()) form.append('defaultTower', defaultTower.trim());
-      const { data } = await api.post(`/snag/projects/${projectId}/locations/import`, form, {
+      form.append('async', 'true');
+      const { data: started } = await api.post(`/snag/projects/${projectId}/locations/import`, form, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        onUploadProgress: (e) => {
+          if (e.total) setProgress({ phase: 'Uploading file', done: e.loaded, total: e.total, dryRun, bytes: true });
+        },
       });
+      let data: ImportResult;
+      if (started?.jobId) {
+        for (;;) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          const { data: job } = await api.get(`/snag/projects/${projectId}/import-jobs/${started.jobId}`);
+          setProgress({ phase: job.phase, done: job.done, total: job.total, dryRun, elapsedMs: job.elapsedMs });
+          if (job.status === 'failed') throw { response: { data: { error: job.error || 'Import failed' } } };
+          if (job.status === 'done') {
+            data = job.result;
+            break;
+          }
+        }
+      } else {
+        data = started;
+      }
       if (dryRun) {
         setPreview(data);
         setDone(null);
@@ -136,6 +192,7 @@ const SnagLocationImportPanel = ({
       if (err?.response?.data?.sheets) setPreview({ ...(err.response.data as ImportResult), created: 0, skipped: 0, rows: 0 } as ImportResult);
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
@@ -166,7 +223,8 @@ const SnagLocationImportPanel = ({
   return (
     <div>
       <p className="text-xs text-ink-caption">
-        Use the template format. Remark, Attachment, Stage and Floor are optional. You see a preview before anything is saved.
+        Use the template format. Mandatory: Snag point, Workfront, Floor, Unit, Category, Assignee, Vendor. Floor and Unit can be
+        comma-separated (e.g. Floor 2,3,4 and Unit 1-15 creates units 201–215, 301–315…). You see a preview before anything is saved.
       </p>
 
       <div className="mt-3 grid gap-2">
@@ -262,6 +320,8 @@ const SnagLocationImportPanel = ({
         </button>
       </div>
 
+      {progress && <ImportProgressBar progress={progress} />}
+
       {error && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
 
       {preview && (
@@ -291,6 +351,11 @@ const SnagLocationImportPanel = ({
                 </span>
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
+                {(preview.snagList.expandedUnits ?? 0) > preview.snagList.rows && (
+                  <span className="rounded-full bg-indigo-100 px-2.5 py-1 text-indigo-800">
+                    {preview.snagList.rows} rows → {preview.snagList.expandedUnits} unit entries (floor × unit lists)
+                  </span>
+                )}
                 <span className="rounded-full bg-rose-100 px-2.5 py-1 text-rose-800">{preview.snagList.created} new snags</span>
                 <span className="rounded-full bg-violet-100 px-2.5 py-1 text-violet-800">{preview.snagList.assigned} with assignee task</span>
                 <span className="rounded-full bg-amber-100 px-2.5 py-1 text-amber-800">{preview.snagList.updated} updated</span>
@@ -315,7 +380,7 @@ const SnagLocationImportPanel = ({
               {(preview.snagList.duplicateRows || []).length > 0 && (
                 <details className="mt-2" open={(preview.snagList.duplicateRows || []).length <= 10}>
                   <summary className="cursor-pointer font-medium text-orange-700">
-                    Duplicate rows in the sheet ({preview.snagList.duplicateRows!.length}) — same unit, sub unit and snag point
+                    Duplicate rows in the sheet ({preview.snagList.duplicateRows!.length}) — every column is the same as an earlier row
                   </summary>
                   <ul className="mt-1 max-h-48 list-disc overflow-auto pl-5 text-ink-secondary">
                     {preview.snagList.duplicateRows!.map((d) => (

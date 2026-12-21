@@ -309,17 +309,16 @@ type TitleCellProps = {
   busy: boolean;
   justSaved: boolean;
   onSave: (value: string) => void;
-  onToggleComplete?: (checked: boolean) => void;
+  selected?: boolean;
+  onToggleSelect?: () => void;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
 };
 
-const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onToggleComplete, isExpanded, onToggleExpand }: TitleCellProps) => {
+const TitleCell = ({ task, canEdit, busy, justSaved, onSave, selected, onToggleSelect, isExpanded, onToggleExpand }: TitleCellProps) => {
   const [value, setValue] = useState(task.title);
   const [isFocused, setIsFocused] = useState(false);
   const isCompleted = task.status === 'completed';
-  const isPendingApproval = task.status === 'pending_approval';
-  const workflowLocked = isPendingApproval || ['changes_requested', 'rejected'].includes(task.status);
   const hasSubtasks = task._count?.subtasks && task._count.subtasks > 0;
 
   useEffect(() => {
@@ -349,13 +348,6 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onToggleComplete, i
     task.reminderType !== 'none' && 
     task.lastReminderSentAt && // Check if reminder was sent
     !task.reminderAcknowledgedAt; // Check if not yet acknowledged
-
-  const handleCheckboxChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!canEdit || !onToggleComplete || workflowLocked) {
-      return;
-    }
-    onToggleComplete(e.target.checked);
-  };
 
   const commentCount = task._count?.comments ?? 0;
   const attachmentCount = task._count?.attachments ?? 0;
@@ -389,26 +381,14 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave, onToggleComplete, i
         <div className="w-6 flex-shrink-0" />
       )}
       
-      {/* Checkbox — submit-for-approval workflow; locked while awaiting approval */}
-      {canEdit && onToggleComplete && (
+      {onToggleSelect && (
         <input
           type="checkbox"
-          checked={isCompleted}
-          onChange={handleCheckboxChange}
-          disabled={busy || workflowLocked}
-          title={
-            isPendingApproval
-              ? 'Awaiting approval — open the task to approve'
-              : isCompleted
-                ? 'Mark back to open'
-                : 'Submit for approval'
-          }
-          className={cn(
-            'h-4 w-4 flex-shrink-0 rounded border-slate-300 text-purple-600 focus:ring-purple-500 focus:ring-2 cursor-pointer',
-            'dark:border-slate-600 dark:bg-slate-700',
-            isCompleted && 'bg-purple-600 border-purple-600',
-            (busy || workflowLocked) && 'opacity-50 cursor-not-allowed'
-          )}
+          checked={!!selected}
+          onChange={onToggleSelect}
+          aria-label={`Select ${task.title}`}
+          title="Select"
+          className="h-4 w-4 flex-shrink-0 cursor-pointer rounded border-slate-300 text-purple-600 focus:ring-2 focus:ring-purple-500 dark:border-slate-600 dark:bg-slate-700"
         />
       )}
       {/* Recurring task icons (existing) */}
@@ -1290,33 +1270,55 @@ const TasksTableView = () => {
     }
   };
 
-  const handleToggleComplete = async (task: TaskRow, checked: boolean) => {
-    const taskId = task.id;
-    if (checked) {
-      if (!['open', 'in_progress', 'overdue', 'at_risk'].includes(task.status)) {
-        enqueueSnackbar('This task cannot be submitted in its current state', { variant: 'warning' });
-        return;
-      }
-      setSavingMap((prev) => ({ ...prev, [taskId]: 'status' }));
-      try {
-        await api.post(`/tasks/${taskId}/complete`);
-        queryClient.invalidateQueries(['tasks']);
-        queryClient.invalidateQueries(['task-summary']);
-        enqueueSnackbar('Submitted for approval', { variant: 'success' });
-      } catch (error: any) {
-        enqueueSnackbar(
-          error.response?.data?.message || error.response?.data?.error || 'Failed to submit for approval',
-          { variant: 'error' },
-        );
-      } finally {
-        setSavingMap((prev) => ({ ...prev, [taskId]: null }));
-      }
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const toggleSelected = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const bulkSubmitForApproval = async (selectedTasks: TaskRow[]) => {
+    const eligible = selectedTasks.filter(
+      (t) => !t.isSubtask && t.canEdit && ['open', 'in_progress', 'overdue', 'at_risk'].includes(t.status),
+    );
+    if (!eligible.length) {
+      enqueueSnackbar('None of the selected tasks can be submitted for approval', { variant: 'warning' });
       return;
     }
+    if (!window.confirm(`Submit ${eligible.length} task(s) for approval?`)) return;
+    setBulkBusy(true);
+    const results = await Promise.allSettled(eligible.map((t) => api.post(`/tasks/${t.id}/complete`)));
+    const ok = results.filter((r) => r.status === 'fulfilled').length;
+    queryClient.invalidateQueries(['tasks']);
+    queryClient.invalidateQueries(['task-summary']);
+    enqueueSnackbar(`${ok} submitted for approval${ok < eligible.length ? `, ${eligible.length - ok} failed` : ''}`, {
+      variant: ok === eligible.length ? 'success' : 'warning',
+    });
+    setSelectedIds(new Set());
+    setBulkBusy(false);
+  };
 
-    if (task.status === 'completed') {
-      await updateStatus(taskId, 'open', task.status);
+  const bulkDelete = async (selectedTasks: TaskRow[]) => {
+    const deletable = selectedTasks.filter((t) => !t.isSubtask && (t.canDelete ?? user?.role === 'admin'));
+    if (!deletable.length) {
+      enqueueSnackbar('You cannot delete the selected tasks', { variant: 'warning' });
+      return;
     }
+    if (!window.confirm(`Delete ${deletable.length} task(s) permanently? Their subtasks will also be deleted.`)) return;
+    setBulkBusy(true);
+    const results = await Promise.allSettled(deletable.map((t) => api.delete(`/tasks/${t.id}`)));
+    const ok = results.filter((r) => r.status === 'fulfilled').length;
+    queryClient.invalidateQueries(['tasks']);
+    queryClient.invalidateQueries(['task-summary']);
+    enqueueSnackbar(`${ok} deleted${ok < deletable.length ? `, ${deletable.length - ok} failed` : ''}`, {
+      variant: ok === deletable.length ? 'success' : 'warning',
+    });
+    setSelectedIds(new Set());
+    setBulkBusy(false);
   };
 
   const updateAssignee = async (taskId: string, assigneeId: string | null) => {
@@ -1446,7 +1448,8 @@ const TasksTableView = () => {
               busy={busy}
               justSaved={!!justSaved}
               onSave={(value) => patchTask(task.id, { title: value }, 'title')}
-              onToggleComplete={(checked) => handleToggleComplete(task, checked)}
+              selected={selectedIds.has(task.id)}
+              onToggleSelect={() => toggleSelected(task.id)}
               isExpanded={isExpanded}
               onToggleExpand={() => toggleRowExpansion(task.id)}
             />
@@ -1781,6 +1784,8 @@ const TasksTableView = () => {
     columnSizing,
     columnVisibilityState,
     canDelete,
+    selectedIds,
+    toggleSelected,
   ]);
 
   const table = useReactTable({
@@ -1952,8 +1957,49 @@ const TasksTableView = () => {
     );
   }
 
+  const selectedTasks = filteredTasks.filter((t) => selectedIds.has(t.id));
+  const allOnPageSelected = filteredTasks.length > 0 && filteredTasks.every((t) => selectedIds.has(t.id));
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-slate-50 dark:bg-slate-950">
+      {selectedIds.size > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-purple-200 bg-purple-50 px-4 py-2 text-xs dark:border-purple-900/50 dark:bg-purple-950/30">
+          <span className="font-semibold text-purple-900 dark:text-purple-200">{selectedIds.size} selected</span>
+          <button
+            type="button"
+            onClick={() =>
+              setSelectedIds(allOnPageSelected ? new Set() : new Set(filteredTasks.map((t) => t.id)))
+            }
+            className="rounded-md border border-purple-300 bg-white px-2.5 py-1 font-medium text-purple-800 hover:bg-purple-100 dark:border-purple-800 dark:bg-slate-900 dark:text-purple-200"
+          >
+            {allOnPageSelected ? 'Unselect all' : `Select all on page (${filteredTasks.length})`}
+          </button>
+          <span className="mx-1 h-4 w-px bg-purple-200 dark:bg-purple-800" />
+          <button
+            type="button"
+            disabled={bulkBusy}
+            onClick={() => void bulkSubmitForApproval(selectedTasks)}
+            className="rounded-md bg-purple-600 px-2.5 py-1 font-medium text-white hover:bg-purple-700 disabled:opacity-50"
+          >
+            Submit for approval
+          </button>
+          <button
+            type="button"
+            disabled={bulkBusy}
+            onClick={() => void bulkDelete(selectedTasks)}
+            className="rounded-md border border-rose-300 bg-white px-2.5 py-1 font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-300"
+          >
+            Delete
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedIds(new Set())}
+            className="ml-auto rounded-md px-2.5 py-1 font-medium text-slate-600 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-900"
+          >
+            Clear
+          </button>
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-hidden">
         <div
           ref={tableContainerRef}
@@ -1971,6 +2017,7 @@ const TasksTableView = () => {
                   {headerGroup.headers.map((header) => {
                     const columnId = header.column.id;
                     const isProjectColumn = columnId === 'project';
+                    const isActionsColumn = columnId === 'actions';
                     return (
                       <th
                         key={header.id}
@@ -1982,7 +2029,8 @@ const TasksTableView = () => {
                             position: 'sticky', 
                             left: 0, 
                             zIndex: 11
-                          } : {})
+                          } : {}),
+                          ...(isActionsColumn ? { position: 'sticky', right: 0, zIndex: 11 } : {}),
                         }}
                         draggable
                         onDragStart={(event) => {
@@ -1999,7 +2047,8 @@ const TasksTableView = () => {
                         className={cn(
                           'group relative select-none px-4 py-3 text-left text-caption font-medium text-ink-secondary transition-colors duration-fast',
                           dragColumnId === columnId && 'bg-surface dark:bg-slate-800/80',
-                          isProjectColumn && 'sticky left-0 z-10 bg-surface-raised dark:bg-surface-table'
+                          isProjectColumn && 'sticky left-0 z-10 bg-surface-raised dark:bg-surface-table',
+                          isActionsColumn && 'bg-white shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.15)] dark:bg-slate-900'
                         )}
                       >
                         {header.isPlaceholder ? null : (
@@ -2097,16 +2146,28 @@ const TasksTableView = () => {
                     <tr
                       ref={(node) => rowVirtualizer.measureElement(node)}
                       data-index={virtualRow.index}
-                      className="group border-b border-border-subtle bg-surface-raised transition-[background-color,box-shadow] duration-fast hover:bg-surface hover:shadow-[0_1px_3px_rgba(15,23,42,0.06)] dark:bg-surface-table dark:hover:bg-slate-900/90 dark:hover:shadow-[0_1px_3px_rgba(0,0,0,0.35)]"
+                      onClick={(e) => {
+                        const target = e.target as HTMLElement;
+                        if (!e.currentTarget.contains(target)) return;
+                        if (target.closest('input,select,textarea,button,a,label,[role="button"],[role="combobox"],[role="listbox"],[role="option"],[contenteditable="true"]')) return;
+                        if (window.getSelection()?.toString()) return;
+                        navigate(task.isSubtask ? `/subtasks/${task.id}` : `/tasks/${task.id}`);
+                      }}
+                      className={cn(
+                        'group cursor-pointer border-b border-border-subtle bg-surface-raised transition-[background-color,box-shadow] duration-fast hover:bg-surface hover:shadow-[0_1px_3px_rgba(15,23,42,0.06)] dark:bg-surface-table dark:hover:bg-slate-900/90 dark:hover:shadow-[0_1px_3px_rgba(0,0,0,0.35)]',
+                        selectedIds.has(task.id) && 'bg-purple-50 dark:bg-purple-950/30'
+                      )}
                     >
                       {row.getVisibleCells().map((cell) => {
                         const isProjectColumn = cell.column.id === 'project';
+                        const isActionsColumn = cell.column.id === 'actions';
                         return (
                           <td 
                             key={cell.id} 
                             className={cn(
                               'px-4 py-3 align-middle text-secondary',
-                              isProjectColumn && 'sticky left-0 z-10 bg-surface-raised dark:bg-surface-table'
+                              isProjectColumn && 'sticky left-0 z-10 bg-surface-raised dark:bg-surface-table',
+                              isActionsColumn && 'bg-surface-raised shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.15)] group-hover:bg-surface dark:bg-surface-table'
                             )}
                             style={{ 
                               width: `${cell.column.getSize()}px`, 
@@ -2115,7 +2176,8 @@ const TasksTableView = () => {
                                 position: 'sticky', 
                                 left: 0, 
                                 zIndex: 10
-                              } : {})
+                              } : {}),
+                              ...(isActionsColumn ? { position: 'sticky', right: 0, zIndex: 10 } : {}),
                             }}
                           >
                             {flexRender(cell.column.columnDef.cell, cell.getContext())}
