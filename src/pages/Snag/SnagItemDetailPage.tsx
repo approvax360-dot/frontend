@@ -6,6 +6,7 @@ import { detailPage } from '../../components/detail/styles';
 import DetailStickyHeader from '../../components/detail/DetailStickyHeader';
 import MetaCell from '../../components/detail/MetaCell';
 import SectionLabel from '../../components/detail/SectionLabel';
+import { stampGeoPhoto, startGeoFix, type PhotoGeo } from './geoStamp';
 
 type Person = { id: string; name: string; email: string };
 
@@ -229,6 +230,8 @@ const SnagItemDetailPage = () => {
   const [assignId, setAssignId] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
   const [denageOpen, setDenageOpen] = useState(searchParams.get('denage') === '1');
+  const [photoGeo, setPhotoGeo] = useState<PhotoGeo | null>(null);
+  const geoFixRef = useRef<Promise<GeolocationPosition | null> | null>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
 
   const closeDenage = () => {
@@ -259,14 +262,26 @@ const SnagItemDetailPage = () => {
     void load();
   }, [load]);
 
+  const openCamera = () => {
+    geoFixRef.current = startGeoFix();
+    cameraRef.current?.click();
+  };
+
   const onPickPhoto = async (file: File | null) => {
     if (!file) return;
     setBusy(true);
     setError('');
     try {
-      const path = await uploadPhoto(file);
+      const stamped = await stampGeoPhoto(
+        file,
+        [item?.project?.name, item?.location?.name].filter(Boolean).join(' · '),
+        geoFixRef.current ?? undefined,
+      );
+      geoFixRef.current = null;
+      const path = await uploadPhoto(stamped.file);
       setPhotoPath(path);
-      setPhotoPreview(URL.createObjectURL(file));
+      setPhotoGeo(stamped.geo);
+      setPhotoPreview(URL.createObjectURL(stamped.file));
     } catch (e: any) {
       setError(e?.response?.data?.error || 'Photo upload failed');
     } finally {
@@ -286,10 +301,12 @@ const SnagItemDetailPage = () => {
       await api.post(`/snag/items/${id}/proof`, {
         remarks: remarks.trim() || undefined,
         photoUrl: photoPath,
+        photoGeo: photoGeo || undefined,
       });
       setRemarks('');
       setPhotoPath('');
       setPhotoPreview('');
+      setPhotoGeo(null);
       closeDenage();
       await load();
     } catch (err: any) {
@@ -594,7 +611,7 @@ const SnagItemDetailPage = () => {
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => cameraRef.current?.click()}
+                          onClick={openCamera}
                           className="flex w-full items-center justify-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 px-4 py-10 text-sm font-medium text-slate-500 transition hover:border-indigo-300 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400 dark:hover:border-indigo-500/50 dark:hover:text-slate-200"
                         >
                           {photoPreview ? (

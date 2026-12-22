@@ -8,6 +8,7 @@ import SnagWorkfrontManager, { type SnagWorkfront } from './SnagWorkfrontManager
 import SnagLocationList from './SnagLocationList';
 import SnagStatusBoard from './SnagStatusBoard';
 import SnagDrawer from './SnagDrawer';
+import { stampGeoPhoto, startGeoFix, type PhotoGeo } from './geoStamp';
 
 type Person = { id: string; name: string; email: string };
 
@@ -378,6 +379,8 @@ const SnagProjectDetailPage = () => {
   const [snagVendor, setSnagVendor] = useState('');
   const [photoPath, setPhotoPath] = useState('');
   const [photoPreview, setPhotoPreview] = useState('');
+  const [photoGeo, setPhotoGeo] = useState<PhotoGeo | null>(null);
+  const geoFixRef = useRef<Promise<GeolocationPosition | null> | null>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
 
   // setup locations
@@ -669,17 +672,31 @@ const SnagProjectDetailPage = () => {
     setSnagVendor('');
     setPhotoPath('');
     setPhotoPreview('');
+    setPhotoGeo(null);
     setSnagDenagerId(denagerOptions.length === 1 ? denagerOptions[0].id : '');
     setSnagApproverId(approverOptions.length === 1 ? approverOptions[0].id : '');
+  };
+
+  const openCamera = () => {
+    geoFixRef.current = startGeoFix();
+    cameraRef.current?.click();
   };
 
   const onPickPhoto = async (file: File | null) => {
     if (!file) return;
     setBusy(true);
     try {
-      const path = await uploadPhoto(file);
+      const unitName = (selectedUnit as { name?: string } | undefined)?.name;
+      const stamped = await stampGeoPhoto(
+        file,
+        [projectName, unitName].filter(Boolean).join(' · '),
+        geoFixRef.current ?? undefined,
+      );
+      geoFixRef.current = null;
+      const path = await uploadPhoto(stamped.file);
       setPhotoPath(path);
-      setPhotoPreview(URL.createObjectURL(file));
+      setPhotoGeo(stamped.geo);
+      setPhotoPreview(URL.createObjectURL(stamped.file));
     } catch (e: any) {
       setError(e?.response?.data?.error || 'Photo upload failed');
     } finally {
@@ -714,6 +731,7 @@ const SnagProjectDetailPage = () => {
         approverId: snagApproverId || undefined,
         vendorName: snagVendor.trim() || undefined,
         photoUrl: photoPath,
+        photoGeo: photoGeo || undefined,
       });
       resetCreateForm();
       setShowCreate(false);
@@ -1163,7 +1181,7 @@ const SnagProjectDetailPage = () => {
                     <button
                       type="button"
                       disabled={!canCreatePeople}
-                      onClick={() => cameraRef.current?.click()}
+                      onClick={openCamera}
                       className="mt-3 flex w-full items-center justify-center rounded-xl border-2 border-dashed border-border-subtle px-4 py-6 text-sm disabled:opacity-40"
                     >
                       {photoPreview ? (
