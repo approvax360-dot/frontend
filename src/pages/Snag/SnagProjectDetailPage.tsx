@@ -8,7 +8,7 @@ import SnagWorkfrontManager, { type SnagWorkfront } from './SnagWorkfrontManager
 import SnagLocationList from './SnagLocationList';
 import SnagStatusBoard from './SnagStatusBoard';
 import SnagDrawer from './SnagDrawer';
-import { stampGeoPhoto, startGeoFix, type PhotoGeo } from './geoStamp';
+import { stampGeoPhoto, startGeoFix, type GeoFix, type PhotoGeo } from './geoStamp';
 
 type Person = { id: string; name: string; email: string };
 
@@ -380,7 +380,7 @@ const SnagProjectDetailPage = () => {
   const [photoPath, setPhotoPath] = useState('');
   const [photoPreview, setPhotoPreview] = useState('');
   const [photoGeo, setPhotoGeo] = useState<PhotoGeo | null>(null);
-  const geoFixRef = useRef<Promise<GeolocationPosition | null> | null>(null);
+  const geoFixRef = useRef<Promise<GeoFix> | null>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
 
   // setup locations
@@ -696,6 +696,7 @@ const SnagProjectDetailPage = () => {
       const path = await uploadPhoto(stamped.file);
       setPhotoPath(path);
       setPhotoGeo(stamped.geo);
+      if (stamped.geoWarning) setError(`Photo saved without location: ${stamped.geoWarning}`);
       setPhotoPreview(URL.createObjectURL(stamped.file));
     } catch (e: any) {
       setError(e?.response?.data?.error || 'Photo upload failed');

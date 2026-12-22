@@ -6,7 +6,7 @@ import { detailPage } from '../../components/detail/styles';
 import DetailStickyHeader from '../../components/detail/DetailStickyHeader';
 import MetaCell from '../../components/detail/MetaCell';
 import SectionLabel from '../../components/detail/SectionLabel';
-import { stampGeoPhoto, startGeoFix, type PhotoGeo } from './geoStamp';
+import { stampGeoPhoto, startGeoFix, type GeoFix, type PhotoGeo } from './geoStamp';
 
 type Person = { id: string; name: string; email: string };
 
@@ -231,7 +231,7 @@ const SnagItemDetailPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [denageOpen, setDenageOpen] = useState(searchParams.get('denage') === '1');
   const [photoGeo, setPhotoGeo] = useState<PhotoGeo | null>(null);
-  const geoFixRef = useRef<Promise<GeolocationPosition | null> | null>(null);
+  const geoFixRef = useRef<Promise<GeoFix> | null>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
 
   const closeDenage = () => {
@@ -281,6 +281,7 @@ const SnagItemDetailPage = () => {
       const path = await uploadPhoto(stamped.file);
       setPhotoPath(path);
       setPhotoGeo(stamped.geo);
+      if (stamped.geoWarning) setError(`Photo saved without location: ${stamped.geoWarning}`);
       setPhotoPreview(URL.createObjectURL(stamped.file));
     } catch (e: any) {
       setError(e?.response?.data?.error || 'Photo upload failed');

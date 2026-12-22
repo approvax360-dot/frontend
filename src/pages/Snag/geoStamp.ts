@@ -19,16 +19,41 @@ function istStamp(d: Date): string {
 
 const coord = (v: number, pos: string, neg: string) => `${Math.abs(v).toFixed(6)}° ${v >= 0 ? pos : neg}`;
 
-/** Never rejects — a missing fix just means "Location unavailable". */
-function currentPosition(): Promise<GeolocationPosition | null> {
-  if (!('geolocation' in navigator)) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve(p),
-      () => resolve(null),
-      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 30_000 },
-    );
-  });
+export type GeoFix = { position: GeolocationPosition | null; reason?: string };
+
+function getPosition(options: PositionOptions): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, options));
+}
+
+function geoReason(err: unknown): string {
+  const code = (err as GeolocationPositionError | undefined)?.code;
+  if (code === 1) return 'Location permission is blocked for this site — allow Location in the browser site settings.';
+  if (code === 2) return 'Phone location (GPS) is off or unavailable — turn on Location and try again.';
+  if (code === 3) return 'Could not get a location fix in time — try again near a window or in the open.';
+  return 'Location could not be read on this device.';
+}
+
+/**
+ * Never rejects. Tries precise GPS first, then a quicker network/cached fix
+ * (GPS often can't lock indoors). `reason` explains a missing fix.
+ */
+async function currentPosition(): Promise<GeoFix> {
+  if (!window.isSecureContext) {
+    return { position: null, reason: 'Location needs the site to be opened over https://.' };
+  }
+  if (!('geolocation' in navigator)) {
+    return { position: null, reason: 'This browser does not support location.' };
+  }
+  try {
+    return { position: await getPosition({ enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 }) };
+  } catch (err) {
+    if ((err as GeolocationPositionError)?.code === 1) return { position: null, reason: geoReason(err) };
+    try {
+      return { position: await getPosition({ enableHighAccuracy: false, timeout: 8_000, maximumAge: 5 * 60_000 }) };
+    } catch (err2) {
+      return { position: null, reason: geoReason(err2) };
+    }
+  }
 }
 
 async function loadImage(file: File): Promise<CanvasImageSource & { width: number; height: number }> {
@@ -58,10 +83,17 @@ async function loadImage(file: File): Promise<CanvasImageSource & { width: numbe
 export async function stampGeoPhoto(
   file: File,
   label?: string,
-  positionPromise: Promise<GeolocationPosition | null> = currentPosition(),
-): Promise<{ file: File; geo: PhotoGeo }> {
+  earlyFix?: Promise<GeoFix>,
+): Promise<{ file: File; geo: PhotoGeo; geoWarning?: string }> {
   const capturedAt = new Date();
-  const pos = await positionPromise;
+  // The early fix (started on the camera tap) often dies while the camera app has the page
+  // in the background, so ask again now that the page is visible.
+  let fix = earlyFix ? await earlyFix : await currentPosition();
+  if (!fix.position && earlyFix && window.isSecureContext && 'geolocation' in navigator) {
+    fix = await currentPosition();
+  }
+  const pos = fix.position;
+  const geoWarning = pos ? undefined : fix.reason;
   const geo: PhotoGeo = { capturedAt: capturedAt.toISOString() };
   if (pos) {
     geo.latitude = pos.coords.latitude;
@@ -89,7 +121,7 @@ export async function stampGeoPhoto(
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return { file, geo };
+    if (!ctx) return { file, geo, geoWarning };
     ctx.drawImage(image, 0, 0, w, h);
 
     const fontPx = Math.max(14, Math.round(w / 42));
@@ -106,10 +138,10 @@ export async function stampGeoPhoto(
     });
 
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
-    if (!blob) return { file, geo };
-    return { file: new File([blob], `snag_${capturedAt.getTime()}.jpg`, { type: 'image/jpeg' }), geo };
+    if (!blob) return { file, geo, geoWarning };
+    return { file: new File([blob], `snag_${capturedAt.getTime()}.jpg`, { type: 'image/jpeg' }), geo, geoWarning };
   } catch {
-    return { file, geo };
+    return { file, geo, geoWarning };
   }
 }
 
