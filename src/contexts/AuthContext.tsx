@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User } from '../types';
 import api from '../services/api';
 import { clearPrefetchedControlTowerSnapshot } from '../utils/controlTowerPrefetch';
+import { clearPersistedQueries } from '../services/queryPersistence';
 
 interface AuthContextType {
   user: User | null;
@@ -55,6 +56,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             // Token invalid, clear storage
             localStorage.removeItem('token');
             localStorage.removeItem('user');
+            clearPersistedQueries();
             setUser(null);
             setToken(null);
           }
@@ -62,6 +64,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           // Token verification failed, clear storage
           localStorage.removeItem('token');
           localStorage.removeItem('user');
+          clearPersistedQueries();
           setUser(null);
           setToken(null);
     }
@@ -119,6 +122,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     clearPrefetchedControlTowerSnapshot();
+    clearPersistedQueries();
   };
 
   const applySession = (nextToken: string, nextUser: User) => {

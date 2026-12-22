@@ -6,6 +6,7 @@ import { detailPage } from '../../components/detail/styles';
 import DateCalendarPicker from './DateCalendarPicker';
 import InterviewDateTimePicker from './InterviewDateTimePicker';
 import ResumeViewer, { resumeHref } from './ResumeViewer';
+import { requisitionPriorityLabel } from './requisitionPriority';
 
 type StepId = 'request' | 'review' | 'candidates' | 'shortlist' | 'interviews' | 'offer';
 type UserOption = {
@@ -572,7 +573,7 @@ export default function RequisitionWorkspace() {
               <Detail label="Assigned HR" value={data.assignedHrUser?.name} />
               <Detail label="Positions" value={data.positions} />
               <Detail label="Employment type" value={data.employmentType} />
-              <Detail label="Priority" value={data.priority} />
+              <Detail label="Priority" value={requisitionPriorityLabel(data.priority)} />
               <Detail label="Vacancy type" value={data.vacancyType} />
               <Detail label="Replacement" value={data.replacementEmployee} />
               <Detail label="Work location" value={data.workLocation} />
