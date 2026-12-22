@@ -8,6 +8,7 @@ import SnagWorkfrontManager, { type SnagWorkfront } from './SnagWorkfrontManager
 import SnagLocationList from './SnagLocationList';
 import SnagStatusBoard from './SnagStatusBoard';
 import SnagDrawer from './SnagDrawer';
+import { stampGeoPhoto, startGeoFix, type GeoFix, type PhotoGeo } from './geoStamp';
 
 type Person = { id: string; name: string; email: string };
 
@@ -40,6 +41,7 @@ type SnagItem = {
   subCategory?: string | null;
   categoryLabel?: string | null;
   createdById?: string;
+  denagerId?: string | null;
   locationId?: string;
   location?: { id: string; name: string; type: string };
   createdBy?: { id?: string; name: string };
@@ -98,6 +100,12 @@ const STATUS_LABEL: Record<string, string> = {
   rejected: 'Rejected',
 };
 
+const STICKY_LEFT =
+  'sticky left-0 z-10 w-[18rem] min-w-[18rem] max-w-[18rem] shadow-[1px_0_0_0_rgb(148_163_184/0.3)]';
+const STICKY_RIGHT = 'sticky right-0 z-10 min-w-[4rem] shadow-[-1px_0_0_0_rgb(148_163_184/0.3)]';
+const DENAGE_BTN =
+  'inline-flex items-center rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-600 active:bg-amber-700';
+
 const STATUS_CHIP: Record<string, string> = {
   awaiting_denage: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
   clarification: 'bg-orange-100 text-orange-900',
@@ -148,13 +156,52 @@ function levelLabel(level?: number, names?: Record<string, string>) {
   return `L${level || 1}`;
 }
 
+/** Snag photos are stored on Cloudinary; returns the hosted URL. */
 async function uploadPhoto(file: File): Promise<string> {
   const form = new FormData();
   form.append('file', file);
-  const { data } = await api.post('/upload', form, {
+  const { data } = await api.post('/snag/photos', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
-  return data.path as string;
+  return data.url as string;
+}
+
+const BATCH_SNAG_TARGET = 400;
+const BATCH_MAX_UNITS = 150;
+const BATCH_CONCURRENCY = 3;
+
+/**
+ * Groups units by workfront + tower + floor, then packs them into batches of roughly
+ * BATCH_SNAG_TARGET snags so a project with tens of thousands of snags loads in parallel chunks.
+ */
+function planUnitBatches(board: UnitBoardRow[]): string[][] {
+  const groups = new Map<string, UnitBoardRow[]>();
+  for (const u of board) {
+    if (!u.totalCount) continue;
+    const key = `${u.type}|${u.towerName || u.parentName || ''}|${u.floorName || ''}`;
+    const list = groups.get(key);
+    if (list) list.push(u);
+    else groups.set(key, [u]);
+  }
+  const batches: string[][] = [];
+  let cur: string[] = [];
+  let curCount = 0;
+  const flush = () => {
+    if (cur.length) batches.push(cur);
+    cur = [];
+    curCount = 0;
+  };
+  for (const units of groups.values()) {
+    const groupCount = units.reduce((s, u) => s + u.totalCount, 0);
+    if (curCount && curCount + groupCount > BATCH_SNAG_TARGET) flush();
+    for (const u of units) {
+      if (cur.length && (curCount + u.totalCount > BATCH_SNAG_TARGET || cur.length >= BATCH_MAX_UNITS)) flush();
+      cur.push(u.id);
+      curCount += u.totalCount;
+    }
+  }
+  flush();
+  return batches;
 }
 
 const LEVELS = [1, 2, 3, 4] as const;
@@ -332,6 +379,8 @@ const SnagProjectDetailPage = () => {
   const [snagVendor, setSnagVendor] = useState('');
   const [photoPath, setPhotoPath] = useState('');
   const [photoPreview, setPhotoPreview] = useState('');
+  const [photoGeo, setPhotoGeo] = useState<PhotoGeo | null>(null);
+  const geoFixRef = useRef<Promise<GeoFix> | null>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
 
   // setup locations
@@ -351,12 +400,80 @@ const SnagProjectDetailPage = () => {
   const [poolDraft, setPoolDraft] = useState<PoolDraft>(emptyPoolDraft);
   const [poolSnapshot, setPoolSnapshot] = useState<PoolDraft | null>(null);
 
-  const load = useCallback(async () => {
+  // Snag rows load per unit batch after the board paints; these track what's in memory.
+  const [loadedUnits, setLoadedUnits] = useState<Set<string>>(() => new Set());
+  const [batchProgress, setBatchProgress] = useState({ done: 0, total: 0 });
+  const loadGenRef = useRef(0);
+  const loadedRef = useRef<Set<string>>(new Set());
+  const inflightRef = useRef<Map<string, Promise<void>>>(new Map());
+
+  const fetchUnits = useCallback(
+    (unitIds: string[], opts?: { force?: boolean }): Promise<void> => {
+      const gen = loadGenRef.current;
+      const ids = opts?.force
+        ? unitIds
+        : unitIds.filter((id) => !loadedRef.current.has(id) && !inflightRef.current.has(id));
+      if (!ids.length) {
+        const pending = unitIds.map((id) => inflightRef.current.get(id)).filter(Boolean) as Promise<void>[];
+        return Promise.all(pending).then(() => undefined);
+      }
+      const p = api
+        .get(`/snag/projects/${projectId}/items`, { params: { locationIds: ids.join(',') } })
+        .then(({ data }) => {
+          if (gen !== loadGenRef.current) return;
+          const idSet = new Set(ids);
+          const rows: SnagItem[] = data?.items || [];
+          setItems((prev) => [
+            ...prev.filter((i) => !idSet.has(i.locationId || i.location?.id || '')),
+            ...rows,
+          ]);
+          ids.forEach((id) => loadedRef.current.add(id));
+          setLoadedUnits(new Set(loadedRef.current));
+        })
+        .finally(() => {
+          ids.forEach((id) => {
+            if (inflightRef.current.get(id) === p) inflightRef.current.delete(id);
+          });
+        });
+      ids.forEach((id) => inflightRef.current.set(id, p));
+      return p;
+    },
+    [projectId],
+  );
+
+  const startBatchLoading = useCallback(
+    (board: UnitBoardRow[]) => {
+      const gen = ++loadGenRef.current;
+      loadedRef.current = new Set(board.filter((u) => !u.totalCount).map((u) => u.id));
+      inflightRef.current = new Map();
+      setItems([]);
+      setLoadedUnits(new Set(loadedRef.current));
+      const batches = planUnitBatches(board);
+      setBatchProgress({ done: 0, total: batches.length });
+      let next = 0;
+      const worker = async () => {
+        while (gen === loadGenRef.current && next < batches.length) {
+          const batch = batches[next++];
+          try {
+            await fetchUnits(batch);
+          } catch {
+            /* the unit will be retried when opened */
+          }
+          if (gen === loadGenRef.current) setBatchProgress((p) => ({ ...p, done: p.done + 1 }));
+        }
+      };
+      for (let i = 0; i < Math.min(BATCH_CONCURRENCY, batches.length); i++) void worker();
+    },
+    [fetchUnits],
+  );
+
+  const load = useCallback(async (opts?: { keepItems?: boolean }) => {
     if (!projectId) return;
-    setLoading(true);
+    if (!opts?.keepItems) setLoading(true);
     setError('');
     try {
-      const { data } = await api.get(`/snag/projects/${projectId}`);
+      const { data } = await api.get(`/snag/projects/${projectId}`, { params: { lite: 1 } });
+      if (!opts?.keepItems) startBatchLoading(data.unitBoard || []);
       setProjectName(data.project?.name || 'Project');
       const manages = isAdmin || !!data.canManage;
       setIsManager(!!data.canManage);
@@ -365,7 +482,6 @@ const SnagProjectDetailPage = () => {
       setMembers(data.members || []);
       setLocations(data.locations || []);
       setWorkfronts(data.workfronts || []);
-      setItems(data.items || []);
       setUnitBoard(data.unitBoard || []);
       setUnitProgress(data.unitProgress || {});
       setPoolsByLevel(data.poolsByLevel || {});
@@ -413,7 +529,15 @@ const SnagProjectDetailPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [projectId, isAdmin]);
+  }, [projectId, isAdmin, startBatchLoading]);
+
+  /** After a create/delete in one unit: refresh counts and only that unit's rows. */
+  const refreshUnit = useCallback(
+    async (unitId: string) => {
+      await Promise.all([load({ keepItems: true }), unitId ? fetchUnits([unitId], { force: true }) : Promise.resolve()]);
+    },
+    [load, fetchUnits],
+  );
 
   const saveManagers = async () => {
     setBusy(true);
@@ -432,6 +556,22 @@ const SnagProjectDetailPage = () => {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Opening a unit jumps its rows ahead of the background batches.
+  useEffect(() => {
+    if (loading || !selectedUnitId || loadedRef.current.has(selectedUnitId)) return;
+    fetchUnits([selectedUnitId]).catch((e: any) => {
+      setError(e?.response?.data?.error || 'Failed to load snags for this unit');
+    });
+  }, [loading, selectedUnitId, fetchUnits]);
+
+  const unitRowsLoading = !!selectedUnitId && !loadedUnits.has(selectedUnitId);
+
+  const canDenage = (item: SnagItem) =>
+    (item.status === 'awaiting_denage' || item.status === 'clarification') &&
+    !!item.denagerId &&
+    item.denagerId === user?.id;
+  const openDenage = (snagId: string) => navigate(`/pcs/snag/items/${snagId}?denage=1`);
 
   const selectedUnit = useMemo(
     () => unitBoard.find((u) => u.id === selectedUnitId) || locations.find((l) => l.id === selectedUnitId),
@@ -532,17 +672,32 @@ const SnagProjectDetailPage = () => {
     setSnagVendor('');
     setPhotoPath('');
     setPhotoPreview('');
+    setPhotoGeo(null);
     setSnagDenagerId(denagerOptions.length === 1 ? denagerOptions[0].id : '');
     setSnagApproverId(approverOptions.length === 1 ? approverOptions[0].id : '');
+  };
+
+  const openCamera = () => {
+    geoFixRef.current = startGeoFix();
+    cameraRef.current?.click();
   };
 
   const onPickPhoto = async (file: File | null) => {
     if (!file) return;
     setBusy(true);
     try {
-      const path = await uploadPhoto(file);
+      const unitName = (selectedUnit as { name?: string } | undefined)?.name;
+      const stamped = await stampGeoPhoto(
+        file,
+        [projectName, unitName].filter(Boolean).join(' · '),
+        geoFixRef.current ?? undefined,
+      );
+      geoFixRef.current = null;
+      const path = await uploadPhoto(stamped.file);
       setPhotoPath(path);
-      setPhotoPreview(URL.createObjectURL(file));
+      setPhotoGeo(stamped.geo);
+      if (stamped.geoWarning) setError(`Photo saved without location: ${stamped.geoWarning}`);
+      setPhotoPreview(URL.createObjectURL(stamped.file));
     } catch (e: any) {
       setError(e?.response?.data?.error || 'Photo upload failed');
     } finally {
@@ -577,10 +732,11 @@ const SnagProjectDetailPage = () => {
         approverId: snagApproverId || undefined,
         vendorName: snagVendor.trim() || undefined,
         photoUrl: photoPath,
+        photoGeo: photoGeo || undefined,
       });
       resetCreateForm();
       setShowCreate(false);
-      await load();
+      await refreshUnit(selectedUnitId);
     } catch (err: any) {
       setError(err?.response?.data?.error || 'Failed to create snag');
     } finally {
@@ -593,7 +749,7 @@ const SnagProjectDetailPage = () => {
     setBusy(true);
     try {
       await api.delete(`/snag/items/${id}`);
-      await load();
+      await refreshUnit(selectedUnitId);
     } catch (err: any) {
       setError(err?.response?.data?.error || 'Failed to delete');
     } finally {
@@ -811,6 +967,17 @@ const SnagProjectDetailPage = () => {
                 </div>
               ))}
             </div>
+            {batchProgress.total > 0 && batchProgress.done < batchProgress.total && (
+              <div className="flex items-center gap-2 text-xs text-ink-caption">
+                <div className="h-1 w-32 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                  <div
+                    className="h-full bg-primary transition-all"
+                    style={{ width: `${Math.round((batchProgress.done / batchProgress.total) * 100)}%` }}
+                  />
+                </div>
+                Loading snag details {batchProgress.done}/{batchProgress.total} batches — open any unit, it loads first
+              </div>
+            )}
             <SnagStatusBoard units={unitBoard} workfronts={workfronts} onOpen={openUnit} />
           </div>
         )}
@@ -1015,7 +1182,7 @@ const SnagProjectDetailPage = () => {
                     <button
                       type="button"
                       disabled={!canCreatePeople}
-                      onClick={() => cameraRef.current?.click()}
+                      onClick={openCamera}
                       className="mt-3 flex w-full items-center justify-center rounded-xl border-2 border-dashed border-border-subtle px-4 py-6 text-sm disabled:opacity-40"
                     >
                       {photoPreview ? (
@@ -1047,13 +1214,13 @@ const SnagProjectDetailPage = () => {
             <div className="space-y-2 md:hidden">
               {filteredItems.length === 0 ? (
                 <p className="rounded-xl border border-border-subtle bg-surface-raised px-3 py-10 text-center text-sm text-ink-secondary">
-                  No snags for this unit yet.
+                  {unitRowsLoading ? 'Loading snags…' : 'No snags for this unit yet.'}
                 </p>
               ) : (
                 filteredItems.map((item) => {
                   const overdue =
                     !!item.dueDate && item.status !== 'closed' && item.status !== 'rejected' && item.dueDate < new Date().toISOString().slice(0, 10);
-                  const canDelete = canManage || item.createdById === user?.id || item.createdBy?.id === user?.id;
+                  const showDenage = canDenage(item);
                   return (
                     <div
                       key={item.id}
@@ -1117,18 +1284,32 @@ const SnagProjectDetailPage = () => {
                           <dd className="truncate text-ink-secondary">{waitingOnLabel(item)}</dd>
                         </div>
                       </dl>
-                      {canDelete && (
-                        <div className="mt-2 flex justify-end border-t border-border-subtle/70 pt-2">
-                          <button
-                            type="button"
-                            className="rounded-lg px-3 py-1.5 text-xs font-medium text-rose-600 active:bg-rose-50"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void deleteSnag(item.id, item.title);
-                            }}
-                          >
-                            Delete
-                          </button>
+                      {(showDenage || isAdmin) && (
+                        <div className="mt-2 flex justify-end gap-2 border-t border-border-subtle/70 pt-2">
+                          {showDenage && (
+                            <button
+                              type="button"
+                              className={DENAGE_BTN}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openDenage(item.id);
+                              }}
+                            >
+                              Denage
+                            </button>
+                          )}
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              className="rounded-lg px-3 py-1.5 text-xs font-medium text-rose-600 active:bg-rose-50"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void deleteSnag(item.id, item.title);
+                              }}
+                            >
+                              Delete
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1138,23 +1319,10 @@ const SnagProjectDetailPage = () => {
             </div>
 
             <div className="hidden overflow-x-auto rounded-xl border border-border-subtle bg-surface-raised md:block">
-              <table className="w-full min-w-[1080px] table-fixed text-left text-sm">
-                <colgroup>
-                  <col className="w-[26%]" />
-                  <col className="w-[9%]" />
-                  <col className="w-[6%]" />
-                  <col className="w-[11%]" />
-                  <col className="w-[8%]" />
-                  <col className="w-[6%]" />
-                  <col className="w-[6%]" />
-                  <col className="w-[9%]" />
-                  <col className="w-[9%]" />
-                  <col className="w-[7%]" />
-                  <col className="w-[3%]" />
-                </colgroup>
+              <table className="w-full whitespace-nowrap text-left text-sm">
                 <thead className="border-b border-border-subtle text-xs uppercase text-ink-caption">
                   <tr>
-                    <th className="px-3 py-2.5">Snag</th>
+                    <th className={`${STICKY_LEFT} bg-surface-raised px-3 py-2.5`}>Snag</th>
                     <th className="px-3 py-2.5">Sub unit</th>
                     <th className="px-3 py-2.5">Floor</th>
                     <th className="px-3 py-2.5">Vendor</th>
@@ -1164,14 +1332,14 @@ const SnagProjectDetailPage = () => {
                     <th className="px-3 py-2.5">Stage</th>
                     <th className="px-3 py-2.5">Assigned</th>
                     <th className="px-3 py-2.5">Waiting on</th>
-                    <th className="w-16 px-3 py-2.5" />
+                    <th className={`${STICKY_RIGHT} bg-surface-raised px-3 py-2.5`} />
                   </tr>
                 </thead>
                 <tbody>
                   {filteredItems.length === 0 ? (
                     <tr>
                       <td colSpan={11} className="px-3 py-10 text-center text-ink-secondary">
-                        No snags for this unit yet.
+                        {unitRowsLoading ? 'Loading snags…' : 'No snags for this unit yet.'}
                       </td>
                     </tr>
                   ) : (
@@ -1184,9 +1352,9 @@ const SnagProjectDetailPage = () => {
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') navigate(`/pcs/snag/items/${item.id}`);
                         }}
-                        className="cursor-pointer border-b border-border-subtle/70 hover:bg-surface/80"
+                        className="group cursor-pointer border-b border-border-subtle/70 hover:bg-surface/80"
                       >
-                        <td className="px-3 py-2.5">
+                        <td className={`${STICKY_LEFT} bg-surface-raised px-3 py-2.5 group-hover:bg-surface`}>
                           <div className="truncate font-medium text-ink-primary" title={item.title}>
                             {item.title}
                           </div>
@@ -1211,7 +1379,7 @@ const SnagProjectDetailPage = () => {
                           )}
                         </td>
                         <td className="px-3 py-2.5 text-ink-secondary">{selectedFloor || '—'}</td>
-                        <td className="truncate px-3 py-2.5 font-medium text-ink-primary" title={item.vendorName || ''}>
+                        <td className="max-w-[14rem] truncate px-3 py-2.5 font-medium text-ink-primary" title={item.vendorName || ''}>
                           {item.vendorName || <span className="font-normal text-ink-caption">—</span>}
                         </td>
                         <td className="px-3 py-2.5">
@@ -1248,27 +1416,39 @@ const SnagProjectDetailPage = () => {
                             {STATUS_LABEL[item.status] || item.status}
                           </span>
                         </td>
-                        <td className="truncate px-3 py-2.5 text-ink-secondary" title={item.denager?.name || ''}>
+                        <td className="max-w-[12rem] truncate px-3 py-2.5 text-ink-secondary" title={item.denager?.name || ''}>
                           {item.denager?.name || '—'}
                         </td>
-                        <td className="truncate px-3 py-2.5 text-ink-secondary" title={waitingOnLabel(item)}>
+                        <td className="max-w-[14rem] truncate px-3 py-2.5 text-ink-secondary" title={waitingOnLabel(item)}>
                           {waitingOnLabel(item)}
                         </td>
-                        <td className="px-3 py-2.5 text-right">
-                          {(canManage ||
-                            item.createdById === user?.id ||
-                            item.createdBy?.id === user?.id) && (
-                            <button
-                              type="button"
-                              className="text-xs text-rose-600 hover:underline"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void deleteSnag(item.id, item.title);
-                              }}
-                            >
-                              Delete
-                            </button>
-                          )}
+                        <td className={`${STICKY_RIGHT} bg-surface-raised px-3 py-2.5 text-right group-hover:bg-surface`}>
+                          <div className="flex items-center justify-end gap-2">
+                            {canDenage(item) && (
+                              <button
+                                type="button"
+                                className={DENAGE_BTN}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openDenage(item.id);
+                                }}
+                              >
+                                Denage
+                              </button>
+                            )}
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                className="text-xs text-rose-600 hover:underline"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void deleteSnag(item.id, item.title);
+                                }}
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))

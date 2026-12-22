@@ -10,6 +10,7 @@ import React, {
 import { useQueryClient } from 'react-query';
 import { useAuth } from './AuthContext';
 import api from '../services/api';
+import { useNotificationStore } from '../stores/notificationStore';
 
 export interface SseEventEnvelope {
   eventId: string;
@@ -129,6 +130,7 @@ export const EventStreamProvider: React.FC<{ children: ReactNode }> = ({
         queryClient.invalidateQueries(['personal-tasks']);
       } else if (evt.type === 'notification.created' || evt.type === 'notification.read') {
         queryClient.invalidateQueries(['notifications']);
+        void useNotificationStore.getState().fetchUnreadCount();
       } else if (evt.type === 'dashboard.refresh') {
         // Debounce dashboard invalidation to 10s so bursts don't hammer analytics endpoints
         if (!dashboardTimerRef.current) {

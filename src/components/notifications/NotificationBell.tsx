@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useNotificationStore } from '../../stores/notificationStore';
+import { useEventStream } from '../../contexts/EventStreamContext';
 import NotificationPanel from './NotificationPanel';
 
 const NotificationBell = () => {
@@ -11,18 +12,18 @@ const NotificationBell = () => {
   const panelRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const { unreadCount, fetchUnreadCount, fetchNotifications } = useNotificationStore();
+  const { isConnected: sseConnected } = useEventStream();
 
   useEffect(() => {
-    // Fetch unread count on mount
     fetchUnreadCount();
-    
-    // Poll for updates every 30 seconds
+    // Live events update the badge; poll only while the event stream is down.
+    if (sseConnected) return;
     const interval = setInterval(() => {
       fetchUnreadCount();
     }, 30000);
 
     return () => clearInterval(interval);
-  }, [fetchUnreadCount]);
+  }, [fetchUnreadCount, sseConnected]);
 
   // Animate badge when unread count increases
   useEffect(() => {

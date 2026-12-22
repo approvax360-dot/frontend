@@ -12,6 +12,7 @@ import { AuthProvider } from './contexts/AuthContext'
 import { EventStreamProvider } from './contexts/EventStreamContext'
 import { SocketProvider } from './contexts/SocketContext'
 import theme from './theme'
+import { enableQueryPersistence } from './services/queryPersistence'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,6 +22,7 @@ const queryClient = new QueryClient({
     },
   },
 })
+enableQueryPersistence(queryClient)
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ENTITY_TYPES, floorRank } from './SnagHeatMap';
+import SnagDrawer from './SnagDrawer';
 
 export type StatusBoardUnit = {
   id: string;
@@ -47,10 +48,154 @@ function cardClass(u: StatusBoardUnit): string {
 
 const BAR = ['bg-rose-300', 'bg-rose-500', 'bg-rose-700'];
 
-const CHIP_ROW =
-  '-mx-3 flex items-center gap-1.5 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0';
+const SELECT =
+  'w-full rounded-lg border border-border-subtle bg-surface-raised px-2.5 py-2 text-sm font-normal normal-case tracking-normal text-ink-primary sm:w-auto sm:min-w-[11rem]';
 
 const STATUS_NAME: Record<string, string> = { red: 'Needs denage', blue: 'In progress', green: 'Done', slate: 'No snags' };
+const STATUS_ORDER = ['red', 'blue', 'green', 'slate'] as const;
+const STATUS_FILL: Record<string, string> = { red: 'bg-rose-500', blue: 'bg-sky-500', green: 'bg-emerald-500', slate: 'bg-slate-300' };
+const STATUS_HEX: Record<string, string> = { red: '#f43f5e', blue: '#0ea5e9', green: '#10b981', slate: '#cbd5e1' };
+
+type FloorGroup = {
+  key: string;
+  tower: string;
+  floor: string;
+  units: StatusBoardUnit[];
+  open: number;
+  total: number;
+  overdue: number;
+};
+
+/** Drawer content: totals, units by status (donut), snags per floor, unit status per floor. */
+function FloorDistribution({
+  floors,
+  floorLabel,
+  maxFloorOpen,
+}: {
+  floors: FloorGroup[];
+  floorLabel: (f: { tower: string; floor: string }) => string;
+  maxFloorOpen: number;
+}) {
+  const all = floors.flatMap((f) => f.units);
+  const total = floors.reduce((s, f) => s + f.total, 0);
+  const open = floors.reduce((s, f) => s + f.open, 0);
+  const overdue = floors.reduce((s, f) => s + f.overdue, 0);
+  const byStatus = STATUS_ORDER.map((c) => ({ color: c, count: all.filter((u) => u.statusColor === c).length }));
+  let acc = 0;
+  const donut = all.length
+    ? `conic-gradient(${byStatus
+        .filter((s) => s.count)
+        .map((s) => {
+          const from = (acc / all.length) * 360;
+          acc += s.count;
+          return `${STATUS_HEX[s.color]} ${from}deg ${(acc / all.length) * 360}deg`;
+        })
+        .join(', ')})`
+    : '#e2e8f0';
+  const maxTotal = Math.max(1, ...floors.map((f) => f.total));
+
+  if (!floors.length) return <p className="text-sm text-ink-secondary">No units match the filters.</p>;
+
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[
+          { label: 'Units', value: all.length, cls: 'text-ink-primary' },
+          { label: 'Open snags', value: open, cls: 'text-rose-600' },
+          { label: 'Closed snags', value: total - open, cls: 'text-emerald-600' },
+          { label: 'Overdue', value: overdue, cls: 'text-red-700' },
+        ].map((t) => (
+          <div key={t.label} className="rounded-xl border border-border-subtle bg-surface p-3">
+            <p className="text-[11px] uppercase tracking-wide text-ink-caption">{t.label}</p>
+            <p className={`text-xl font-semibold ${t.cls}`}>{t.value.toLocaleString()}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-col items-center gap-4 rounded-xl border border-border-subtle bg-surface p-3 sm:flex-row">
+        <div className="relative h-32 w-32 shrink-0 rounded-full" style={{ background: donut }}>
+          <div className="absolute inset-5 flex flex-col items-center justify-center rounded-full bg-surface">
+            <span className="text-lg font-semibold text-ink-primary">{total ? Math.round(((total - open) / total) * 100) : 0}%</span>
+            <span className="text-[10px] text-ink-caption">snags closed</span>
+          </div>
+        </div>
+        <div className="grid w-full gap-1.5 text-xs">
+          <p className="text-xs font-semibold uppercase tracking-wide text-ink-caption">Units by status</p>
+          {byStatus.map((s) => (
+            <div key={s.color} className="flex items-center gap-2">
+              <span className={`h-3 w-3 rounded-sm ${STATUS_FILL[s.color]}`} />
+              <span className="flex-1 text-ink-secondary">{STATUS_NAME[s.color]}</span>
+              <strong className="text-ink-primary">{s.count}</strong>
+              <span className="w-10 text-right text-ink-caption">{all.length ? Math.round((s.count / all.length) * 100) : 0}%</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-border-subtle bg-surface p-3">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-ink-caption">Snags per floor</p>
+          <span className="flex items-center gap-3 text-[11px] text-ink-caption">
+            <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-rose-500" /> Open</span>
+            <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-emerald-400" /> Closed</span>
+          </span>
+        </div>
+        <div className="space-y-1.5">
+          {floors.map((f) => (
+            <div key={f.key} className="flex items-center gap-2 text-xs">
+              <span className="w-24 shrink-0 truncate font-medium text-ink-primary sm:w-32" title={floorLabel(f)}>
+                {floorLabel(f)}
+              </span>
+              <div className="flex h-3.5 flex-1 overflow-hidden rounded bg-surface-raised">
+                <div
+                  className={f.open ? BAR[Math.max(0, levelFor(Math.ceil(f.open / Math.max(1, f.units.length))))] : ''}
+                  style={{ width: `${(f.open / maxTotal) * 100}%` }}
+                />
+                <div className="bg-emerald-400" style={{ width: `${((f.total - f.open) / maxTotal) * 100}%` }} />
+              </div>
+              <span className="w-24 shrink-0 text-right text-ink-secondary">
+                <strong className="text-ink-primary">{f.open}</strong> / {f.total}
+                {f.overdue ? <span className="text-red-600"> · {f.overdue}!</span> : null}
+              </span>
+            </div>
+          ))}
+        </div>
+        {maxFloorOpen > 1 && (
+          <p className="mt-2 text-[11px] text-ink-caption">Darker red = more open snags per unit. ! = overdue.</p>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-border-subtle bg-surface p-3">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-caption">Unit status per floor</p>
+        <div className="space-y-1.5">
+          {floors.map((f) => (
+            <div key={f.key} className="flex items-center gap-2 text-xs">
+              <span className="w-24 shrink-0 truncate font-medium text-ink-primary sm:w-32" title={floorLabel(f)}>
+                {floorLabel(f)}
+              </span>
+              <div className="flex h-3.5 flex-1 overflow-hidden rounded bg-surface-raised">
+                {STATUS_ORDER.map((c) => {
+                  const n = f.units.filter((u) => u.statusColor === c).length;
+                  return n ? (
+                    <div key={c} className={STATUS_FILL[c]} style={{ width: `${(n / f.units.length) * 100}%` }} title={`${STATUS_NAME[c]}: ${n}`} />
+                  ) : null;
+                })}
+              </div>
+              <span className="w-24 shrink-0 text-right text-ink-secondary">{f.units.length} units</span>
+            </div>
+          ))}
+        </div>
+        <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-ink-caption">
+          {STATUS_ORDER.map((c) => (
+            <span key={c} className="flex items-center gap-1">
+              <span className={`h-2.5 w-2.5 rounded-sm ${STATUS_FILL[c]}`} /> {STATUS_NAME[c]}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** Office 101 → 1, A-1203 → 12, 005 → Ground; used when the unit has no floor set. */
 function floorFromName(name: string): string {
@@ -75,6 +220,7 @@ const SnagStatusBoard = ({
   const [workfront, setWorkfront] = useState<string>('all');
   const [tower, setTower] = useState<string>('all');
   const [floorFilter, setFloorFilter] = useState<string | null>(null);
+  const [showDistribution, setShowDistribution] = useState(false);
 
   const typeName = (type: string) =>
     workfronts.find((w) => w.key === type)?.name || ENTITY_TYPES.find((t) => t.key === type)?.label || type;
@@ -123,7 +269,7 @@ const SnagStatusBoard = ({
     [inWorkfront, activeFloor],
   );
 
-  const floors = useMemo(() => {
+  const floors = useMemo((): FloorGroup[] => {
     const map = new Map<string, { key: string; tower: string; floor: string; units: StatusBoardUnit[] }>();
     for (const u of visible) {
       const floor = floorOf(u);
@@ -155,72 +301,59 @@ const SnagStatusBoard = ({
 
   return (
     <div className="space-y-4">
-      <div className={CHIP_ROW}>
-        <button
-          type="button"
-          onClick={() => setWorkfront('all')}
-          className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold sm:py-1 ${
-            workfront === 'all' ? 'border-ink-primary bg-ink-primary text-surface' : 'border-border-subtle text-ink-secondary hover:bg-surface-raised'
-          }`}
-        >
-          All workfronts · {units.length}
-        </button>
-        {workfrontTabs.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setWorkfront(t.key)}
-            className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold sm:py-1 ${
-              workfront === t.key ? 'border-primary bg-primary text-white' : 'border-border-subtle text-ink-secondary hover:bg-surface-raised'
-            }`}
-          >
-            {typeName(t.key)} · {t.units}
-            <span className={workfront === t.key ? 'text-white/80' : 'text-ink-caption'}> ({t.open} open)</span>
-          </button>
-        ))}
-        {multiTower && (
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-end">
+        <label className="grid gap-1 text-[11px] font-semibold uppercase tracking-wide text-ink-caption">
+          Workfront
           <select
-            className="ml-auto shrink-0 rounded-lg border border-border-subtle bg-surface-raised px-2.5 py-1.5 text-xs sm:py-1"
-            value={tower}
-            onChange={(e) => setTower(e.target.value)}
+            className={SELECT}
+            value={workfront}
+            onChange={(e) => {
+              setWorkfront(e.target.value);
+              setFloorFilter(null);
+            }}
           >
-            <option value="all">All towers</option>
-            {towers.map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
+            <option value="all">All workfronts · {units.length}</option>
+            {workfrontTabs.map((t) => (
+              <option key={t.key} value={t.key}>
+                {typeName(t.key)} · {t.units} ({t.open} open)
               </option>
             ))}
           </select>
+        </label>
+        {hasFloors && (
+          <label className="grid gap-1 text-[11px] font-semibold uppercase tracking-wide text-ink-caption">
+            Floor
+            <select className={SELECT} value={activeFloor ?? '__all'} onChange={(e) => setFloorFilter(e.target.value === '__all' ? null : e.target.value)}>
+              <option value="__all">All floors</option>
+              {floorTabs.map((f) => (
+                <option key={f.floor || '_none'} value={f.floor}>
+                  {floorText(f.floor)} · {f.units} ({f.open} open)
+                </option>
+              ))}
+            </select>
+          </label>
         )}
+        {multiTower && (
+          <label className="grid gap-1 text-[11px] font-semibold uppercase tracking-wide text-ink-caption">
+            Tower
+            <select className={SELECT} value={tower} onChange={(e) => setTower(e.target.value)}>
+              <option value="all">All towers</option>
+              {towers.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <button
+          type="button"
+          onClick={() => setShowDistribution(true)}
+          className="col-span-2 rounded-lg border border-primary px-3 py-2 text-sm font-medium text-primary hover:bg-primary/5 sm:col-span-1 sm:ml-auto"
+        >
+          Floor-wise distribution
+        </button>
       </div>
-
-      {hasFloors && (
-        <div className={CHIP_ROW}>
-          <span className="mr-1 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-ink-caption">Floor</span>
-          <button
-            type="button"
-            onClick={() => setFloorFilter(null)}
-            className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold sm:py-1 ${
-              activeFloor === null ? 'border-ink-primary bg-ink-primary text-surface' : 'border-border-subtle text-ink-secondary hover:bg-surface-raised'
-            }`}
-          >
-            All floors
-          </button>
-          {floorTabs.map((f) => (
-            <button
-              key={f.floor || '_none'}
-              type="button"
-              onClick={() => setFloorFilter(f.floor)}
-              className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold sm:py-1 ${
-                activeFloor === f.floor ? 'border-primary bg-primary text-white' : 'border-border-subtle text-ink-secondary hover:bg-surface-raised'
-              }`}
-            >
-              {floorText(f.floor)} · {f.units}
-              <span className={activeFloor === f.floor ? 'text-white/80' : 'text-ink-caption'}> ({f.open} open)</span>
-            </button>
-          ))}
-        </div>
-      )}
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-ink-caption">
         {(['red', 'blue'] as const).map((color) => (
@@ -238,38 +371,14 @@ const SnagStatusBoard = ({
         <span>Darker = more pending snags</span>
       </div>
 
-      <div className="rounded-xl border border-border-subtle bg-surface-raised p-3">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-caption">
-          Floor-wise distribution{workfront !== 'all' ? ` · ${typeName(workfront)}` : ''}
-        </p>
-        <div className="space-y-1">
-          {floors.map((f) => {
-            const bar = f.open > 0 ? BAR[Math.max(0, levelFor(Math.ceil(f.open / Math.max(1, f.units.length))))] : '';
-            return (
-              <div key={f.key} className="flex items-center gap-2 text-xs">
-                <span className="w-20 shrink-0 truncate font-medium text-ink-primary sm:w-32" title={floorLabel(f)}>
-                  {floorLabel(f)}
-                </span>
-                <div className="h-3 flex-1 overflow-hidden rounded bg-surface">
-                  <div className={`h-full rounded ${bar}`} style={{ width: `${(f.open / maxFloorOpen) * 100}%` }} />
-                </div>
-                <span className="shrink-0 text-right text-ink-secondary sm:w-40">
-                  <strong className="text-ink-primary">{f.open}</strong>
-                  <span className="hidden sm:inline"> open</span> / {f.total}
-                  {f.overdue ? (
-                    <span className="text-red-600">
-                      {' '}
-                      · {f.overdue}
-                      <span className="hidden sm:inline"> overdue</span>
-                      <span className="sm:hidden">!</span>
-                    </span>
-                  ) : null}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <SnagDrawer
+        open={showDistribution}
+        title={`Floor-wise distribution${workfront !== 'all' ? ` · ${typeName(workfront)}` : ''}${activeFloor !== null ? ` · ${floorText(activeFloor)}` : ''}`}
+        onClose={() => setShowDistribution(false)}
+        wide
+      >
+        <FloorDistribution floors={floors} floorLabel={floorLabel} maxFloorOpen={maxFloorOpen} />
+      </SnagDrawer>
 
       {floors.map((f) => (
         <section key={f.key} className="rounded-xl border border-border-subtle bg-surface-raised/40 p-3">

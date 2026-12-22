@@ -1,9 +1,83 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from 'react-query';
 import { useAuth } from '../../contexts/AuthContext';
 import api from '../../services/api';
 import CalendarSyncControl from '../../components/calendar/CalendarSyncControl';
 import { useCalendarSyncQuery } from '../../hooks/useCalendarSync';
 import type { User } from '../../types';
+
+type TaskOrder = 'default' | 'oldest';
+
+/** Per-user task list order; saved on the server for this user only. */
+const TaskOrderSetting = () => {
+  const queryClient = useQueryClient();
+  const [order, setOrder] = useState<TaskOrder | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    api
+      .get<{ order: TaskOrder }>('/tasks/preferences')
+      .then(({ data }) => setOrder(data.order === 'oldest' ? 'oldest' : 'default'))
+      .catch(() => setOrder('default'));
+  }, []);
+
+  const save = async (next: TaskOrder) => {
+    const previous = order;
+    setOrder(next);
+    setSaving(true);
+    setMessage('');
+    try {
+      await api.put('/tasks/preferences', { order: next });
+      queryClient.invalidateQueries(['tasks']);
+      queryClient.invalidateQueries(['task-summary']);
+      setMessage(next === 'oldest' ? 'Tasks now show oldest first.' : 'Tasks now show in the default order.');
+    } catch {
+      setOrder(previous);
+      setMessage('Could not save. Try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const options: { value: TaskOrder; label: string; hint: string }[] = [
+    { value: 'default', label: 'Default', hint: 'Newest and most urgent first' },
+    { value: 'oldest', label: 'Oldest first', hint: 'Tasks created earliest at the top' },
+  ];
+
+  return (
+    <div className="mb-6 border-t border-slate-200 pt-6 dark:border-slate-700">
+      <h2 className="mb-1 text-lg font-semibold text-slate-900 dark:text-slate-100">Task list order</h2>
+      <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">Applies only to your account, in table and list views.</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {options.map((o) => (
+          <label
+            key={o.value}
+            className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm transition ${
+              order === o.value
+                ? 'border-indigo-500 bg-indigo-50 dark:border-indigo-400 dark:bg-indigo-950/40'
+                : 'border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-900/40'
+            }`}
+          >
+            <input
+              type="radio"
+              name="task-order"
+              className="mt-0.5"
+              checked={order === o.value}
+              disabled={order === null || saving}
+              onChange={() => void save(o.value)}
+            />
+            <span>
+              <span className="block font-medium text-slate-900 dark:text-slate-100">{o.label}</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">{o.hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {message && <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">{message}</p>}
+    </div>
+  );
+};
 
 const ProfilePage = () => {
   const { user, applySession } = useAuth();
@@ -119,6 +193,8 @@ const ProfilePage = () => {
             <CalendarSyncControl />
           </div>
         )}
+
+        <TaskOrderSetting />
 
         <div className="border-t border-slate-200 pt-6 dark:border-slate-700">
           <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">

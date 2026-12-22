@@ -4,6 +4,7 @@ import api from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { detailPage } from '../../components/detail/styles';
 import DateCalendarPicker from './DateCalendarPicker';
+import { DEFAULT_REQUISITION_PRIORITY, REQUISITION_PRIORITIES, targetDateForPriority } from './requisitionPriority';
 
 type Dept = { id: string; name: string };
 type HrUser = { id: string; name: string; email: string; departmentId?: string | null };
@@ -54,8 +55,8 @@ export default function RequisitionForm() {
     experienceMax: '',
     qualification: '',
     workLocation: 'Thane',
-    priority: 'normal',
-    targetJoiningDate: '',
+    priority: DEFAULT_REQUISITION_PRIORITY as string,
+    targetJoiningDate: targetDateForPriority(DEFAULT_REQUISITION_PRIORITY),
     justification: '',
     vacancyType: 'new',
     replacementEmployee: '',
@@ -381,11 +382,15 @@ export default function RequisitionForm() {
                   <select
                     className={`${detailPage.fieldSelect} mt-1`}
                     value={form.priority}
-                    onChange={(e) => set({ priority: e.target.value })}
+                    onChange={(e) =>
+                      set({ priority: e.target.value, targetJoiningDate: targetDateForPriority(e.target.value) })
+                    }
                   >
-                    <option value="normal">Normal</option>
-                    <option value="urgent">Urgent</option>
-                    <option value="critical">Critical</option>
+                    {REQUISITION_PRIORITIES.map((p) => (
+                      <option key={p.value} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
                   </select>
                 </label>
               </div>

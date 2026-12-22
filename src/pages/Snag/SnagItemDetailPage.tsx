@@ -1,11 +1,12 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { detailPage } from '../../components/detail/styles';
 import DetailStickyHeader from '../../components/detail/DetailStickyHeader';
 import MetaCell from '../../components/detail/MetaCell';
 import SectionLabel from '../../components/detail/SectionLabel';
+import { stampGeoPhoto, startGeoFix, type GeoFix, type PhotoGeo } from './geoStamp';
 
 type Person = { id: string; name: string; email: string };
 
@@ -24,7 +25,7 @@ type Iteration = {
   remarks?: string | null;
   submittedAt: string;
   denager?: { name: string };
-  attachments?: { id: string; url: string; kind: string }[];
+  attachments?: SnagPhoto[];
 };
 
 type SnagDetail = {
@@ -48,7 +49,7 @@ type SnagDetail = {
   approver?: Person | null;
   iterations?: Iteration[];
   decisions?: Decision[];
-  attachments?: { id: string; url: string; kind: string }[];
+  attachments?: SnagPhoto[];
   denagers?: { userId: string; user: Person }[];
   unitProgress?: {
     layers: { level: number; label: string; enabled: boolean; done: boolean }[];
@@ -64,13 +65,48 @@ function mediaUrl(path: string) {
   return `${MEDIA_BASE}/${path.replace(/^\//, '')}`;
 }
 
+/** Snag photos are stored on Cloudinary; returns the hosted URL. */
 async function uploadPhoto(file: File): Promise<string> {
   const form = new FormData();
   form.append('file', file);
-  const { data } = await api.post('/upload', form, {
+  const { data } = await api.post('/snag/photos', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
-  return data.path as string;
+  return data.url as string;
+}
+
+type SnagPhoto = {
+  id: string;
+  url: string;
+  kind: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  geoAccuracy?: number | null;
+  capturedAt?: string | null;
+};
+
+/** Photo thumbnail with its geotag (opens Google Maps) when the camera recorded one. */
+function GeoPhoto({ photo, alt, className }: { photo: SnagPhoto; alt: string; className: string }) {
+  const hasGeo = photo.latitude != null && photo.longitude != null;
+  return (
+    <div className="flex flex-col gap-1">
+      <a href={mediaUrl(photo.url)} target="_blank" rel="noreferrer">
+        <img src={mediaUrl(photo.url)} alt={alt} className={className} />
+      </a>
+      {hasGeo && (
+        <a
+          href={`https://www.google.com/maps?q=${photo.latitude},${photo.longitude}`}
+          target="_blank"
+          rel="noreferrer"
+          title={photo.capturedAt ? `Taken ${new Date(photo.capturedAt).toLocaleString()}` : undefined}
+          className="text-[10px] font-medium text-indigo-600 hover:underline dark:text-indigo-300"
+        >
+          📍 {photo.latitude!.toFixed(5)}, {photo.longitude!.toFixed(5)}
+          {photo.geoAccuracy != null ? ` ±${Math.round(photo.geoAccuracy)}m` : ''}
+        </a>
+      )}
+    </div>
+  );
 }
 
 const STEPS = [
@@ -192,7 +228,20 @@ const SnagItemDetailPage = () => {
   const [photoPreview, setPhotoPreview] = useState('');
   const [photoPath, setPhotoPath] = useState('');
   const [assignId, setAssignId] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [denageOpen, setDenageOpen] = useState(searchParams.get('denage') === '1');
+  const [photoGeo, setPhotoGeo] = useState<PhotoGeo | null>(null);
+  const geoFixRef = useRef<Promise<GeoFix> | null>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
+
+  const closeDenage = () => {
+    setDenageOpen(false);
+    if (searchParams.has('denage')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('denage');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -213,14 +262,27 @@ const SnagItemDetailPage = () => {
     void load();
   }, [load]);
 
+  const openCamera = () => {
+    geoFixRef.current = startGeoFix();
+    cameraRef.current?.click();
+  };
+
   const onPickPhoto = async (file: File | null) => {
     if (!file) return;
     setBusy(true);
     setError('');
     try {
-      const path = await uploadPhoto(file);
+      const stamped = await stampGeoPhoto(
+        file,
+        [item?.project?.name, item?.location?.name].filter(Boolean).join(' · '),
+        geoFixRef.current ?? undefined,
+      );
+      geoFixRef.current = null;
+      const path = await uploadPhoto(stamped.file);
       setPhotoPath(path);
-      setPhotoPreview(URL.createObjectURL(file));
+      setPhotoGeo(stamped.geo);
+      if (stamped.geoWarning) setError(`Photo saved without location: ${stamped.geoWarning}`);
+      setPhotoPreview(URL.createObjectURL(stamped.file));
     } catch (e: any) {
       setError(e?.response?.data?.error || 'Photo upload failed');
     } finally {
@@ -240,10 +302,13 @@ const SnagItemDetailPage = () => {
       await api.post(`/snag/items/${id}/proof`, {
         remarks: remarks.trim() || undefined,
         photoUrl: photoPath,
+        photoGeo: photoGeo || undefined,
       });
       setRemarks('');
       setPhotoPath('');
       setPhotoPreview('');
+      setPhotoGeo(null);
+      closeDenage();
       await load();
     } catch (err: any) {
       setError(err?.response?.data?.error || 'Denage submit failed');
@@ -275,6 +340,7 @@ const SnagItemDetailPage = () => {
     setBusy(true);
     try {
       await api.put(`/snag/items/${id}/assign`, { denagerId: assignId });
+      closeDenage();
       await load();
     } catch (err: any) {
       setError(err?.response?.data?.error || 'Assign failed');
@@ -307,7 +373,8 @@ const SnagItemDetailPage = () => {
   }
 
   const stage = stageOf(item.status);
-  const isAssignee = item.denagerId === me;
+  const isAssignee = !!item.denagerId && item.denagerId === me;
+  const inDenageStage = item.status === 'awaiting_denage' || item.status === 'clarification';
   const isApprover = item.approverId === me || item.createdById === me || isAdmin;
   const isCreator = item.createdById === me || isAdmin;
   const defectPhotos = (item.attachments || []).filter((a) => a.kind === 'defect');
@@ -373,9 +440,34 @@ const SnagItemDetailPage = () => {
           <div className="pb-5 pt-5">
             <SnagJourney stage={stage} />
 
-            <h1 className={`${detailPage.title} break-words leading-tight`}>{item.title}</h1>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <h1 className={`${detailPage.title} min-w-0 flex-1 break-words leading-tight`}>{item.title}</h1>
+              {inDenageStage && (isAssignee || isApprover) && (
+                <button
+                  type="button"
+                  onClick={() => setDenageOpen(true)}
+                  className={
+                    isAssignee
+                      ? 'inline-flex shrink-0 items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-amber-500/30 ring-1 ring-amber-600/20 transition hover:bg-amber-600 active:scale-[0.98]'
+                      : 'inline-flex shrink-0 items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-700/60 dark:bg-amber-900/20 dark:text-amber-200'
+                  }
+                >
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h1.5l1-2h9l1 2H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                    <circle cx="12" cy="13" r="3.5" />
+                  </svg>
+                  {isAssignee ? (item.status === 'clarification' ? 'Denage again' : 'Denage') : item.denagerId ? 'Reassign denager' : 'Assign denager'}
+                </button>
+              )}
+            </div>
 
-            <div className="mt-2 flex flex-wrap items-center gap-2">
+            {item.description && (
+              <p className="mt-2 max-w-[70ch] text-sm leading-relaxed text-slate-600 whitespace-pre-wrap dark:text-slate-300">
+                {item.description}
+              </p>
+            )}
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
                   statusBadgeStyles[item.status] ?? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
@@ -390,12 +482,6 @@ const SnagItemDetailPage = () => {
                 <span className="text-xs text-slate-400">· Waiting on {waitingOn}</span>
               )}
             </div>
-
-            {item.description && (
-              <p className="mt-3 max-w-[70ch] text-sm leading-relaxed text-slate-600 whitespace-pre-wrap dark:text-slate-300">
-                {item.description}
-              </p>
-            )}
 
             {error && (
               <div className="mt-4 rounded-lg border border-red-100 bg-red-50/80 px-3 py-2 text-sm text-rose-700 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-200">
@@ -430,11 +516,59 @@ const SnagItemDetailPage = () => {
               <div className="mt-5 space-y-3">
                 <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{actionTitle}</p>
 
-                {(item.status === 'awaiting_denage' || item.status === 'clarification') && (
-                  <>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Only the assigned denager can submit. Photo required — creates a verify task.
-                    </p>
+                {inDenageStage && (
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
+                    {isAssignee ? (
+                      <>
+                        Use the <span className="font-semibold text-amber-700 dark:text-amber-300">Denage</span> button next to the title to submit the fix with a photo.
+                      </>
+                    ) : (
+                      <>
+                        Waiting for denager:{' '}
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {item.denager?.name || 'unassigned'}
+                        </span>
+                      </>
+                    )}
+                  </p>
+                )}
+
+                {denageOpen && inDenageStage && (
+                  <div
+                    className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+                    onClick={closeDenage}
+                  >
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    className="max-h-[92vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-t-2xl bg-white p-5 shadow-2xl dark:bg-slate-900 sm:rounded-2xl"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                          {item.status === 'clarification' ? 'Clarify / denage again' : 'Denage'}
+                        </p>
+                        <h2 className="mt-0.5 break-words text-base font-semibold text-slate-900 dark:text-slate-100">{item.title}</h2>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                          {item.location?.name || ''} · Only the assigned denager can submit. Photo required — creates a verify task.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={closeDenage}
+                        aria-label="Close"
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                      >
+                        ✕
+                      </button>
+                    </div>
+
+                    {error && (
+                      <div className="rounded-lg border border-red-100 bg-red-50/80 px-3 py-2 text-sm text-rose-700 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-200">
+                        {error}
+                      </div>
+                    )}
 
                     {isApprover && (
                       <div className="flex flex-wrap items-end gap-2">
@@ -478,7 +612,7 @@ const SnagItemDetailPage = () => {
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => cameraRef.current?.click()}
+                          onClick={openCamera}
                           className="flex w-full items-center justify-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 px-4 py-10 text-sm font-medium text-slate-500 transition hover:border-indigo-300 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400 dark:hover:border-indigo-500/50 dark:hover:text-slate-200"
                         >
                           {photoPreview ? (
@@ -501,22 +635,21 @@ const SnagItemDetailPage = () => {
                         <button
                           type="submit"
                           disabled={busy || !photoPath}
-                          className={detailPage.btnPrimary}
+                          className="w-full rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-600 disabled:opacity-50"
                         >
-                          Submit denage
+                          {busy ? 'Submitting…' : 'Submit denage'}
                         </button>
                       </form>
                     ) : (
-                      !isAssignee && (
-                        <p className="text-sm text-slate-500 dark:text-slate-400">
-                          Waiting for denager:{' '}
-                          <span className="font-semibold text-slate-800 dark:text-slate-200">
-                            {item.denager?.name || 'unassigned'}
-                          </span>
-                        </p>
-                      )
+                      <p className="text-sm text-slate-500 dark:text-slate-400">
+                        Current denager:{' '}
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {item.denager?.name || 'unassigned'}
+                        </span>
+                      </p>
                     )}
-                  </>
+                  </div>
+                  </div>
                 )}
 
                 {item.status === 'awaiting_verify' && (
@@ -528,13 +661,12 @@ const SnagItemDetailPage = () => {
                         </p>
                         <div className="flex flex-wrap gap-2">
                           {(it.attachments || []).map((a) => (
-                            <a key={a.id} href={mediaUrl(a.url)} target="_blank" rel="noreferrer">
-                              <img
-                                src={mediaUrl(a.url)}
-                                alt="Proof"
-                                className="h-28 w-28 rounded-lg border border-slate-200 object-cover dark:border-slate-700"
-                              />
-                            </a>
+                            <GeoPhoto
+                              key={a.id}
+                              photo={a}
+                              alt="Proof"
+                              className="h-28 w-28 rounded-lg border border-slate-200 object-cover dark:border-slate-700"
+                            />
                           ))}
                         </div>
                       </div>
@@ -697,13 +829,12 @@ const SnagItemDetailPage = () => {
               <SectionLabel>Defect photo</SectionLabel>
               <div className="flex flex-wrap gap-2">
                 {defectPhotos.map((a) => (
-                  <a key={a.id} href={mediaUrl(a.url)} target="_blank" rel="noreferrer">
-                    <img
-                      src={mediaUrl(a.url)}
-                      alt="Snag"
-                      className="h-28 w-28 rounded-lg border border-slate-200 object-cover dark:border-slate-700"
-                    />
-                  </a>
+                  <GeoPhoto
+                    key={a.id}
+                    photo={a}
+                    alt="Snag"
+                    className="h-28 w-28 rounded-lg border border-slate-200 object-cover dark:border-slate-700"
+                  />
                 ))}
               </div>
             </div>
@@ -749,13 +880,12 @@ const SnagItemDetailPage = () => {
                         {(it.attachments || []).length > 0 && (
                           <div className="mt-2 flex flex-wrap gap-1.5">
                             {(it.attachments || []).map((a) => (
-                              <a key={a.id} href={mediaUrl(a.url)} target="_blank" rel="noreferrer">
-                                <img
-                                  src={mediaUrl(a.url)}
-                                  alt="proof"
-                                  className="h-14 w-14 rounded-md border border-slate-200 object-cover dark:border-slate-700"
-                                />
-                              </a>
+                              <GeoPhoto
+                                key={a.id}
+                                photo={a}
+                                alt="proof"
+                                className="h-14 w-14 rounded-md border border-slate-200 object-cover dark:border-slate-700"
+                              />
                             ))}
                           </div>
                         )}
