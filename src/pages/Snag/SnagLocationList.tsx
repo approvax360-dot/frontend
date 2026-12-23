@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import api from '../../services/api';
+import { confirmDelete } from '../../components/Common/confirmDelete';
 import { ENTITY_TYPES } from './SnagHeatMap';
 import type { SnagWorkfront } from './SnagWorkfrontManager';
 
@@ -90,7 +91,12 @@ const SnagLocationList = ({
   };
 
   const remove = async (l: Location) => {
-    if (!window.confirm(`Remove ${typeName(l.type).toLowerCase()} "${l.name}"?`)) return;
+    const confirmed = await confirmDelete({
+      title: `Remove ${typeName(l.type).toLowerCase()}`,
+      itemName: l.name,
+      actionLabel: 'Remove',
+    });
+    if (!confirmed) return;
     setBusyId(l.id);
     setError('');
     try {
@@ -99,7 +105,14 @@ const SnagLocationList = ({
       } catch (err: any) {
         const data = err?.response?.data;
         if (err?.response?.status === 409 && data?.needsForce) {
-          if (!window.confirm(`${data.error}\nThis deletes ${data.snags} snag(s) and closes their tasks.`)) return;
+          const force = await confirmDelete({
+            title: 'Remove with snags',
+            message: `${data.error}\nThis deletes ${data.snags} snag(s) and closes their tasks.`,
+            itemName: l.name,
+            confirmText: 'DELETE',
+            actionLabel: 'Delete all',
+          });
+          if (!force) return;
           await api.delete(`/snag/projects/${projectId}/locations/${l.id}`, { params: { force: 'true' } });
         } else {
           throw err;
@@ -114,7 +127,13 @@ const SnagLocationList = ({
   };
 
   const bulkDelete = async (ids: string[], label: string) => {
-    if (!ids.length || !window.confirm(`Delete ${label}?`)) return;
+    if (!ids.length) return;
+    const confirmed = await confirmDelete({
+      title: 'Delete locations',
+      itemName: label,
+      confirmText: 'DELETE',
+    });
+    if (!confirmed) return;
     setBulkBusy(true);
     setError('');
     try {
@@ -123,7 +142,14 @@ const SnagLocationList = ({
       } catch (err: any) {
         const data = err?.response?.data;
         if (err?.response?.status === 409 && data?.needsForce) {
-          if (!window.confirm(`${data.error}\nThis deletes ${data.snags} snag(s) and closes their tasks.`)) return;
+          const force = await confirmDelete({
+            title: 'Delete with snags',
+            message: `${data.error}\nThis deletes ${data.snags} snag(s) and closes their tasks.`,
+            itemName: label,
+            confirmText: 'DELETE',
+            actionLabel: 'Delete all',
+          });
+          if (!force) return;
           await api.post(`/snag/projects/${projectId}/locations/bulk-delete`, { ids, force: true });
         } else {
           throw err;

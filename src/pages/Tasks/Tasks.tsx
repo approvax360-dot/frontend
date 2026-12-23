@@ -29,6 +29,7 @@ import { useNavigate } from 'react-router-dom';
 import { Task, TaskStatus, TaskPriority, TaskCategory, ChecklistItem } from '../../types';
 import { apiService } from '../../services/api';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
+import { confirmDelete } from '../../components/Common/confirmDelete';
 
 const Tasks: React.FC = () => {
   const navigate = useNavigate();
@@ -77,7 +78,7 @@ const Tasks: React.FC = () => {
   };
 
   const handleDeleteTask = async (taskId: string) => {
-    if (window.confirm('Are you sure you want to delete this task?')) {
+    if (await confirmDelete({ title: 'Delete task', message: 'All of its subtasks will also be deleted permanently.' })) {
       try {
         await apiService.deleteTask(parseInt(taskId));
         // Refresh the tasks list

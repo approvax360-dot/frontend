@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
+import { confirmDelete } from '../../components/Common/confirmDelete';
 import { useAuth } from '../../contexts/AuthContext';
 import PcsProjectNav from '../../pcs/components/PcsProjectNav';
 import SnagLocationImportPanel from './SnagLocationImportPanel';
@@ -380,7 +381,7 @@ const SnagProjectDetailPage = () => {
   const [photoPath, setPhotoPath] = useState('');
   const [photoPreview, setPhotoPreview] = useState('');
   const [photoGeo, setPhotoGeo] = useState<PhotoGeo | null>(null);
-  const geoFixRef = useRef<Promise<GeoFix> | null>(null);
+  const geoFixRef = useRef<Promise<GeoFix | null> | null>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
 
   // setup locations
@@ -745,7 +746,12 @@ const SnagProjectDetailPage = () => {
   };
 
   const deleteSnag = async (id: string, title: string) => {
-    if (!window.confirm(`Delete snag “${title}”?`)) return;
+    const confirmed = await confirmDelete({
+      title: 'Delete snag',
+      message: 'The snag, its photos and its open tasks will be removed.',
+      itemName: title,
+    });
+    if (!confirmed) return;
     setBusy(true);
     try {
       await api.delete(`/snag/items/${id}`);

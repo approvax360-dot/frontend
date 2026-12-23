@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../services/api';
+import { confirmDelete } from '../Common/confirmDelete';
 
 interface Department {
   id: string;
@@ -104,7 +105,7 @@ const DepartmentManager = () => {
       return;
     }
     
-    if (!window.confirm(`Are you sure you want to delete "${department?.name}"? This action cannot be undone.`)) return;
+    if (!(await confirmDelete({ title: 'Delete department', message: 'This action cannot be undone.', itemName: department?.name }))) return;
     
     try {
       setError(null);

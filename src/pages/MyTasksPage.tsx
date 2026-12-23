@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { format, isPast, isToday, isTomorrow, parseISO, differenceInDays, format as formatDate } from 'date-fns';
 import api from '../services/api';
 import ModernCalendar from '../components/shared/ModernCalendar';
+import { confirmDelete } from '../components/Common/confirmDelete';
 
 interface PersonalTask {
   id: string;
@@ -224,7 +225,7 @@ const MyTasksPage: React.FC = () => {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Are you sure you want to delete this task?')) return;
+    if (!(await confirmDelete({ title: 'Delete task', message: 'All of its subtasks will also be deleted permanently.' }))) return;
     
     setDeletingId(id);
     try {

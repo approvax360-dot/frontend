@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { PlanningUnitTreeNode, PlanningUnitType } from '../types';
 import { cn } from '../../lib/cn';
 import PlanningUnitFormDialog from './PlanningUnitFormDialog';
+import { confirmDelete } from '../../components/Common/confirmDelete';
 
 const STATUS_STYLES: Record<string, string> = {
   planned: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
@@ -205,7 +206,7 @@ export default function PlanningUnitTree({
   };
 
   const handleDelete = async (node: PlanningUnitTreeNode) => {
-    if (!window.confirm(`Delete Planning Unit "${node.name}"?`)) return;
+    if (!(await confirmDelete({ title: 'Delete planning unit', itemName: node.name }))) return;
     await onDelete(node.id);
     if (selectedId === node.id) onSelect(null);
   };

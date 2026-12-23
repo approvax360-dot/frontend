@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 interface DeleteConfirmationModalProps {
@@ -24,6 +25,14 @@ const DeleteConfirmationModal = ({
   impactInfo,
   isDeleting = false,
 }: DeleteConfirmationModalProps) => {
+  const [typed, setTyped] = useState('');
+  const expected = itemName.trim().length > 0 && itemName.trim().length <= 60 ? itemName.trim() : 'DELETE';
+  const matches = typed.trim() === expected;
+
+  useEffect(() => {
+    if (isOpen) setTyped('');
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   return createPortal(
@@ -76,6 +85,27 @@ const DeleteConfirmationModal = ({
             <p className="mt-4 text-sm font-medium text-rose-600 dark:text-rose-400">
               This action cannot be undone.
             </p>
+            <label className="mt-4 block text-sm text-slate-700 dark:text-slate-300">
+              To confirm, type{' '}
+              <span className="rounded bg-slate-100 px-1 font-mono font-semibold text-slate-900 dark:bg-slate-700 dark:text-slate-100">
+                {expected}
+              </span>{' '}
+              below
+              <input
+                autoFocus
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                onPaste={(e) => e.preventDefault()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && matches && !isDeleting) onConfirm();
+                  if (e.key === 'Escape' && !isDeleting) onClose();
+                }}
+                disabled={isDeleting}
+                autoComplete="off"
+                spellCheck={false}
+                className="mt-2 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-rose-500 focus:outline-none focus:ring-1 focus:ring-rose-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+              />
+            </label>
           </div>
         </div>
 
@@ -91,7 +121,7 @@ const DeleteConfirmationModal = ({
           <button
             type="button"
             onClick={onConfirm}
-            disabled={isDeleting}
+            disabled={isDeleting || !matches}
             className="flex-1 rounded-md bg-rose-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-rose-500 dark:hover:bg-rose-600"
           >
             {isDeleting ? 'Deleting...' : 'Delete'}

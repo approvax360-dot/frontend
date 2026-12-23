@@ -23,6 +23,7 @@ import {
   getAttachmentDownloadUrl,
   getAttachmentViewUrl,
 } from '../utils/attachmentUrl';
+import { confirmDelete } from '../components/Common/confirmDelete';
 
 interface Attachment {
   id: string;
@@ -324,7 +325,7 @@ const SubtaskDetailPage: React.FC = () => {
 
   const handleAttachmentDelete = async (attachmentId: string) => {
     if (!id) return;
-    if (!confirm('Remove this attachment?')) return;
+    if (!(await confirmDelete({ title: 'Remove attachment', mode: 'hold', actionLabel: 'Remove' }))) return;
 
     try {
       await subtaskAPI.deleteAttachment(id, attachmentId);

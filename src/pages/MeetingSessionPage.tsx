@@ -32,6 +32,7 @@ import {
   type ParkingLotItem,
   type SessionEvent,
 } from '../utils/meetingSessionState';
+import { confirmDelete } from '../components/Common/confirmDelete';
 
 interface User {
   id: string;
@@ -370,7 +371,7 @@ export default function MeetingSessionPage() {
 
   const deleteAction = useCallback(
     async (actionId: string) => {
-      if (!window.confirm('Remove this action item?')) return;
+      if (!(await confirmDelete({ title: 'Remove action item', mode: 'hold', actionLabel: 'Remove' }))) return;
       try {
         await api.delete(`/documents/session-actions/${actionId}`);
         setDocument((prev) =>

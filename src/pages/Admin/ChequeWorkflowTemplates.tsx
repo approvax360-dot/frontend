@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
+import { confirmDelete } from '../../components/Common/confirmDelete';
 
 interface WorkflowStage {
   id?: number;
@@ -184,7 +185,7 @@ const ChequeWorkflowTemplates: React.FC = () => {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this workflow template?')) return;
+    if (!(await confirmDelete({ title: 'Delete workflow template' }))) return;
 
     try {
       await api.delete(`/workflow-templates/${id}`);

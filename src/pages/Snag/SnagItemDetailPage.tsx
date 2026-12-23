@@ -231,7 +231,7 @@ const SnagItemDetailPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [denageOpen, setDenageOpen] = useState(searchParams.get('denage') === '1');
   const [photoGeo, setPhotoGeo] = useState<PhotoGeo | null>(null);
-  const geoFixRef = useRef<Promise<GeoFix> | null>(null);
+  const geoFixRef = useRef<Promise<GeoFix | null> | null>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
 
   const closeDenage = () => {

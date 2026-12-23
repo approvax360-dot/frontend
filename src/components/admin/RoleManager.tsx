@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../services/api';
+import { confirmDelete } from '../Common/confirmDelete';
 
 interface RoleStat {
   role: string;
@@ -71,19 +72,15 @@ const RoleManager = () => {
     }
 
     const count = getRoleCount(role);
-    if (count > 0) {
-      if (
-        !window.confirm(
-          `This role is assigned to ${count} user(s). Deleting will require reassigning these users. Are you sure you want to continue?`
-        )
-      ) {
-        return;
-      }
-    } else {
-      if (!window.confirm(`Are you sure you want to delete the role "${role}"?`)) {
-        return;
-      }
-    }
+    const confirmed = await confirmDelete({
+      title: 'Delete role',
+      message:
+        count > 0
+          ? `This role is assigned to ${count} user(s). Deleting will require reassigning these users.`
+          : undefined,
+      itemName: role,
+    });
+    if (!confirmed) return;
 
     try {
       setError(null);

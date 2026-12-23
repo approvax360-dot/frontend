@@ -25,9 +25,40 @@ function getPosition(options: PositionOptions): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, options));
 }
 
+/** WhatsApp / Gmail / Instagram / Android WebView in-app browsers usually refuse location outright. */
+function isInAppBrowser(): boolean {
+  const ua = navigator.userAgent || '';
+  return /; wv\)|FBAN|FBAV|Instagram|Line\/|WhatsApp|GSA\/|MicroMessenger|Teams/i.test(ua);
+}
+
+async function siteLocationState(): Promise<PermissionState | null> {
+  try {
+    const status = await navigator.permissions?.query({ name: 'geolocation' as PermissionName });
+    return status?.state ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function deniedReason(): Promise<string> {
+  if (isInAppBrowser()) {
+    return 'This in-app browser blocks location — open the link in Chrome or Safari (⋮ menu → Open in browser).';
+  }
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const state = await siteLocationState();
+  if (state === 'granted' || state === 'prompt') {
+    // The site is allowed, so the phone is refusing the browser app itself.
+    return ios
+      ? 'Allow location for the browser: iPhone Settings → Privacy & Security → Location Services → Safari Websites → While Using.'
+      : 'Allow location for the browser app: phone Settings → Apps → Chrome → Permissions → Location → Allow, then reload this page.';
+  }
+  return ios
+    ? 'Location is blocked for this site: tap "aA" in the address bar → Website Settings → Location → Allow, then reload.'
+    : 'Location is blocked for this site: tap the lock icon by the address → Permissions → Location → Allow (or Reset permission), then reload.';
+}
+
 function geoReason(err: unknown): string {
   const code = (err as GeolocationPositionError | undefined)?.code;
-  if (code === 1) return 'Location permission is blocked for this site — allow Location in the browser site settings.';
   if (code === 2) return 'Phone location (GPS) is off or unavailable — turn on Location and try again.';
   if (code === 3) return 'Could not get a location fix in time — try again near a window or in the open.';
   return 'Location could not be read on this device.';
@@ -47,10 +78,11 @@ async function currentPosition(): Promise<GeoFix> {
   try {
     return { position: await getPosition({ enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 }) };
   } catch (err) {
-    if ((err as GeolocationPositionError)?.code === 1) return { position: null, reason: geoReason(err) };
+    if ((err as GeolocationPositionError)?.code === 1) return { position: null, reason: await deniedReason() };
     try {
       return { position: await getPosition({ enableHighAccuracy: false, timeout: 8_000, maximumAge: 5 * 60_000 }) };
     } catch (err2) {
+      if ((err2 as GeolocationPositionError)?.code === 1) return { position: null, reason: await deniedReason() };
       return { position: null, reason: geoReason(err2) };
     }
   }
@@ -83,15 +115,13 @@ async function loadImage(file: File): Promise<CanvasImageSource & { width: numbe
 export async function stampGeoPhoto(
   file: File,
   label?: string,
-  earlyFix?: Promise<GeoFix>,
+  earlyFix?: Promise<GeoFix | null>,
 ): Promise<{ file: File; geo: PhotoGeo; geoWarning?: string }> {
   const capturedAt = new Date();
-  // The early fix (started on the camera tap) often dies while the camera app has the page
-  // in the background, so ask again now that the page is visible.
-  let fix = earlyFix ? await earlyFix : await currentPosition();
-  if (!fix.position && earlyFix && window.isSecureContext && 'geolocation' in navigator) {
-    fix = await currentPosition();
-  }
+  // The early fix often dies while the camera app has the page in the background,
+  // so ask again now that the page is visible (this is also where a first-time prompt shows).
+  let fix = earlyFix ? await earlyFix : null;
+  if (!fix?.position) fix = await currentPosition();
   const pos = fix.position;
   const geoWarning = pos ? undefined : fix.reason;
   const geo: PhotoGeo = { capturedAt: capturedAt.toISOString() };
@@ -145,5 +175,12 @@ export async function stampGeoPhoto(
   }
 }
 
-/** Start the GPS fix early (e.g. when the camera button is tapped) so it is ready with the shot. */
-export const startGeoFix = currentPosition;
+/**
+ * Start the GPS fix on the camera tap so it is ready with the shot — but only when location
+ * is already allowed. A first-time prompt raised while the camera opens gets hidden behind it,
+ * Chrome counts that as dismissed and, after a few, auto-blocks the site.
+ */
+export async function startGeoFix(): Promise<GeoFix | null> {
+  if (!window.isSecureContext || !('geolocation' in navigator)) return null;
+  return (await siteLocationState()) === 'granted' ? currentPosition() : null;
+}

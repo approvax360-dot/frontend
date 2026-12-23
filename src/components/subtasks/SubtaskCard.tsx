@@ -6,6 +6,7 @@ import { SubtaskReviewBadge } from './SubtaskReviewBadge';
 import { format } from 'date-fns';
 import { DEFAULT_WORKING_DAYS_SETTINGS, OrganizationWorkingDaysSettings } from '../../utils/workingDaysCalculator';
 import { buildSubtaskPlanningMetrics, delayAttributionLabel, SubtaskPlanningMetrics } from '../../utils/subtaskPlanningMetrics';
+import { confirmDelete } from '../Common/confirmDelete';
 
 interface SubtaskCardProps {
   subtask: Subtask;
@@ -47,10 +48,10 @@ const SubtaskCard: React.FC<SubtaskCardProps> = ({
     return 'text-slate-500 dark:text-slate-400';
   };
 
-  const handleDelete = (e: React.MouseEvent) => {
+  const handleDelete = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (onDelete && confirm('Delete this subtask? This action cannot be undone.')) {
+    if (onDelete && (await confirmDelete({ title: 'Delete subtask', message: 'This action cannot be undone.', itemName: subtask.title }))) {
       onDelete(subtask.id);
     }
   };

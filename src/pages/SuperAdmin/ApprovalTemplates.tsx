@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import api from '../../services/api';
 import { createPortal } from 'react-dom';
+import { confirmDelete } from '../../components/Common/confirmDelete';
 
 interface ApprovalTemplate {
   id: string;
@@ -68,7 +69,7 @@ const ApprovalTemplates = () => {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this template?')) return;
+    if (!(await confirmDelete({ title: 'Delete approval template' }))) return;
 
     try {
       await api.delete(`/admin/templates/${id}`);
