@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useProjectStore } from '../../stores/projectStore';
 import { useAuth } from '../../contexts/AuthContext';
@@ -28,7 +28,7 @@ export default function PcsHubPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin' || !!user?.isSuperAdmin;
-  const { projects, fetchProjects } = useProjectStore();
+  const { projects } = useProjectStore();
 
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
@@ -38,9 +38,26 @@ export default function PcsHubPage() {
   const [snagProjects, setSnagProjects] = useState<SnagProjectRow[]>([]);
   const [workspaces, setWorkspaces] = useState<WorkspaceRow[]>([]);
 
+  const [workspacesLoading, setWorkspacesLoading] = useState(false);
+  const workspacesLoadedRef = useRef(false);
+
+  const loadWorkspaces = async () => {
+    setWorkspacesLoading(true);
+    try {
+      const el = await api.get('/snag/eligible-projects');
+      setWorkspaces(Array.isArray(el.data) ? el.data : []);
+      workspacesLoadedRef.current = true;
+    } catch (e: any) {
+      setError(e?.response?.data?.error || 'Failed to load workspaces');
+    } finally {
+      setWorkspacesLoading(false);
+    }
+  };
+
   const openAddModal = () => {
     setQuery('');
     setAddOpen(true);
+    if (!workspacesLoadedRef.current) void loadWorkspaces();
   };
 
   const closeAddModal = () => {
@@ -53,13 +70,9 @@ export default function PcsHubPage() {
     setLoading(true);
     setError('');
     try {
-      await fetchProjects(false);
       const { data } = await api.get('/snag/projects');
       setSnagProjects(Array.isArray(data) ? data : []);
-      if (isAdmin) {
-        const el = await api.get('/snag/eligible-projects');
-        setWorkspaces(Array.isArray(el.data) ? el.data : []);
-      }
+      if (workspacesLoadedRef.current) workspacesLoadedRef.current = false;
     } catch (e: any) {
       setError(e?.response?.data?.error || 'Failed to load projects');
     } finally {
@@ -166,7 +179,7 @@ export default function PcsHubPage() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              {loading ? (
+              {loading || workspacesLoading ? (
                 <p className="mt-3 text-sm text-ink-caption">Loading workspaces…</p>
               ) : availableWorkspaces.length === 0 ? (
                 <p className="mt-3 text-sm text-ink-secondary">
