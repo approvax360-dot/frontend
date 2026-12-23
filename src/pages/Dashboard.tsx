@@ -69,7 +69,7 @@ const Dashboard = () => {
           <div className="bg-white p-4 rounded-lg shadow">
             <div className="text-sm text-gray-500">Overdue</div>
             <div className="text-2xl font-bold text-red-600">
-              {stats?.overdueTasks?.length || 0}
+              {stats?.overdueCount ?? stats?.overdueTasks?.length ?? 0}
             </div>
           </div>
         </div>

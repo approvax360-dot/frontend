@@ -41,10 +41,13 @@ const AppShell = ({ header, sidebar, children }: AppShellProps) => {
       .substring(0, 2);
   };
 
+  const isControlTower = location.pathname.startsWith('/workspace/executive');
+
   const isFullBleedWorkspace =
-    location.pathname === '/workspace' ||
-    location.pathname.startsWith('/workspace/') ||
-    location.pathname.startsWith('/notes');
+    !isControlTower &&
+    (location.pathname === '/workspace' ||
+      location.pathname.startsWith('/workspace/') ||
+      location.pathname.startsWith('/notes'));
 
   const onWorkspace =
     location.pathname === '/workspace' ||
