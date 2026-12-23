@@ -76,6 +76,9 @@ export const EventStreamProvider: React.FC<{ children: ReactNode }> = ({
   const listenersRef = useRef<Set<EventListener>>(new Set());
   const dashboardTimerRef = useRef<number | null>(null);
   const taskTimerRef = useRef<number | null>(null);
+  const unreadTimerRef = useRef<number | null>(null);
+  const backgroundQueueRef = useRef<Map<string, SseEventEnvelope>>(new Map());
+  const backgroundTimerRef = useRef<number | null>(null);
 
   const subscribe = useCallback((listener: EventListener) => {
     listenersRef.current.add(listener);
@@ -130,7 +133,12 @@ export const EventStreamProvider: React.FC<{ children: ReactNode }> = ({
         queryClient.invalidateQueries(['personal-tasks']);
       } else if (evt.type === 'notification.created' || evt.type === 'notification.read') {
         queryClient.invalidateQueries(['notifications']);
-        void useNotificationStore.getState().fetchUnreadCount();
+        if (!unreadTimerRef.current) {
+          unreadTimerRef.current = window.setTimeout(() => {
+            unreadTimerRef.current = null;
+            void useNotificationStore.getState().fetchUnreadCount();
+          }, 1_000);
+        }
       } else if (evt.type === 'dashboard.refresh') {
         // Debounce dashboard invalidation to 10s so bursts don't hammer analytics endpoints
         if (!dashboardTimerRef.current) {
@@ -153,6 +161,27 @@ export const EventStreamProvider: React.FC<{ children: ReactNode }> = ({
       });
     },
     [queryClient],
+  );
+
+  // Org-wide "someone else changed something" events: each client waits a random
+  // 2–8s and applies them as one batch, so the whole org doesn't refetch at once.
+  const dispatchEvent = useCallback(
+    (evt: SseEventEnvelope) => {
+      if (!evt.meta?.background) {
+        handleEvent(evt);
+        return;
+      }
+      backgroundQueueRef.current.set(`${evt.type}:${evt.entityId ?? ''}`, evt);
+      if (backgroundTimerRef.current) return;
+      const delay = 2_000 + Math.floor(Math.random() * 6_000);
+      backgroundTimerRef.current = window.setTimeout(() => {
+        backgroundTimerRef.current = null;
+        const batch = [...backgroundQueueRef.current.values()];
+        backgroundQueueRef.current.clear();
+        batch.forEach(handleEvent);
+      }, delay);
+    },
+    [handleEvent],
   );
 
   useEffect(() => {
@@ -209,7 +238,7 @@ export const EventStreamProvider: React.FC<{ children: ReactNode }> = ({
             if (!msg.data) return;
             try {
               const parsed = JSON.parse(msg.data) as SseEventEnvelope;
-              handleEvent(parsed);
+              dispatchEvent(parsed);
             } catch {
               // ignore malformed event payload
             }
@@ -233,10 +262,15 @@ export const EventStreamProvider: React.FC<{ children: ReactNode }> = ({
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       if (dashboardTimerRef.current) window.clearTimeout(dashboardTimerRef.current);
       if (taskTimerRef.current) window.clearTimeout(taskTimerRef.current);
+      if (unreadTimerRef.current) window.clearTimeout(unreadTimerRef.current);
+      unreadTimerRef.current = null;
+      if (backgroundTimerRef.current) window.clearTimeout(backgroundTimerRef.current);
+      backgroundTimerRef.current = null;
+      backgroundQueueRef.current.clear();
       closeSource();
       setIsConnected(false);
     };
-  }, [isAuthenticated, user?.id, handleEvent]);
+  }, [isAuthenticated, user?.id, dispatchEvent]);
 
   return (
     <EventStreamContext.Provider value={{ isConnected, lastEvent, subscribe }}>

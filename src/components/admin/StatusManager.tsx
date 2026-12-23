@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../services/api';
+import { confirmDelete } from '../Common/confirmDelete';
 
 export interface StatusItem {
   id: string;
@@ -83,7 +84,7 @@ const StatusManager = () => {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Delete this status? Existing tasks may be affected.')) return;
+    if (!(await confirmDelete({ title: 'Delete status', message: 'Existing tasks may be affected.' }))) return;
     try {
       await api.delete(`/settings/statuses/${id}`);
       await fetchStatuses();

@@ -1,6 +1,7 @@
 import { useMemo, useState, useRef, useEffect } from 'react';
 import { format } from 'date-fns';
 import api from '../services/api';
+import { confirmDelete } from './Common/confirmDelete';
 
 interface User {
   id: string;
@@ -294,7 +295,7 @@ export default function CommentsPanel({
 
   const handleDelete = async (commentId: string) => {
     if (!onDeleteComment) return;
-    if (!window.confirm('Delete this comment? This cannot be undone.')) return;
+    if (!(await confirmDelete({ title: 'Delete comment', mode: 'hold' }))) return;
     setBusyCommentId(commentId);
     try {
       await onDeleteComment(commentId);

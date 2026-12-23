@@ -12,6 +12,7 @@ import {
 import type { WorkPackageLibrary } from '../types';
 import { LIBRARY_STATUS_LABELS } from '../types';
 import { cn } from '../../lib/cn';
+import { confirmDelete } from '../../components/Common/confirmDelete';
 
 export default function PcsWorkPackageLibraryPage() {
   const { data: library = [], isLoading } = useWorkPackageLibrary();
@@ -35,7 +36,7 @@ export default function PcsWorkPackageLibraryPage() {
 
   const handleDelete = async (pkg: WorkPackageLibrary) => {
     setDeleteError(null);
-    if (!window.confirm(`Delete template "${pkg.name}"? This cannot be undone.`)) return;
+    if (!(await confirmDelete({ title: 'Delete template', message: 'This cannot be undone.', itemName: pkg.name }))) return;
     try {
       await deletePkg.mutateAsync(pkg.id);
     } catch (err) {

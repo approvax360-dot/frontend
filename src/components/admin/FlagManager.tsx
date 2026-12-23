@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../services/api';
+import { confirmDelete } from '../Common/confirmDelete';
 
 export interface FlagItem {
   id: string;
@@ -83,7 +84,7 @@ const FlagManager = () => {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Delete this flag? Existing tasks may be affected.')) return;
+    if (!(await confirmDelete({ title: 'Delete flag', message: 'Existing tasks may be affected.' }))) return;
     try {
       await api.delete(`/settings/flags/${id}`);
       await fetchFlags();

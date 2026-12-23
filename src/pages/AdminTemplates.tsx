@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../services/api';
 import { ApprovalTemplate } from '../types';
+import { confirmDelete } from '../components/Common/confirmDelete';
 
 const AdminTemplates = () => {
   const [templates, setTemplates] = useState<ApprovalTemplate[]>([]);
@@ -44,7 +45,7 @@ const AdminTemplates = () => {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this template? This action cannot be undone.')) return;
+    if (!(await confirmDelete({ title: 'Delete template', message: 'This action cannot be undone.' }))) return;
 
     try {
       await api.delete(`/admin/templates/${id}`);

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import api from '../../services/api';
 import { createPortal } from 'react-dom';
+import { confirmDelete } from '../../components/Common/confirmDelete';
 
 interface SubscriptionPlan {
   id: string;
@@ -61,7 +62,7 @@ const SubscriptionPlans = () => {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this plan?')) return;
+    if (!(await confirmDelete({ title: 'Delete subscription plan' }))) return;
 
     try {
       await api.delete(`/super-admin/subscription-plans/${id}`);

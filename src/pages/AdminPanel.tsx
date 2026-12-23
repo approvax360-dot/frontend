@@ -21,6 +21,7 @@ import {
   createEmptyUserPayload,
   useAdminUsers,
 } from '../hooks/useAdminUsers';
+import { confirmDelete } from '../components/Common/confirmDelete';
 
 type OrgAdminSettingsState = {
   allowBackDatedEntries: boolean;
@@ -122,7 +123,7 @@ const AdminPanel = () => {
   };
 
   const handleDeleteUser = async (userId: string) => {
-    if (!window.confirm('Are you sure you want to delete this user?')) return;
+    if (!(await confirmDelete({ title: 'Delete user', message: 'This user will lose access permanently.' }))) return;
     try {
       await deleteUser(userId);
       alert('User deleted successfully!');

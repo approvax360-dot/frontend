@@ -11,6 +11,7 @@ import { useNotesList } from '../../hooks/useNotesList';
 import type { Note, NoteItem, NotePerson } from '../../types/notes';
 import { createBlankItem } from '../../utils/notes';
 import { useAuth } from '../../contexts/AuthContext';
+import { confirmDelete } from '../../components/Common/confirmDelete';
 
 interface ProjectOption {
   id: string;
@@ -223,7 +224,8 @@ export default function NotesWorkspacePage() {
   };
 
   const handleDelete = async () => {
-    if (!id || !isOwner || !window.confirm('Delete this note?')) return;
+    if (!id || !isOwner) return;
+    if (!(await confirmDelete({ title: 'Delete note' }))) return;
     try {
       await api.notes.delete(id);
       removeNote(id);

@@ -1,4 +1,4 @@
-﻿import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { format, formatDistanceToNowStrict } from 'date-fns';
 import { useQueryClient } from 'react-query';
@@ -36,6 +36,7 @@ import DependencyGraphView from '../components/subtasks/DependencyGraphView';
 import DependencyGanttView from '../components/subtasks/DependencyGanttView';
 import { DEFAULT_WORKING_DAYS_SETTINGS, OrganizationWorkingDaysSettings } from '../utils/workingDaysCalculator';
 import { buildSubtaskPlanningMetrics, buildPlanningMetricsMap, delayAttributionLabel } from '../utils/subtaskPlanningMetrics';
+import { confirmDelete } from '../components/Common/confirmDelete';
 
 interface TaskUser {
   id: string;
@@ -1551,7 +1552,7 @@ const TaskDetailNew = () => {
 
   const handleAttachmentDelete = async (attachmentId: string) => {
     if (!id) return;
-    if (!confirm('Remove this attachment?')) return;
+    if (!(await confirmDelete({ title: 'Remove attachment', mode: 'hold', actionLabel: 'Remove' }))) return;
     try {
       await api.delete(`/tasks/${id}/attachments/${attachmentId}`);
       await Promise.all([fetchAttachments(), fetchTimeline()]);

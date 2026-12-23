@@ -24,6 +24,7 @@ import { isTaskSummaryV2Enabled, formatDueDateDisplay } from '../../utils/taskSu
 import { mapTaskSummaryToRow } from '../../utils/mapTaskSummaryToRow';
 import api from '../../services/api';
 import subtaskAPI from '../../services/subtaskApi';
+import { confirmDelete } from '../Common/confirmDelete';
 import type { TaskFlag } from '../../types/task';
 import ModernCalendar from '../shared/ModernCalendar';
 import { cn } from '../../lib/cn';
@@ -1308,7 +1309,13 @@ const TasksTableView = () => {
       enqueueSnackbar('You cannot delete the selected tasks', { variant: 'warning' });
       return;
     }
-    if (!window.confirm(`Delete ${deletable.length} task(s) permanently? Their subtasks will also be deleted.`)) return;
+    const confirmed = await confirmDelete({
+      title: `Delete ${deletable.length} task${deletable.length === 1 ? '' : 's'}`,
+      message: 'Their subtasks will also be deleted permanently.',
+      itemName: deletable.length === 1 ? deletable[0].title : `${deletable.length} selected tasks`,
+      confirmText: deletable.length === 1 ? undefined : `delete ${deletable.length} tasks`,
+    });
+    if (!confirmed) return;
     setBulkBusy(true);
     const results = await Promise.allSettled(deletable.map((t) => api.delete(`/tasks/${t.id}`)));
     const ok = results.filter((r) => r.status === 'fulfilled').length;
@@ -1416,8 +1423,13 @@ const TasksTableView = () => {
     }
   };
 
-  const deleteTask = async (taskId: string) => {
-    if (!window.confirm('Delete this task permanently? All of its subtasks will also be deleted.')) return;
+  const deleteTask = async (taskId: string, title?: string) => {
+    const confirmed = await confirmDelete({
+      title: 'Delete task',
+      message: 'All of its subtasks will also be deleted permanently.',
+      itemName: title,
+    });
+    if (!confirmed) return;
     try {
       await api.delete(`/tasks/${taskId}`);
       // Invalidate tasks cache to refetch fresh data
@@ -1751,7 +1763,7 @@ const TasksTableView = () => {
               {!task.isSubtask && (task.canDelete ?? canDelete) && (
                 <button
                   type="button"
-                  onClick={() => deleteTask(task.id)}
+                  onClick={() => deleteTask(task.id, task.title)}
                   disabled={!!busy}
                   className={cn(
                     'rounded-full border border-rose-600/40 bg-rose-500/10 p-2 text-rose-300 transition hover:border-rose-400 hover:bg-rose-500/20 focus:outline-none focus:ring-2 focus:ring-rose-400/70',

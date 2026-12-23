@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { format } from 'date-fns';
 import api from '../../../services/api';
 import { useAuth } from '../../../contexts/AuthContext';
+import { confirmDelete } from '../../Common/confirmDelete';
 
 interface Permission {
   id: string;
@@ -124,7 +125,7 @@ const ViewPermissionsModal: React.FC<ViewPermissionsModalProps> = ({
       return;
     }
 
-    if (!confirm('Are you sure you want to revoke access for this user?')) {
+    if (!(await confirmDelete({ title: 'Revoke access', message: 'This user will lose access.', mode: 'hold', actionLabel: 'Revoke' }))) {
       return;
     }
 

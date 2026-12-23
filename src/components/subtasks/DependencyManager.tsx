@@ -4,6 +4,7 @@ import { useToast } from '../../hooks/useToast';
 import DependencyGraphView from './DependencyGraphView';
 import DependencyGanttView from './DependencyGanttView';
 import { useNavigate } from 'react-router-dom';
+import { confirmDelete } from '../Common/confirmDelete';
 
 interface DependencyManagerProps {
   subtask: Subtask;
@@ -104,7 +105,7 @@ const DependencyManager: React.FC<DependencyManagerProps> = ({
   };
 
   const handleRemoveDependency = async (dependencyId: string) => {
-    if (!confirm('Are you sure you want to remove this dependency?')) return;
+    if (!(await confirmDelete({ title: 'Remove dependency', mode: 'hold', actionLabel: 'Remove' }))) return;
     
     try {
       await subtaskAPI.removeDependency(subtask.id, dependencyId);

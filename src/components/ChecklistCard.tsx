@@ -3,6 +3,7 @@ import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import SearchableUserSelect from './SearchableUserSelect';
 import { format } from 'date-fns';
+import { confirmDelete } from './Common/confirmDelete';
 
 interface ChecklistItem {
   id: string;
@@ -166,7 +167,7 @@ const ChecklistCard = ({
     if (!item) return;
     if (!item.userId || item.userId !== user?.id) { alert('Only the creator can delete checklist items'); return; }
     if (hasBeenForwarded) { alert('Cannot delete: task has been forwarded'); return; }
-    if (!confirm('Delete this checklist item?')) return;
+    if (!(await confirmDelete({ title: 'Delete checklist item', mode: 'hold' }))) return;
     try {
       await api.delete(`/tasks/${taskId}/checklist/${itemId}`);
       setItems(items.filter(i => i.id !== itemId));

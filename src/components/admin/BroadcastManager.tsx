@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../../services/api';
+import { confirmDelete } from '../Common/confirmDelete';
 
 interface Broadcast {
   id: string;
@@ -226,7 +227,7 @@ const BroadcastManager = () => {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Are you sure you want to delete this broadcast message?')) return;
+    if (!(await confirmDelete({ title: 'Delete broadcast message' }))) return;
 
     try {
       await api.delete(`/broadcasts/${id}`);

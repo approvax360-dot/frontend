@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../../services/api';
+import { confirmDelete } from '../../components/Common/confirmDelete';
 
 type SectionKey =
   | 'new_yesterday'
@@ -231,7 +232,8 @@ const MailPackagesPage = () => {
   };
 
   const removePackage = async (pkg: MailPackage) => {
-    if (!window.confirm(`Delete package "${pkg.name}"?`)) return;
+    const confirmed = await confirmDelete({ title: 'Delete mail package', itemName: pkg.name });
+    if (!confirmed) return;
     try {
       await api.delete(`/mail-packages/${pkg.id}`);
       setSelectedId('');

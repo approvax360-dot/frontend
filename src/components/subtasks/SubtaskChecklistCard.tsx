@@ -3,6 +3,7 @@ import subtaskAPI from '../../services/subtaskApi';
 import { useAuth } from '../../contexts/AuthContext';
 import SearchableUserSelect from '../SearchableUserSelect';
 import { format } from 'date-fns';
+import { confirmDelete } from '../Common/confirmDelete';
 
 interface SubtaskChecklistItem {
   id: string;
@@ -146,7 +147,7 @@ const SubtaskChecklistCard = ({
       return;
     }
 
-    if (!confirm('Are you sure you want to delete this checklist item?')) return;
+    if (!(await confirmDelete({ title: 'Delete checklist item', mode: 'hold' }))) return;
 
     try {
       await subtaskAPI.deleteChecklistItem(subtaskId, itemId);

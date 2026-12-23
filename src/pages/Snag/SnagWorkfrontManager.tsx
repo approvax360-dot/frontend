@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import api from '../../services/api';
+import { confirmDelete } from '../../components/Common/confirmDelete';
 import { ENTITY_TYPES } from './SnagHeatMap';
 
 export type SnagWorkfront = {
@@ -81,7 +82,8 @@ const SnagWorkfrontManager = ({
   };
 
   const remove = async (w: SnagWorkfront) => {
-    if (!window.confirm(`Remove workfront "${w.name}"?`)) return;
+    const confirmed = await confirmDelete({ title: 'Remove workfront', itemName: w.name, actionLabel: 'Remove' });
+    if (!confirmed) return;
     await call(() => api.delete(`/snag/projects/${projectId}/workfronts/${w.id}`));
   };
 

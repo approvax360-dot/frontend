@@ -45,6 +45,7 @@ import {
 import MeetingPrepareLayout from '../components/meeting/workspace/MeetingPrepareLayout';
 import { MeetingParkingLotPanel } from '../components/meeting/workspace/MeetingParkingLotPanel';
 import type { ParkingLotItem } from '../utils/meetingSessionState';
+import { confirmDelete } from '../components/Common/confirmDelete';
 
 const STATUS_PILL: Record<MeetingWorkspaceState, string> = {
   prepare: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',
@@ -185,7 +186,7 @@ export default function MeetingWorkspacePage() {
   };
 
   const deleteAction = async (actionId: string) => {
-    if (!window.confirm('Remove this action item?')) return;
+    if (!(await confirmDelete({ title: 'Remove action item', mode: 'hold', actionLabel: 'Remove' }))) return;
     try {
       await api.delete(`/documents/session-actions/${actionId}`);
       if (editingActionId === actionId) {

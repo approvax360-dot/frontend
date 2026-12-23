@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../../services/api';
+import { confirmDelete } from '../Common/confirmDelete';
 
 interface RecurringTask {
   id: string;
@@ -86,7 +87,7 @@ const RecurringTasksManager = () => {
   };
 
   const handleSoftDelete = async (taskId: string) => {
-    if (!confirm('Are you sure you want to deactivate this recurring task? It will stop creating new instances.')) {
+    if (!(await confirmDelete({ title: 'Deactivate recurring task', message: 'It will stop creating new instances.', mode: 'hold', actionLabel: 'Deactivate' }))) {
       return;
     }
 
@@ -116,11 +117,7 @@ const RecurringTasksManager = () => {
   };
 
   const handleBulkReset = async () => {
-    if (!confirm('Are you sure you want to deactivate ALL recurring tasks? This will stop all recurring tasks from creating new instances. This action cannot be undone easily.')) {
-      return;
-    }
-
-    if (!confirm('This will deactivate ALL recurring tasks. Are you absolutely sure?')) {
+    if (!(await confirmDelete({ title: 'Deactivate ALL recurring tasks', message: 'This stops every recurring task from creating new instances and cannot be undone easily.', confirmText: 'DEACTIVATE ALL', actionLabel: 'Deactivate all' }))) {
       return;
     }
 

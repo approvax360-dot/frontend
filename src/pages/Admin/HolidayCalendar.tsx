@@ -3,6 +3,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import api from '../../services/api';
 import { format, parseISO } from 'date-fns';
 import * as ExcelJS from 'exceljs';
+import { confirmDelete } from '../../components/Common/confirmDelete';
 
 interface BankHoliday {
   id: string;
@@ -67,7 +68,7 @@ const HolidayCalendar = () => {
   };
 
   const handleDeleteHoliday = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this holiday?')) return;
+    if (!(await confirmDelete({ title: 'Delete holiday', mode: 'hold' }))) return;
 
     try {
       await api.delete(`/bank-holidays/${id}`);
