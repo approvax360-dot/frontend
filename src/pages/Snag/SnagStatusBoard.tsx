@@ -381,7 +381,11 @@ const SnagStatusBoard = ({
       </SnagDrawer>
 
       {floors.map((f) => (
-        <section key={f.key} className="rounded-xl border border-border-subtle bg-surface-raised/40 p-3">
+        <section
+          key={f.key}
+          className="rounded-xl border border-border-subtle bg-surface-raised/40 p-3"
+          style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 220px' }}
+        >
           <div className="mb-2 flex items-baseline justify-between gap-2">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-primary">{floorLabel(f)}</h3>
             <span className="text-[11px] text-ink-caption">

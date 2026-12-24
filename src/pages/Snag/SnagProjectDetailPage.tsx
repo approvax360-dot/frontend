@@ -1,7 +1,8 @@
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { confirmDelete } from '../../components/Common/confirmDelete';
+import { getSnagProjectCache, snagProjectCacheEntry } from './snagProjectCache';
 import { useAuth } from '../../contexts/AuthContext';
 import PcsProjectNav from '../../pcs/components/PcsProjectNav';
 import SnagLocationImportPanel from './SnagLocationImportPanel';
@@ -167,43 +168,9 @@ async function uploadPhoto(file: File): Promise<string> {
   return data.url as string;
 }
 
-const BATCH_SNAG_TARGET = 400;
-const BATCH_MAX_UNITS = 150;
-const BATCH_CONCURRENCY = 3;
+const projectCacheEntry = (projectId: string) => snagProjectCacheEntry<SnagItem, Person>(projectId);
 
-/**
- * Groups units by workfront + tower + floor, then packs them into batches of roughly
- * BATCH_SNAG_TARGET snags so a project with tens of thousands of snags loads in parallel chunks.
- */
-function planUnitBatches(board: UnitBoardRow[]): string[][] {
-  const groups = new Map<string, UnitBoardRow[]>();
-  for (const u of board) {
-    if (!u.totalCount) continue;
-    const key = `${u.type}|${u.towerName || u.parentName || ''}|${u.floorName || ''}`;
-    const list = groups.get(key);
-    if (list) list.push(u);
-    else groups.set(key, [u]);
-  }
-  const batches: string[][] = [];
-  let cur: string[] = [];
-  let curCount = 0;
-  const flush = () => {
-    if (cur.length) batches.push(cur);
-    cur = [];
-    curCount = 0;
-  };
-  for (const units of groups.values()) {
-    const groupCount = units.reduce((s, u) => s + u.totalCount, 0);
-    if (curCount && curCount + groupCount > BATCH_SNAG_TARGET) flush();
-    for (const u of units) {
-      if (cur.length && (curCount + u.totalCount > BATCH_SNAG_TARGET || cur.length >= BATCH_MAX_UNITS)) flush();
-      cur.push(u.id);
-      curCount += u.totalCount;
-    }
-  }
-  flush();
-  return batches;
-}
+const unitIdOf = (item: SnagItem) => item.locationId || item.location?.id || '';
 
 const LEVELS = [1, 2, 3, 4] as const;
 const ROLES = [
@@ -401,10 +368,11 @@ const SnagProjectDetailPage = () => {
   const [poolDraft, setPoolDraft] = useState<PoolDraft>(emptyPoolDraft);
   const [poolSnapshot, setPoolSnapshot] = useState<PoolDraft | null>(null);
 
-  // Snag rows load per unit batch after the board paints; these track what's in memory.
+  // Snag rows load only for the unit that is opened; these track what's in memory.
   const [loadedUnits, setLoadedUnits] = useState<Set<string>>(() => new Set());
-  const [batchProgress, setBatchProgress] = useState({ done: 0, total: 0 });
   const loadGenRef = useRef(0);
+  const isAdminRef = useRef(isAdmin);
+  isAdminRef.current = isAdmin;
   const loadedRef = useRef<Set<string>>(new Set());
   const inflightRef = useRef<Map<string, Promise<void>>>(new Map());
 
@@ -424,10 +392,10 @@ const SnagProjectDetailPage = () => {
           if (gen !== loadGenRef.current) return;
           const idSet = new Set(ids);
           const rows: SnagItem[] = data?.items || [];
-          setItems((prev) => [
-            ...prev.filter((i) => !idSet.has(i.locationId || i.location?.id || '')),
-            ...rows,
-          ]);
+          const cache = projectCacheEntry(projectId).rowsByUnit;
+          ids.forEach((id) => cache.set(id, []));
+          rows.forEach((r) => cache.get(unitIdOf(r))?.push(r));
+          setItems((prev) => [...prev.filter((i) => !idSet.has(unitIdOf(i))), ...rows]);
           ids.forEach((id) => loadedRef.current.add(id));
           setLoadedUnits(new Set(loadedRef.current));
         })
@@ -442,31 +410,65 @@ const SnagProjectDetailPage = () => {
     [projectId],
   );
 
-  const startBatchLoading = useCallback(
+  /** Units with no snags count as loaded; rows of units opened earlier come from the session cache. */
+  const resetUnits = useCallback(
     (board: UnitBoardRow[]) => {
-      const gen = ++loadGenRef.current;
-      loadedRef.current = new Set(board.filter((u) => !u.totalCount).map((u) => u.id));
+      ++loadGenRef.current;
+      const cached = projectCacheEntry(projectId).rowsByUnit;
+      const loaded = new Set(board.filter((u) => !u.totalCount).map((u) => u.id));
+      const restored: SnagItem[] = [];
+      cached.forEach((rows, unitId) => {
+        loaded.add(unitId);
+        restored.push(...rows);
+      });
+      loadedRef.current = loaded;
       inflightRef.current = new Map();
-      setItems([]);
-      setLoadedUnits(new Set(loadedRef.current));
-      const batches = planUnitBatches(board);
-      setBatchProgress({ done: 0, total: batches.length });
-      let next = 0;
-      const worker = async () => {
-        while (gen === loadGenRef.current && next < batches.length) {
-          const batch = batches[next++];
-          try {
-            await fetchUnits(batch);
-          } catch {
-            /* the unit will be retried when opened */
-          }
-          if (gen === loadGenRef.current) setBatchProgress((p) => ({ ...p, done: p.done + 1 }));
-        }
-      };
-      for (let i = 0; i < Math.min(BATCH_CONCURRENCY, batches.length); i++) void worker();
+      setItems(restored);
+      setLoadedUnits(new Set(loaded));
     },
-    [fetchUnits],
+    [projectId],
   );
+
+  const applyProject = useCallback((data: any) => {
+    setProjectName(data.project?.name || 'Project');
+    setIsManager(!!data.canManage);
+    setManagers(data.managers || []);
+    setManagerDraft((data.managers || []).map((m: Person) => m.id));
+    setMembers(data.members || []);
+    setLocations(data.locations || []);
+    setWorkfronts(data.workfronts || []);
+    setUnitBoard(data.unitBoard || []);
+    setUnitProgress(data.unitProgress || {});
+    setPoolsByLevel(data.poolsByLevel || {});
+    setLevelNames(data.levelNames || { '1': 'Level 1', '2': 'Level 2', '3': 'Level 3', '4': 'Customer' });
+    setLevelNameDraft(data.levelNames || {});
+    setDashboard(data.dashboard || {
+      total: (data.items || []).length,
+      civil: (data.items || []).filter((item: SnagItem) => snagTrade(item.category) === 'civil').length,
+      mep: (data.items || []).filter((item: SnagItem) => snagTrade(item.category) === 'mep').length,
+      yetToStart: 0,
+      underProgress: 0,
+      done: 0,
+      rejected: 0,
+    });
+
+    const draft = emptyPoolDraft();
+    for (const row of data.levelPools || []) {
+      const lvl = Number(row.unitLevel);
+      if (!draft[lvl]) draft[lvl] = { snagger: [], denager: [], approverCivil: [], approverMep: [] };
+      const roleKey =
+        row.role === 'approver_civil' || row.role === 'approver' ? 'approverCivil'
+          : row.role === 'approver_mep' ? 'approverMep'
+            : row.role;
+      if (draft[lvl][roleKey] && !draft[lvl][roleKey].includes(row.userId)) {
+        draft[lvl][roleKey].push(row.userId);
+      }
+      if (row.role === 'approver' && !draft[lvl].approverMep.includes(row.userId)) {
+        draft[lvl].approverMep.push(row.userId);
+      }
+    }
+    setPoolDraft(draft);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(async (opts?: { keepItems?: boolean }) => {
     if (!projectId) return;
@@ -474,63 +476,26 @@ const SnagProjectDetailPage = () => {
     setError('');
     try {
       const { data } = await api.get(`/snag/projects/${projectId}`, { params: { lite: 1 } });
-      if (!opts?.keepItems) startBatchLoading(data.unitBoard || []);
-      setProjectName(data.project?.name || 'Project');
-      const manages = isAdmin || !!data.canManage;
-      setIsManager(!!data.canManage);
-      setManagers(data.managers || []);
-      setManagerDraft((data.managers || []).map((m: Person) => m.id));
-      setMembers(data.members || []);
-      setLocations(data.locations || []);
-      setWorkfronts(data.workfronts || []);
-      setUnitBoard(data.unitBoard || []);
-      setUnitProgress(data.unitProgress || {});
-      setPoolsByLevel(data.poolsByLevel || {});
-      setLevelNames(data.levelNames || { '1': 'Level 1', '2': 'Level 2', '3': 'Level 3', '4': 'Customer' });
-      setLevelNameDraft(data.levelNames || {});
-      setDashboard(data.dashboard || {
-        total: (data.items || []).length,
-        civil: (data.items || []).filter((item: SnagItem) => snagTrade(item.category) === 'civil').length,
-        mep: (data.items || []).filter((item: SnagItem) => snagTrade(item.category) === 'mep').length,
-        yetToStart: 0,
-        underProgress: 0,
-        done: 0,
-        rejected: 0,
-      });
+      const entry = projectCacheEntry(projectId);
+      entry.data = data;
+      if (!opts?.keepItems) resetUnits(data.unitBoard || []);
+      applyProject(data);
 
-      const draft = emptyPoolDraft();
-      for (const row of data.levelPools || []) {
-        const lvl = Number(row.unitLevel);
-        if (!draft[lvl]) draft[lvl] = { snagger: [], denager: [], approverCivil: [], approverMep: [] };
-        const roleKey =
-          row.role === 'approver_civil' || row.role === 'approver' ? 'approverCivil'
-            : row.role === 'approver_mep' ? 'approverMep'
-              : row.role;
-        if (draft[lvl][roleKey] && !draft[lvl][roleKey].includes(row.userId)) {
-          draft[lvl][roleKey].push(row.userId);
-        }
-        if (row.role === 'approver' && !draft[lvl].approverMep.includes(row.userId)) {
-          draft[lvl].approverMep.push(row.userId);
-        }
-      }
-      setPoolDraft(draft);
-
-      if (manages) {
+      if ((isAdminRef.current || !!data.canManage) && !entry.orgUsers) {
         const u = await api.get('/users');
-        setOrgUsers(
-          (Array.isArray(u.data) ? u.data : []).map((x: any) => ({
-            id: x.id,
-            name: x.name || x.email,
-            email: x.email || '',
-          })),
-        );
+        entry.orgUsers = (Array.isArray(u.data) ? u.data : []).map((x: any) => ({
+          id: x.id,
+          name: x.name || x.email,
+          email: x.email || '',
+        }));
       }
+      if (entry.orgUsers) setOrgUsers(entry.orgUsers);
     } catch (e: any) {
       setError(e?.response?.data?.error || 'Failed to load project');
     } finally {
       setLoading(false);
     }
-  }, [projectId, isAdmin, startBatchLoading]);
+  }, [projectId, resetUnits, applyProject]);
 
   /** After a create/delete in one unit: refresh counts and only that unit's rows. */
   const refreshUnit = useCallback(
@@ -554,11 +519,20 @@ const SnagProjectDetailPage = () => {
     }
   };
 
+  // First open loads the lite index only; a revisit paints from the session cache with no request.
   useEffect(() => {
-    void load();
-  }, [load]);
+    const cached = getSnagProjectCache<SnagItem, Person>(projectId);
+    if (!cached?.data) {
+      void load();
+      return;
+    }
+    resetUnits(cached.data.unitBoard || []);
+    applyProject(cached.data);
+    if (cached.orgUsers) setOrgUsers(cached.orgUsers);
+    setLoading(false);
+  }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Opening a unit jumps its rows ahead of the background batches.
+  // Deep link to a unit that is not in memory yet.
   useEffect(() => {
     if (loading || !selectedUnitId || loadedRef.current.has(selectedUnitId)) return;
     fetchUnits([selectedUnitId]).catch((e: any) => {
@@ -634,8 +608,9 @@ const SnagProjectDetailPage = () => {
     return items.filter((i) => i.locationId === selectedUnitId || i.location?.id === selectedUnitId);
   }, [items, selectedUnitId]);
 
+  const deferredSearch = useDeferredValue(search);
   const filteredItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return unitItems.filter((item) => {
       if (filterStage !== 'all' && item.status !== filterStage) return false;
       if (filterLevel !== 'all' && String(item.unitLevel || 1) !== filterLevel) return false;
@@ -649,7 +624,7 @@ const SnagProjectDetailPage = () => {
         (item.createdBy?.name || '').toLowerCase().includes(q)
       );
     });
-  }, [unitItems, search, filterStage, filterLevel, filterTrade]);
+  }, [unitItems, deferredSearch, filterStage, filterLevel, filterTrade]);
 
   const parentOptions = useMemo(
     () => locations.filter((l) => l.type === 'building' || l.type === 'floor'),
@@ -657,6 +632,11 @@ const SnagProjectDetailPage = () => {
   );
 
   const openUnit = (id: string) => {
+    if (loadedRef.current.has(id) && !inflightRef.current.has(id)) {
+      fetchUnits([id], { force: true }).catch((e: any) => {
+        setError(e?.response?.data?.error || 'Failed to load snags for this unit');
+      });
+    }
     setSearchParams({ unit: id });
     setShowCreate(false);
     setTab('units');
@@ -973,17 +953,6 @@ const SnagProjectDetailPage = () => {
                 </div>
               ))}
             </div>
-            {batchProgress.total > 0 && batchProgress.done < batchProgress.total && (
-              <div className="flex items-center gap-2 text-xs text-ink-caption">
-                <div className="h-1 w-32 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                  <div
-                    className="h-full bg-primary transition-all"
-                    style={{ width: `${Math.round((batchProgress.done / batchProgress.total) * 100)}%` }}
-                  />
-                </div>
-                Loading snag details {batchProgress.done}/{batchProgress.total} batches — open any unit, it loads first
-              </div>
-            )}
             <SnagStatusBoard units={unitBoard} workfronts={workfronts} onOpen={openUnit} />
           </div>
         )}

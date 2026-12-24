@@ -7,6 +7,7 @@ import DetailStickyHeader from '../../components/detail/DetailStickyHeader';
 import MetaCell from '../../components/detail/MetaCell';
 import SectionLabel from '../../components/detail/SectionLabel';
 import { stampGeoPhoto, startGeoFix, type GeoFix, type PhotoGeo } from './geoStamp';
+import { invalidateSnagProject } from './snagProjectCache';
 
 type Person = { id: string; name: string; email: string };
 
@@ -309,6 +310,7 @@ const SnagItemDetailPage = () => {
       setPhotoPreview('');
       setPhotoGeo(null);
       closeDenage();
+      invalidateSnagProject(item?.projectId);
       await load();
     } catch (err: any) {
       setError(err?.response?.data?.error || 'Denage submit failed');
@@ -327,6 +329,7 @@ const SnagItemDetailPage = () => {
         ...extra,
       });
       setReason('');
+      invalidateSnagProject(item?.projectId);
       await load();
     } catch (err: any) {
       setError(err?.response?.data?.error || 'Action failed');
@@ -341,6 +344,7 @@ const SnagItemDetailPage = () => {
     try {
       await api.put(`/snag/items/${id}/assign`, { denagerId: assignId });
       closeDenage();
+      invalidateSnagProject(item?.projectId);
       await load();
     } catch (err: any) {
       setError(err?.response?.data?.error || 'Assign failed');
@@ -353,6 +357,7 @@ const SnagItemDetailPage = () => {
     setBusy(true);
     try {
       await api.post(`/snag/items/${id}/customer-ready`, { mode });
+      invalidateSnagProject(item?.projectId);
       await load();
     } catch (err: any) {
       setError(err?.response?.data?.error || 'Failed');
