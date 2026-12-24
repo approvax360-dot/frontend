@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from 'react-query';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useColumnStore } from '../../stores/columnStore';
 import { useFilterStore } from '../../stores/filterStore';
 import { useProjectStore } from '../../stores/projectStore';
@@ -210,6 +211,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
   const statusFilter = useMemo(() => {
     return filters.selectedStatuses.filter(s => s !== 'overdue');
   }, [filters.selectedStatuses]);
+  const debouncedSearch = useDebouncedValue(filters.searchQuery || '');
 
   // Use React Query for tasks
   const {
@@ -235,7 +237,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
       showCompletedThisMonthOnly: filters.showCompletedThisMonthOnly,
       dueDateFrom: filters.dueDateFrom,
       dueDateTo: filters.dueDateTo,
-      search: filters.searchQuery && filters.searchQuery.trim().length > 0 ? filters.searchQuery.trim() : undefined,
+      search: debouncedSearch.trim().length > 0 ? debouncedSearch.trim() : undefined,
       meMode: meMode,
     },
     {

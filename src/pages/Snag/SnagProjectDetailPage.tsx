@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { confirmDelete } from '../../components/Common/confirmDelete';
@@ -608,8 +608,9 @@ const SnagProjectDetailPage = () => {
     return items.filter((i) => i.locationId === selectedUnitId || i.location?.id === selectedUnitId);
   }, [items, selectedUnitId]);
 
+  const deferredSearch = useDeferredValue(search);
   const filteredItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return unitItems.filter((item) => {
       if (filterStage !== 'all' && item.status !== filterStage) return false;
       if (filterLevel !== 'all' && String(item.unitLevel || 1) !== filterLevel) return false;
@@ -623,7 +624,7 @@ const SnagProjectDetailPage = () => {
         (item.createdBy?.name || '').toLowerCase().includes(q)
       );
     });
-  }, [unitItems, search, filterStage, filterLevel, filterTrade]);
+  }, [unitItems, deferredSearch, filterStage, filterLevel, filterTrade]);
 
   const parentOptions = useMemo(
     () => locations.filter((l) => l.type === 'building' || l.type === 'floor'),

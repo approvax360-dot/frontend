@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import {
   createColumnHelper,
   flexRender,
@@ -803,6 +804,8 @@ const TasksTableView = () => {
     return filterStore.selectedStatuses.filter(s => s !== 'overdue');
   }, [filterStore.selectedStatuses]);
 
+  const debouncedSearch = useDebouncedValue(filterStore.searchQuery || '');
+
   // Use React Query for tasks
   const {
     data: tasksData,
@@ -827,7 +830,7 @@ const TasksTableView = () => {
       showCompletedThisMonthOnly: filterStore.showCompletedThisMonthOnly,
       dueDateFrom: filterStore.dueDateFrom,
       dueDateTo: filterStore.dueDateTo,
-      search: filterStore.searchQuery && filterStore.searchQuery.trim().length > 0 ? filterStore.searchQuery.trim() : undefined,
+      search: debouncedSearch.trim().length > 0 ? debouncedSearch.trim() : undefined,
       meMode: meMode,
     },
     {
