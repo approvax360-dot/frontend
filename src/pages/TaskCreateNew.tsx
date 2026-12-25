@@ -85,17 +85,28 @@ const TaskCreateNew = () => {
         }
       }
 
-      if (files.length > 0) {
-        for (const file of files) {
+      const failedUploads: string[] = [];
+      for (const file of files) {
+        const upload = () => {
           const attachmentData = new FormData();
-          attachmentData.append('file', file);
-          try {
-            await api.post(`/tasks/${taskId}/attachments`, attachmentData, {
-              headers: { 'Content-Type': 'multipart/form-data' },
-            });
-          } catch (uploadError) {
-            console.error(`Failed to upload file ${file.name}:`, uploadError);
-          }
+          attachmentData.append('file', file, file.name);
+          return api.post(`/tasks/${taskId}/attachments`, attachmentData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            timeout: 120_000,
+          });
+        };
+        try {
+          await upload().catch((firstError: any) => {
+            const status = firstError?.response?.status;
+            // Only network errors / server hiccups are retried; 4xx (too large, no access) won't change.
+            if (status && status < 500) throw firstError;
+            return upload();
+          });
+        } catch (uploadError: any) {
+          console.error(`Failed to upload file ${file.name}:`, uploadError);
+          failedUploads.push(
+            `${file.name}: ${uploadError?.response?.data?.error || uploadError?.message || 'upload failed'}`,
+          );
         }
       }
 
@@ -107,6 +118,12 @@ const TaskCreateNew = () => {
         window.localStorage.removeItem(DRAFT_KEY);
       } catch {
         /* ignore */
+      }
+
+      if (failedUploads.length > 0) {
+        alert(
+          `The task was created, but ${failedUploads.length} attachment(s) did not upload:\n\n${failedUploads.join('\n')}\n\nPlease attach them again on the task page.`,
+        );
       }
 
       navigate(`/tasks/${taskId}`);
