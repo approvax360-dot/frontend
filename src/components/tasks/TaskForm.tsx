@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useRef, useCallback } from 'react';
+import { useQuery } from 'react-query';
 import api from '../../services/api';
 import { type TaskFlag } from '../../types/task';
 import { useProjectStore } from '../../stores/projectStore';
@@ -11,6 +12,15 @@ import ChecklistCard from '../ChecklistCard';
 import { detailPage } from '../detail/styles';
 
 // Interfaces (These might be moved to a types file later)
+const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+
+/** Form dropdown lists: shared across opens, so the second "New task" is instant. */
+const LOOKUP_QUERY_OPTS = {
+  staleTime: 5 * 60 * 1000,
+  cacheTime: 30 * 60 * 1000,
+  refetchOnWindowFocus: false,
+} as const;
+
 interface User {
   id: string;
   name: string;
@@ -221,7 +231,21 @@ export const TaskForm: React.FC<TaskFormProps> = ({
       setLiveChecklistCount(checklistCountOverride ?? 0);
     }, [checklistCountOverride]);
 
-    const [loadingData, setLoadingData] = useState(!restoredDraft);
+    const usersQ = useQuery('task-form:users', () => api.get('/users').then((r) => r.data), LOOKUP_QUERY_OPTS);
+    const deptsQ = useQuery('task-form:departments', () => api.get('/departments').then((r) => r.data), LOOKUP_QUERY_OPTS);
+    const projectsQ = useQuery('task-form:projects', () => api.get('/projects').then((r) => r.data), LOOKUP_QUERY_OPTS);
+    const templatesQ = useQuery(
+      'task-form:templates',
+      // Optional — non-admins may be refused.
+      () => api.get('/admin/templates').then((r) => r.data).catch(() => []),
+      LOOKUP_QUERY_OPTS,
+    );
+    const orgQ = useQuery(
+      'task-form:organization',
+      () => api.get('/organizations/current').then((r) => r.data).catch(() => null),
+      LOOKUP_QUERY_OPTS,
+    );
+    const loadingData = !restoredDraft && usersQ.isLoading;
 
     const refreshEditChecklistCount = useCallback(async () => {
       if (!taskId) return;
@@ -305,44 +329,41 @@ export const TaskForm: React.FC<TaskFormProps> = ({
         }
       }, [submitAttempted, formData.approvalType, formData.approvalTemplateId, manualApprovers]);
 
+    // Each dropdown fills as soon as its own list arrives; the form itself never waits.
     useEffect(() => {
-        const fetchData = async () => {
-            try {
-                const [usersRes, deptsRes, projectsRes, templatesRes, orgRes] = await Promise.all([
-                    api.get('/users'),
-                    api.get('/departments'),
-                    api.get('/projects'),
-                    api.get('/admin/templates').catch(() => ({ data: [] })), // Optional, may fail if not admin
-                    api.get('/organizations/current').catch(() => ({ data: null })), // Optional, may not exist
-                ]);
-                setUsers(usersRes.data);
-                setDepartments(deptsRes.data);
-                setProjects(projectsRes.data || []);
-                // Filter to only active templates
-                const activeTemplates = (templatesRes.data || []).filter((t: any) => t.isActive);
-                setApprovalTemplates(activeTemplates);
-                
-                // Set default approval type from organization if available
-                if (
-                  !isEdit &&
-                  orgRes.data?.defaultApprovalType &&
-                  !initialData?.approvalType &&
-                  !restoredDraft?.formData.approvalType
-                ) {
-                    setFormData(prev => ({
-                        ...prev,
-                        approvalType: orgRes.data.defaultApprovalType,
-                    }));
-                }
-            } catch (error) {
-                console.error('Failed to load users/departments/projects', error);
-                alert('Failed to load data. Please refresh.');
-            } finally {
-                setLoadingData(false);
-            }
-        };
-        fetchData();
-    }, []);
+        if (usersQ.data) setUsers(usersQ.data);
+    }, [usersQ.data]);
+    useEffect(() => {
+        if (deptsQ.data) setDepartments(deptsQ.data);
+    }, [deptsQ.data]);
+    useEffect(() => {
+        if (projectsQ.data) setProjects(projectsQ.data || []);
+    }, [projectsQ.data]);
+    useEffect(() => {
+        if (templatesQ.data) setApprovalTemplates((templatesQ.data || []).filter((t: any) => t.isActive));
+    }, [templatesQ.data]);
+
+    const defaultApprovalApplied = useRef(false);
+    useEffect(() => {
+        const defaultType = orgQ.data?.defaultApprovalType;
+        if (
+          defaultApprovalApplied.current ||
+          isEdit ||
+          !defaultType ||
+          initialData?.approvalType ||
+          restoredDraft?.formData.approvalType
+        ) {
+          return;
+        }
+        defaultApprovalApplied.current = true;
+        setFormData((prev) => ({ ...prev, approvalType: defaultType }));
+    }, [orgQ.data, isEdit, initialData?.approvalType, restoredDraft?.formData.approvalType]);
+
+    useEffect(() => {
+        if (usersQ.error || deptsQ.error || projectsQ.error) {
+            console.error('Failed to load users/departments/projects', usersQ.error || deptsQ.error || projectsQ.error);
+        }
+    }, [usersQ.error, deptsQ.error, projectsQ.error]);
 
     const sectionRef = useCallback(
       (key: string) => (el: HTMLDivElement | null) => {
@@ -541,7 +562,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({
         });
       };
 
-    const handleFilesSelected = (files: FileList | File[]) => {
+    const handleFilesSelected = async (files: FileList | File[]) => {
         const incoming = Array.from(files);
         const existingNames = new Set(selectedFiles.map((file) => file.name));
         const filtered = incoming.filter((file) => !existingNames.has(file.name));
@@ -549,8 +570,25 @@ export const TaskForm: React.FC<TaskFormProps> = ({
           setAttachmentsError('These files are already attached.');
           return;
         }
-        setAttachmentsError(null);
-        setSelectedFiles((prev) => [...prev, ...filtered]);
+        // Same rules as the task page: images are compressed, every file must end up ≤ 2 MB,
+        // otherwise the server rejects it after the task is already created.
+        const { compressFiles } = await import('../../utils/fileCompression');
+        const compressed = await compressFiles(filtered, { maxSizeMB: 1, maxWidthOrHeight: 1920 });
+        const ready = compressed.map((file, i) =>
+          file.name === filtered[i].name
+            ? file
+            : new File([file], filtered[i].name, { type: file.type || filtered[i].type, lastModified: filtered[i].lastModified }),
+        );
+        const accepted = ready.filter((file) => file.size <= MAX_ATTACHMENT_BYTES);
+        const tooLarge = ready.filter((file) => file.size > MAX_ATTACHMENT_BYTES);
+        setAttachmentsError(
+          tooLarge.length
+            ? `Each file must be 2 MB or less. Not added: ${tooLarge
+                .map((f) => `${f.name} (${(f.size / 1024 / 1024).toFixed(1)} MB)`)
+                .join(', ')}`
+            : null,
+        );
+        if (accepted.length) setSelectedFiles((prev) => [...prev, ...accepted]);
     };
 
     const handleFileInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -784,20 +822,6 @@ export const TaskForm: React.FC<TaskFormProps> = ({
     const fieldError = (ok: boolean) =>
       submitAttempted && !ok ? ' border-red-300 dark:border-red-700' : '';
 
-
-    if (loadingData) {
-      return (
-        <div className="flex flex-col gap-6 pt-5">
-          <div className="h-9 w-2/3 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
-          <div className="h-20 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="h-14 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
-            ))}
-          </div>
-        </div>
-      );
-    }
 
     return (
         <form id={formId ?? 'task-create-form'} onSubmit={handleFormSubmit} className="flex flex-col">

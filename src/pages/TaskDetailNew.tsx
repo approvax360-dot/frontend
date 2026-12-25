@@ -210,7 +210,10 @@ const humanizeDueDate = (dueDate?: string | null, status?: string): { label: str
   if (diffDays === 0) return { label: 'Due today', tone: 'today' };
   if (diffDays === 1) return { label: 'Due tomorrow', tone: 'tomorrow' };
   if (diffDays <= 7) return { label: `Due in ${diffDays} days`, tone: 'upcoming' };
-  return { label: `Due ${format(due, 'MMM d')}`, tone: 'upcoming' };
+  return {
+    label: `Due ${format(due, due.getFullYear() !== today.getFullYear() ? 'MMM d, yyyy' : 'MMM d')}`,
+    tone: 'upcoming',
+  };
 };
 
 // Merge the status pill + approval badge into one clear headline instead of two
