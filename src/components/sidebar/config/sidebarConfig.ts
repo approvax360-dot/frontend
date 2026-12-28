@@ -48,7 +48,7 @@ export const sidebarConfig = {
       defaultExpanded: false,
       group: 'work',
       items: [
-        { name: 'Attendance report', path: '/attendance', icon: 'location' },
+        { name: 'Daily attendance', path: '/attendance', icon: 'location' },
         { name: 'Locations', path: '/attendance/locations', icon: 'location', roles: ['admin'] },
         { name: 'Groups', path: '/attendance/groups', icon: 'users', roles: ['admin'] },
         { name: 'Visit plans', path: '/attendance/plans', icon: 'clock', roles: ['admin'] },

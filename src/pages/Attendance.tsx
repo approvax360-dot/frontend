@@ -69,7 +69,7 @@ const flagLabels: Record<string, string> = {
 };
 
 const TABS = [
-  { id: 'report', label: 'Report', path: '/attendance', admin: false },
+  { id: 'report', label: 'Daily attendance', path: '/attendance', admin: false },
   { id: 'locations', label: 'Locations', path: '/attendance/locations', admin: true },
   { id: 'groups', label: 'Groups', path: '/attendance/groups', admin: true },
   { id: 'plans', label: 'Visit plans', path: '/attendance/plans', admin: true },
@@ -81,6 +81,58 @@ function visitSummary(visits?: Visit[] | null) {
   const done = counted.filter((v) => v.status === 'visited' || v.status === 'late').length;
   const issues = counted.filter((v) => ['late', 'short', 'missed', 'out_of_order'].includes(v.status)).length;
   return `${done}/${counted.length}${issues ? ` · ${issues} issue${issues > 1 ? 's' : ''}` : ''}`;
+}
+
+interface EmployeeDay {
+  userId: string;
+  userName: string;
+  /** The session that represents this employee's day: the latest accepted one, else the latest attempt. */
+  current: Session;
+  accepted: Session[];
+  rejected: Session[];
+  insideSeconds: number;
+  outsideSeconds: number;
+  unknownSeconds: number;
+}
+
+/** One row per employee. A rejected attempt never overrides an accepted punch-in. */
+function groupByEmployee(sessions: Session[]): EmployeeDay[] {
+  const byUser = new Map<string, Session[]>();
+  for (const s of sessions) {
+    const list = byUser.get(s.userId);
+    if (list) list.push(s);
+    else byUser.set(s.userId, [s]);
+  }
+  const rows: EmployeeDay[] = [];
+  for (const [userId, list] of byUser) {
+    list.sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+    const accepted = list.filter((s) => s.status !== 'rejected');
+    const rejected = list.filter((s) => s.status === 'rejected');
+    const current = accepted.find((s) => s.status === 'active') ?? accepted[accepted.length - 1] ?? rejected[rejected.length - 1];
+    const sum = (k: 'insideSeconds' | 'outsideSeconds' | 'unknownSeconds') => accepted.reduce((n, s) => n + (s[k] || 0), 0);
+    rows.push({
+      userId,
+      userName: current.userName,
+      current,
+      accepted,
+      rejected,
+      insideSeconds: sum('insideSeconds'),
+      outsideSeconds: sum('outsideSeconds'),
+      unknownSeconds: sum('unknownSeconds'),
+    });
+  }
+  return rows.sort((a, b) => Date.parse(b.current.startedAt) - Date.parse(a.current.startedAt));
+}
+
+const statusBadges: Record<Session['status'], [string, string]> = {
+  active: ['Punched in', 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'],
+  completed: ['Punched out', 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200'],
+  rejected: ['Punch-in rejected', 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-200'],
+};
+
+function StatusBadge({ status }: { status: Session['status'] }) {
+  const [label, cls] = statusBadges[status] ?? [status, ''];
+  return <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${cls}`}>{label}</span>;
 }
 
 export default function Attendance() {
@@ -102,6 +154,7 @@ export default function Attendance() {
   const [message, setMessage] = useState<string | null>(null);
   const [detail, setDetail] = useState<Session | null>(null);
   const [photo, setPhoto] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -140,19 +193,22 @@ export default function Attendance() {
     };
   }, [day, ready, version, tab, canConfigure]);
 
-  const load = useCallback(async () => {
+  const loadSeq = useRef(0);
+  const load = useCallback(async (silent = false) => {
     if (!ready) return;
-    setLoading(true);
+    const seq = ++loadSeq.current;
+    if (!silent) setLoading(true);
     try {
       const { data } = await api.get('/attendance/sessions', {
         params: { day, scope: team ? 'team' : 'me' },
       });
+      if (seq !== loadSeq.current) return;
       setSessions(data.sessions || []);
-      setError(null);
+      if (!silent) setError(null);
     } catch (e) {
-      setError(errorText(e));
+      if (seq === loadSeq.current && !silent) setError(errorText(e));
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [day, team, ready]);
 
@@ -161,8 +217,27 @@ export default function Attendance() {
     void load();
   }, [load]);
 
+  // Keep today's table current as phones upload punches.
+  const showingToday = (tab === 'report' || !canConfigure) && day === today();
+  useEffect(() => {
+    if (!ready || !showingToday) return;
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void load(true);
+    };
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [ready, showingToday, load]);
+
+  const rows = useMemo(() => groupByEmployee(sessions), [sessions]);
+  const detailRow = detail ? rows.find((r) => r.userId === detail.userId) : undefined;
+
   useEffect(() => {
     setPhoto(null);
+    setPhotoError(null);
     if (!detail?.hasPhoto) return;
     let cancelled = false;
     let url: string | null = null;
@@ -173,18 +248,23 @@ export default function Attendance() {
         url = URL.createObjectURL(data);
         setPhoto(url);
       })
-      .catch(() => {});
+      .catch((e) => {
+        if (cancelled) return;
+        const status = e?.response?.status;
+        setPhotoError(status === 410 || status === 404 ? 'Photo removed after 7 days' : 'Could not load photo');
+      });
     return () => {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
   }, [detail?.id, detail?.hasPhoto]);
 
-  const openDetail = async (s: Session) => {
-    if (detail?.id === s.id) {
+  const openDetail = async (s: Session, toggle = true) => {
+    if (toggle && detail?.userId === s.userId) {
       setDetail(null);
       return;
     }
+    if (detail?.id === s.id) return;
     try {
       const { data } = await api.get(`/attendance/sessions/${encodeURIComponent(s.id)}`);
       setDetail(data.session);
@@ -296,6 +376,7 @@ export default function Attendance() {
             )}
 
             <div className={card}>
+              <h2 className="mb-3 text-lg font-semibold">{team ? 'Employee attendance' : 'My attendance'} for {day}</h2>
               <div className="mb-4 flex flex-wrap items-end gap-3">
                 <label className="text-sm">
                   Date
@@ -336,32 +417,41 @@ export default function Attendance() {
                       </tr>
                     </thead>
                     <tbody>
-                      {sessions.map((s) => {
+                      {rows.map((r) => {
+                        const s = r.current;
+                        const ok = r.accepted.length > 0;
                         const last = s.segments?.[s.segments.length - 1];
                         return (
-                          <tr key={s.id} className="border-b border-slate-100 align-top dark:border-slate-700">
-                            <td className="px-3 py-3 font-medium">{s.userName}</td>
-                            <td className="px-3 py-3">{fmtTime(s.startedAt)}</td>
-                            <td className="px-3 py-3">
-                              {s.status === 'rejected' ? '—' : s.endedAt ? fmtTime(s.endedAt) : 'Ongoing'}
-                            </td>
-                            <td className="px-3 py-3">{fmtDuration(s.insideSeconds)}</td>
-                            <td className="px-3 py-3">{fmtDuration(s.outsideSeconds)}</td>
-                            <td className="px-3 py-3">{fmtDuration(s.unknownSeconds)}</td>
-                            <td className="px-3 py-3">{visitSummary(s.visits)}</td>
-                            <td className="px-3 py-3">
-                              {s.status === 'rejected' ? (
-                                <span className="text-red-600 dark:text-red-400">Rejected</span>
-                              ) : s.status === 'active' ? (
-                                last ? segmentLabel(last) : presenceLabel(s.presence)
-                              ) : (
-                                'Completed'
+                          <tr key={r.userId} className="border-b border-slate-100 align-top dark:border-slate-700">
+                            <td className="px-3 py-3 font-medium">
+                              {r.userName}
+                              {r.accepted.length > 1 && (
+                                <div className="text-xs font-normal text-slate-500 dark:text-slate-400">{r.accepted.length} sessions</div>
                               )}
-                              <div className="text-xs text-slate-500 dark:text-slate-400">Last upload {fmtTime(s.lastSyncedAt)}</div>
+                            </td>
+                            <td className="px-3 py-3">{ok ? fmtTime(r.accepted[0].startedAt) : '—'}</td>
+                            <td className="px-3 py-3">{!ok ? '—' : s.endedAt ? fmtTime(s.endedAt) : 'Ongoing'}</td>
+                            <td className="px-3 py-3">{ok ? fmtDuration(r.insideSeconds) : '—'}</td>
+                            <td className="px-3 py-3">{ok ? fmtDuration(r.outsideSeconds) : '—'}</td>
+                            <td className="px-3 py-3">{ok ? fmtDuration(r.unknownSeconds) : '—'}</td>
+                            <td className="px-3 py-3">{ok ? visitSummary(s.visits) : '—'}</td>
+                            <td className="px-3 py-3">
+                              <StatusBadge status={s.status} />
+                              {s.status === 'active' && (
+                                <div className="mt-1 text-xs">{last ? segmentLabel(last) : presenceLabel(s.presence)}</div>
+                              )}
+                              {!ok && (
+                                <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                                  Last attempt {fmtTime(s.startedAt)}
+                                </div>
+                              )}
+                              {ok && (
+                                <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">Last upload {fmtTime(s.lastSyncedAt)}</div>
+                              )}
                             </td>
                             <td className="px-3 py-3 text-right">
                               <button className={link} onClick={() => void openDetail(s)}>
-                                {detail?.id === s.id ? 'Hide' : 'Details'}
+                                {detail?.userId === r.userId ? 'Hide' : 'Details'}
                               </button>
                             </td>
                           </tr>
@@ -376,9 +466,12 @@ export default function Attendance() {
             {detail && (
               <div ref={detailRef} className={card}>
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-lg font-semibold">
-                    {detail.userName} · {fmtTime(detail.startedAt)}
-                  </h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg font-semibold">
+                      {detail.userName} · {fmtTime(detail.startedAt)}
+                    </h2>
+                    <StatusBadge status={detail.status} />
+                  </div>
                   <div className="flex gap-2">
                     {canConfigure && detail.status === 'active' && (
                       <button className={secondary} onClick={() => void closeSession(detail)}>Close session</button>
@@ -386,6 +479,24 @@ export default function Attendance() {
                     <button className={secondary} onClick={() => setDetail(null)}>Hide details</button>
                   </div>
                 </div>
+
+                {detailRow && detailRow.accepted.length + detailRow.rejected.length > 1 && (
+                  <div className="mb-4 flex flex-wrap gap-2" aria-label="Punch attempts">
+                    {[...detailRow.accepted, ...detailRow.rejected]
+                      .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))
+                      .map((a) => (
+                        <button
+                          key={a.id}
+                          className={a.id === detail.id ? primary : secondary}
+                          onClick={() => void openDetail(a, false)}
+                        >
+                          {a.status === 'rejected'
+                            ? `Rejected attempt ${fmtTime(a.startedAt)}`
+                            : `${fmtTime(a.startedAt)} – ${a.endedAt ? fmtTime(a.endedAt) : 'Ongoing'}`}
+                        </button>
+                      ))}
+                  </div>
+                )}
 
                 {detail.rejectionReason && (
                   <p className="mb-3 text-sm text-red-600 dark:text-red-400">{detail.rejectionReason}</p>
@@ -442,10 +553,20 @@ export default function Attendance() {
                 <div className="grid gap-6 md:grid-cols-[180px_1fr]">
                   <div>
                     {photo ? (
-                      <img src={photo} alt={`Punch-in selfie of ${detail.userName}`} className="w-44 rounded-lg object-cover" />
+                      <>
+                        <a href={photo} target="_blank" rel="noreferrer" title="Open full photo">
+                          <img src={photo} alt={`Punch-in selfie of ${detail.userName}`} className="w-44 rounded-lg object-cover" />
+                        </a>
+                        <p className="mt-1 w-44 text-xs text-slate-500 dark:text-slate-400">Kept for 7 days</p>
+                      </>
                     ) : (
-                      <div className="flex h-32 w-44 items-center justify-center rounded-lg bg-slate-100 text-xs text-slate-500 dark:bg-slate-700 dark:text-slate-400">
-                        {detail.hasPhoto ? 'Loading photo…' : 'No photo'}
+                      <div className="flex h-32 w-44 items-center justify-center rounded-lg bg-slate-100 p-2 text-center text-xs text-slate-500 dark:bg-slate-700 dark:text-slate-400">
+                        {photoError ??
+                          (detail.hasPhoto
+                            ? 'Loading photo…'
+                            : Date.now() - Date.parse(detail.startedAt) > 7 * 24 * 60 * 60 * 1000
+                              ? 'No photo (selfies are kept for 7 days)'
+                              : 'No photo')}
                       </div>
                     )}
                   </div>
