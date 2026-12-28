@@ -478,7 +478,7 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave, selected, onToggleS
             try {
               const date = new Date(task.startDate);
               if (isNaN(date.getTime())) return '';
-              return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+              return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
             } catch {
               return '';
             }

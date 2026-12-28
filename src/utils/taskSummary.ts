@@ -25,7 +25,14 @@ export function formatDueDateDisplay(
   if (!dueDate && urgency === 'none') {
     return { label: '—', className: URGENCY_CLASSES.none };
   }
-  const label = dueDateLabel ?? '—';
+  let label = dueDateLabel ?? '—';
+  // Include the year even when the backend or a cached response sends only month and day.
+  if (dueDate && /^[A-Z][a-z]{2} \d{1,2}$/.test(label)) {
+    const date = new Date(dueDate);
+    if (!isNaN(date.getTime())) {
+      label = `${label}, ${date.getUTCFullYear()}`;
+    }
+  }
   return { label, className: dueDateUrgencyClass(urgency) };
 }
 

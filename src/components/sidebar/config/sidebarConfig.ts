@@ -41,6 +41,20 @@ export const sidebarConfig = {
       ],
     },
     {
+      id: 'attendance',
+      name: 'Attendance',
+      icon: 'location',
+      defaultPath: '/attendance',
+      defaultExpanded: false,
+      group: 'work',
+      items: [
+        { name: 'Attendance report', path: '/attendance', icon: 'location' },
+        { name: 'Locations', path: '/attendance/locations', icon: 'location', roles: ['admin'] },
+        { name: 'Groups', path: '/attendance/groups', icon: 'users', roles: ['admin'] },
+        { name: 'Visit plans', path: '/attendance/plans', icon: 'clock', roles: ['admin'] },
+      ],
+    },
+    {
       id: 'notes',
       name: 'Notes',
       icon: 'notes',

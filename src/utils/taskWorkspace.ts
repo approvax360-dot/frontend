@@ -22,7 +22,7 @@ export function mapWorkspaceToTask(ws: TaskWorkspaceP0Dto) {
     status: ws.status,
     approvalStatus: ws.workflow.approvalState ?? undefined,
     approvalType: ws.approvalType,
-    priorityFlag: ws.priority ?? undefined,
+    priorityFlag: ws.flag?.name || ws.priority || 'NONE',
     startDate: ws.startDate,
     dueDate: ws.dueDate,
     parentTaskId: ws.flags.parentTaskId,

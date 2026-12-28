@@ -2,6 +2,7 @@ import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-do
 import { lazy, Suspense, type ReactNode } from 'react';
 import { isMeetingsV2Enabled } from '../utils/meetingsV2';
 import Login from '../pages/Login';
+import AttendancePage from '../pages/Attendance';
 import Signup from '../pages/Signup';
 import OrganizationSignup from '../pages/OrganizationSignup';
 import { isPublicSignupEnabled } from '../lib/publicRegistration';
@@ -352,6 +353,10 @@ const EagleEyeApp = () => {
           <Route
             path="/my-tasks"
             element={<MyTasksPage />}
+          />
+          <Route
+            path="/attendance/:tab?"
+            element={<AttendancePage />}
           />
           <Route
             path="/my-performance"

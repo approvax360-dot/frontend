@@ -34,6 +34,8 @@ interface LoadedTask {
   folderId?: string;
   creatorId?: string;
   priorityFlag?: string;
+  priority?: string | null;
+  flag?: string | { name?: string } | null;
   priorityNotes?: string;
   recurrenceType?: string;
   recurrenceRule?: string;
@@ -141,7 +143,11 @@ function taskToDraft(task: LoadedTask): TaskFormDraft {
       dueDate: parseTaskDate(task.dueDate),
       approvalType,
       approvalTemplateId: task.approvalTemplateId || '',
-      priorityFlag: task.priorityFlag || 'NONE',
+      priorityFlag:
+        task.priorityFlag ||
+        (typeof task.flag === 'string' ? task.flag : task.flag?.name) ||
+        task.priority ||
+        'NONE',
       priorityNotes: task.priorityNotes || '',
       projectId: task.projectId || '',
       folderId: task.folderId || '',
