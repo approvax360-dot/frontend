@@ -177,6 +177,7 @@ export const sidebarConfig = {
       items: [
         { name: 'Momentum OS', path: '/admin/momentum', icon: 'chart', roles: ['admin'] },
         { name: 'Admin Panel', path: '/admin/panel', icon: 'users', roles: ['admin'] },
+        { name: 'Load test', path: '/admin/load-test', icon: 'chart', roles: ['admin'] },
         { name: 'Mail packages', path: '/admin/mail-packages', icon: 'mail', roles: ['admin'] },
         { name: 'Templates', path: '/admin/templates', icon: 'template', roles: ['admin'] },
       ],

@@ -72,6 +72,7 @@ import RequisitionWorkspace from '../pages/Recruitment/RequisitionWorkspace';
 import ConsultanciesPage from '../pages/Recruitment/ConsultanciesPage';
 import CandidatesPage from '../pages/Recruitment/CandidatesPage';
 import ProfilePage from '../pages/Settings/ProfilePage';
+import LoadTestPage from '../pages/Admin/LoadTestPage';
 import WebsiteLayout from '../components/website/WebsiteLayout';
 import WebsiteHome from '../pages/Website/Home';
 import WebsiteFeatures from '../pages/Website/Features';
@@ -115,7 +116,7 @@ const PrivateRoute = ({ children }: { children: ReactNode }) => {
 const AdminRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated, user } = useAuth();
   if (!isAuthenticated) return <Navigate to="/login" />;
-  if (user?.role !== 'admin') return <Navigate to="/workspace" />;
+  if (user?.role !== 'admin' && !user?.isSuperAdmin) return <Navigate to="/workspace" />;
   return <>{children}</>;
 };
 
@@ -283,6 +284,14 @@ const EagleEyeApp = () => {
             element={
               <AdminRoute>
                 <AdminPanel />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/load-test"
+            element={
+              <AdminRoute>
+                <LoadTestPage />
               </AdminRoute>
             }
           />
