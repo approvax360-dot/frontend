@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { TaskFlag, TASK_FLAGS } from '../types/task';
+import { normalizeTaskFlag, TASK_FLAG_LABELS } from '../utils/taskFlag';
 
 interface PriorityFlagDropdownProps {
   value: TaskFlag;
@@ -8,17 +9,12 @@ interface PriorityFlagDropdownProps {
   className?: string;
 }
 
-const FLAG_LABELS: Record<TaskFlag, string> = {
-  NONE: 'None',
-  HIGH: 'High',
-  BLOCKED: 'Blocked',
-  CLIENT_WAIT: 'Client Wait',
-  INTERNAL_WAIT: 'Internal Wait',
-};
+const FLAG_LABELS = TASK_FLAG_LABELS;
 
 const FLAG_COLORS: Record<TaskFlag, string> = {
   NONE: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
   HIGH: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
+  LOW: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300',
   BLOCKED: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300',
   CLIENT_WAIT: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300',
   INTERNAL_WAIT: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
@@ -30,6 +26,7 @@ export default function PriorityFlagDropdown({
   disabled = false,
   className = '',
 }: PriorityFlagDropdownProps) {
+  const selected = normalizeTaskFlag(value);
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -76,8 +73,8 @@ export default function PriorityFlagDropdown({
           disabled ? 'cursor-not-allowed opacity-50' : 'hover:border-indigo-400 cursor-pointer'
         }`}
       >
-        <span className={`inline-flex items-center gap-2 px-2 py-0.5 rounded text-xs font-medium ${FLAG_COLORS[value]}`}>
-          {FLAG_LABELS[value]}
+        <span className={`inline-flex items-center gap-2 px-2 py-0.5 rounded text-xs font-medium ${FLAG_COLORS[selected]}`}>
+          {FLAG_LABELS[selected]}
         </span>
         <svg
           className={`h-4 w-4 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
@@ -100,7 +97,7 @@ export default function PriorityFlagDropdown({
                 key={flag}
                 onClick={() => handleSelect(flag)}
                 className={`cursor-pointer px-4 py-2 text-sm transition hover:bg-slate-100 dark:hover:bg-slate-700 ${
-                  value === flag ? 'bg-indigo-50 dark:bg-indigo-900/20' : ''
+                  selected === flag ? 'bg-indigo-50 dark:bg-indigo-900/20' : ''
                 }`}
               >
                 <div className="flex items-center gap-2">

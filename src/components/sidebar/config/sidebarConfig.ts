@@ -123,6 +123,7 @@ export const sidebarConfig = {
         { name: 'Candidates', path: '/recruitment/candidates', icon: 'users' },
         { name: 'Consultancies', path: '/recruitment/consultancies', icon: 'document' },
         { name: 'Offer template', path: '/recruitment/offer-template', icon: 'template' },
+        { name: 'Evaluation templates', path: '/recruitment/evaluation-templates', icon: 'template' },
       ],
     },
     {

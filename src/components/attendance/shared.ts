@@ -14,6 +14,7 @@ export interface Location {
   polygon?: GeoPoint[];
   enabled?: boolean;
   photoRequired?: boolean;
+  punchOutPhotoRequired?: boolean;
   isDefault?: boolean;
 }
 

@@ -14,6 +14,7 @@ import {
 } from '../utils/taskWorkspace';
 import { invalidateTaskListQueries } from '../utils/invalidateTaskListQueries';
 import { formatDueDateDisplay } from '../utils/taskSummary';
+import { taskFlagFromRecord } from '../utils/taskFlag';
 import {
   canPreviewAttachment,
   getAttachmentDownloadUrl,
@@ -1939,7 +1940,7 @@ const TaskDetailNew = () => {
 
               {task.project && <MetaCell label="Project">{task.project.name}</MetaCell>}
               {task.department && <MetaCell label="Department">{task.department.name}</MetaCell>}
-              <MetaCell label="Priority"><span className="capitalize">{priorityLabel(task.priorityFlag)}</span></MetaCell>
+              <MetaCell label="Priority"><span className="capitalize">{priorityLabel(taskFlagFromRecord(task))}</span></MetaCell>
 
               {task.folder && <MetaCell label="Folder" emphasis="low">{task.folder.name}</MetaCell>}
               {(task.amount !== undefined && task.amount !== null) && (

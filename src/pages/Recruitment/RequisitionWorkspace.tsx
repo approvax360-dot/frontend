@@ -6,7 +6,17 @@ import { detailPage } from '../../components/detail/styles';
 import DateCalendarPicker from './DateCalendarPicker';
 import InterviewDateTimePicker from './InterviewDateTimePicker';
 import ResumeViewer, { resumeHref } from './ResumeViewer';
-import { requisitionPriorityLabel } from './requisitionPriority';
+import CandidateEvaluationForm, { emptyEvalForm, type EvalFormState } from './CandidateEvaluationForm';
+import {
+  TEMPLATE_1,
+  averageRoundScore,
+  candidateGrandTotal,
+  hireRecommendation,
+  parseScores,
+  resolveRound,
+  type EvaluationTemplate,
+} from './evaluationTemplate';
+import { requisitionPriorityHint, requisitionPriorityLabel, timelineStatus } from './requisitionPriority';
 
 type StepId = 'request' | 'review' | 'candidates' | 'shortlist' | 'interviews' | 'offer';
 type UserOption = {
@@ -83,16 +93,6 @@ function renderOfferTemplate(template: string, values: Record<string, string | n
   });
 }
 
-function parseScores(raw: unknown): Record<string, number> {
-  if (raw && typeof raw === 'object') return raw as Record<string, number>;
-  try {
-    return JSON.parse(String(raw || '{}'));
-  } catch {
-    return {};
-  }
-}
-
-const SCORE_LABELS = ['Poor', 'Fair', 'Average', 'Good', 'Excellent'];
 const MAX_RESCHEDULES_PER_ROUND = 2;
 
 const CONFIRMATION_BADGE: Record<string, { label: string; className: string }> = {
@@ -101,50 +101,6 @@ const CONFIRMATION_BADGE: Record<string, { label: string; className: string }> =
   reschedule_requested: { label: 'Reschedule requested', className: 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300' },
   declined: { label: 'Declined by candidate', className: 'bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300' },
 };
-const emptyEvalForm = {
-  scheduleId: '',
-  recommendation: 'proceed',
-  strengths: '',
-  improvements: '',
-  remarks: '',
-  technical: 3,
-  communication: 3,
-};
-
-function ScorePicker({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  onChange: (score: number) => void;
-}) {
-  return (
-    <div>
-      <p className={detailPage.fieldLabel}>{label}</p>
-      <div className="mt-2 grid grid-cols-5 gap-1.5">
-        {[1, 2, 3, 4, 5].map((score) => (
-          <button
-            key={score}
-            type="button"
-            onClick={() => onChange(score)}
-            className={`rounded-lg border px-1 py-2 text-center transition-colors ${
-              value === score
-                ? 'border-indigo-500 bg-indigo-600 text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200'
-            }`}
-          >
-            <span className="block text-sm font-semibold">{score}</span>
-            <span className={`mt-0.5 block text-[10px] ${value === score ? 'text-indigo-100' : 'text-slate-400'}`}>{SCORE_LABELS[score - 1]}</span>
-          </button>
-        ))}
-      </div>
-      <p className="mt-1 text-xs text-slate-500">Selected: {value} · {SCORE_LABELS[value - 1] || 'Select 1 to 5'}</p>
-    </div>
-  );
-}
-
 function PanelPicker({
   users,
   value,
@@ -255,7 +211,8 @@ export default function RequisitionWorkspace() {
   const [slots, setSlots] = useState<Record<string, string>>({});
   const [useSamePanel, setUseSamePanel] = useState(false);
   const [samePanelIds, setSamePanelIds] = useState<string[]>([]);
-  const [evalForm, setEvalForm] = useState(emptyEvalForm);
+  const [evalForm, setEvalForm] = useState<EvalFormState>(emptyEvalForm());
+  const [closeoutDrafts, setCloseoutDrafts] = useState<Record<string, any>>({});
   const [closeIds, setCloseIds] = useState<string[]>([]);
   const [offer, setOffer] = useState({
     applicationId: '', offeredCtc: '', designation: '', reportingManager: '', joiningDate: '', status: 'draft', notes: '',
@@ -263,6 +220,7 @@ export default function RequisitionWorkspace() {
   });
 
   const users: UserOption[] = meta?.users || [];
+  const evaluationTemplate: EvaluationTemplate = data?.evaluationTemplate || TEMPLATE_1;
   const isHr = !!data?.isHr;
   const open = recruitmentOpen(data?.status);
   const applications = data?.applications || [];
@@ -300,6 +258,7 @@ export default function RequisitionWorkspace() {
     setHrRemarks(req.data.hrRemarks || '');
     setStages(req.data.stages || []);
     setCloseIds((req.data.applications || []).filter((app: any) => occupyingOfferSlot(app.status)).map((app: any) => app.id));
+    setCloseoutDrafts(Object.fromEntries((req.data.applications || []).map((app: any) => [app.id, app.evaluationCloseout || {}])));
     if (!keepStep) {
       if (!recruitmentOpen(req.data.status)) setStep(req.data.status === 'submitted' || req.data.status === 'returned' ? 'review' : 'request');
       else if (!(req.data.applications || []).length) setStep('candidates');
@@ -574,6 +533,14 @@ export default function RequisitionWorkspace() {
               <Detail label="Positions" value={data.positions} />
               <Detail label="Employment type" value={data.employmentType} />
               <Detail label="Priority" value={requisitionPriorityLabel(data.priority)} />
+              <Detail
+                label="Fill timeline"
+                value={
+                  data.targetJoiningDate
+                    ? `${timelineStatus(data.targetJoiningDate)}${requisitionPriorityHint(data.priority) ? ` · ${requisitionPriorityHint(data.priority)}` : ''}`
+                    : requisitionPriorityHint(data.priority)
+                }
+              />
               <Detail label="Vacancy type" value={data.vacancyType} />
               <Detail label="Replacement" value={data.replacementEmployee} />
               <Detail label="Work location" value={data.workLocation} />
@@ -865,7 +832,13 @@ export default function RequisitionWorkspace() {
                 <div>
                   <p className={detailPage.sectionLabel}>Interviews</p>
                   <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                    Book one round, all remaining rounds, or the same rounds for several candidates. Rounds and panels can stay the same; only the date and time need to change.
+                    Book one round, all remaining rounds, or the same rounds for several candidates. Rounds follow {evaluationTemplate.name}.
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {evaluationTemplate.rounds.map((round) => `${round.order}. ${round.name}`).join(' · ')}
+                    {data?.defaultEvaluationTemplateId === evaluationTemplate.id ? ' · Default template' : ''}
+                    {' · '}
+                    <Link to="/recruitment/evaluation-templates" className="font-medium text-indigo-600">Evaluation templates</Link>
                   </p>
                 </div>
                 {isHr && (
@@ -1007,8 +980,12 @@ export default function RequisitionWorkspace() {
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <p className={detailPage.fieldLabel}>Panel feedback</p>
                               {canGiveFeedback && (
-                                <button type="button" className={detailPage.btnPrimary} onClick={() => setEvalForm({ ...emptyEvalForm, scheduleId: iv.id })}>
-                                  Submit feedback
+                                <button
+                                  type="button"
+                                  className={detailPage.btnPrimary}
+                                  onClick={() => setEvalForm({ ...emptyEvalForm(resolveRound(evaluationTemplate, iv.stage)), scheduleId: iv.id })}
+                                >
+                                  Submit evaluation
                                 </button>
                               )}
                             </div>
@@ -1020,12 +997,36 @@ export default function RequisitionWorkspace() {
                             )}
                             {(iv.evaluations || []).map((ev: any) => {
                               const scores = parseScores(ev.scores);
+                              const round = resolveRound(evaluationTemplate, iv.stage);
+                              const criteria = scores.criteria && typeof scores.criteria === 'object' ? scores.criteria : null;
                               return (
                                 <div key={ev.id} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-900">
                                   <p className="font-medium">{ev.interviewer?.name || 'Panel member'} · {ev.recommendation || 'No recommendation'}</p>
-                                  <p className="text-xs text-slate-500">
-                                    Technical {scores.technical ?? '—'} · Communication {scores.communication ?? '—'}
-                                  </p>
+                                  {criteria ? (
+                                    <>
+                                      <p className="text-xs text-slate-500">
+                                        Round total {scores.roundTotal ?? averageRoundScore([ev]) ?? '—'} / {scores.maxMarks || round.maxMarks}
+                                        {scores.passMark ? ` · Pass mark ${scores.passMark}` : ''}
+                                        {scores.passed === false ? ' · Below pass mark' : scores.passed ? ' · Pass' : ''}
+                                      </p>
+                                      <ul className="mt-1 space-y-0.5 text-xs text-slate-600 dark:text-slate-300">
+                                        {round.criteria.map((item) => {
+                                          const cell = criteria[item.key];
+                                          const rating = cell?.rating ?? cell;
+                                          return (
+                                            <li key={item.key}>
+                                              {item.name}: {rating ?? '—'} / {item.maxMarks}
+                                              {cell?.notes ? ` · ${cell.notes}` : ''}
+                                            </li>
+                                          );
+                                        })}
+                                      </ul>
+                                    </>
+                                  ) : (
+                                    <p className="text-xs text-slate-500">
+                                      Technical {scores.technical ?? '—'} · Communication {scores.communication ?? '—'}
+                                    </p>
+                                  )}
                                   {ev.strengths && <p className="mt-1 text-xs">Strengths: {ev.strengths}</p>}
                                   {ev.improvements && <p className="text-xs">Improvements: {ev.improvements}</p>}
                                   {ev.remarks && <p className="text-xs">Remarks: {ev.remarks}</p>}
@@ -1040,6 +1041,88 @@ export default function RequisitionWorkspace() {
                       );
                     })}
                   </ul>
+                  {interviewFinished(app) && (() => {
+                    const summary = candidateGrandTotal(app, evaluationTemplate);
+                    const draft = closeoutDrafts[app.id] || app.evaluationCloseout || {};
+                    return (
+                      <div className="mt-4 space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+                        <p className={detailPage.fieldLabel}>Candidate evaluation sheet</p>
+                        <div className="overflow-x-auto">
+                          <table className="min-w-full text-left text-sm">
+                            <thead>
+                              <tr className="text-xs uppercase tracking-wider text-slate-400">
+                                <th className="py-1 pr-3 font-medium">Round</th>
+                                <th className="py-1 pr-3 font-medium">Score</th>
+                                <th className="py-1 font-medium">Result (P / H / R)</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {summary.rounds.map((row) => (
+                                <tr key={row.round.key} className="border-t border-slate-100 dark:border-slate-700">
+                                  <td className="py-1.5 pr-3">{row.round.order}. {row.round.name}</td>
+                                  <td className="py-1.5 pr-3">{row.score == null ? '—' : `${row.score} / ${row.round.maxMarks}`}</td>
+                                  <td className="py-1.5">{row.result}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                        <p className="text-sm text-slate-700 dark:text-slate-200">
+                          Grand total {summary.total == null ? '—' : `${summary.total} / ${evaluationTemplate.totalMarks}`}
+                          {summary.total != null ? ` · ${hireRecommendation(summary.total, evaluationTemplate)}` : ''}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {evaluationTemplate.finalDecision.strongHireMin}+ Strong hire · {evaluationTemplate.finalDecision.hireMin}–{evaluationTemplate.finalDecision.strongHireMin - 1} Hire · below {evaluationTemplate.finalDecision.hireMin} Do not hire
+                        </p>
+                        {isHr && (
+                          <form
+                            className="grid gap-3 sm:grid-cols-2"
+                            onSubmit={(e: FormEvent) => {
+                              e.preventDefault();
+                              void act(() => api.put(`/recruitment/applications/${app.id}/evaluation-closeout`, draft).then(() => undefined), 'Final evaluation saved');
+                            }}
+                          >
+                            <label className={detailPage.fieldLabel}>
+                              Offered CTC
+                              <input className={`${detailPage.fieldInput} mt-1`} value={draft.offeredCtc || ''} onChange={(e) => setCloseoutDrafts((rows) => ({ ...rows, [app.id]: { ...draft, offeredCtc: e.target.value } }))} />
+                            </label>
+                            <label className={detailPage.fieldLabel}>
+                              Joining date
+                              <input type="date" className={`${detailPage.fieldInput} mt-1`} value={draft.joiningDate || ''} onChange={(e) => setCloseoutDrafts((rows) => ({ ...rows, [app.id]: { ...draft, joiningDate: e.target.value } }))} />
+                            </label>
+                            <label className={`${detailPage.fieldLabel} sm:col-span-2`}>
+                              Approved by (name, signature, date)
+                              <input className={`${detailPage.fieldInput} mt-1`} value={draft.approvedBy || ''} onChange={(e) => setCloseoutDrafts((rows) => ({ ...rows, [app.id]: { ...draft, approvedBy: e.target.value } }))} />
+                            </label>
+                            <label className={`${detailPage.fieldLabel} sm:col-span-2`}>
+                              Director's remarks
+                              <textarea className={`${detailPage.fieldTextarea} mt-1`} value={draft.directorRemarks || ''} onChange={(e) => setCloseoutDrafts((rows) => ({ ...rows, [app.id]: { ...draft, directorRemarks: e.target.value } }))} />
+                            </label>
+                            <label className={detailPage.fieldLabel}>
+                              Director's decision
+                              <select className={`${detailPage.fieldSelect} mt-1`} value={draft.directorDecision || ''} onChange={(e) => setCloseoutDrafts((rows) => ({ ...rows, [app.id]: { ...draft, directorDecision: e.target.value } }))}>
+                                <option value="">Select decision</option>
+                                {evaluationTemplate.directorDecisions.map((item) => (
+                                  <option key={item.value} value={item.value}>{item.label}</option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className={detailPage.fieldLabel}>
+                              Director signature
+                              <input className={`${detailPage.fieldInput} mt-1`} value={draft.directorSignature || ''} onChange={(e) => setCloseoutDrafts((rows) => ({ ...rows, [app.id]: { ...draft, directorSignature: e.target.value } }))} />
+                            </label>
+                            <label className={`${detailPage.fieldLabel} sm:col-span-2`}>
+                              Operations Head signature, if Director is not available
+                              <input className={`${detailPage.fieldInput} mt-1`} value={draft.operationsHeadSignature || ''} onChange={(e) => setCloseoutDrafts((rows) => ({ ...rows, [app.id]: { ...draft, operationsHeadSignature: e.target.value } }))} />
+                            </label>
+                            <div className="sm:col-span-2">
+                              <button className={detailPage.btnSecondary}>Save final decision</button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {isHr && interviewFinished(app) && (
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                       {!singleDirectClose && (
@@ -1564,10 +1647,34 @@ export default function RequisitionWorkspace() {
 
                 <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                   <div className="flex items-center justify-between gap-2">
-                    <p className={detailPage.fieldLabel}>Rounds and panel</p>
-                    <button type="button" className={detailPage.btnSecondary} onClick={() => setRoundsOpen((v) => !v)}>
-                      {roundsOpen ? 'Hide rounds' : 'Add or edit rounds'}
-                    </button>
+                    <div>
+                      <p className={detailPage.fieldLabel}>Rounds and panel</p>
+                      <p className="mt-1 text-xs text-slate-500">{evaluationTemplate.name}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {isHr && (
+                        <button
+                          type="button"
+                          className={detailPage.btnSecondary}
+                          onClick={() => {
+                            setError('');
+                            void api.post(`/recruitment/requisitions/${id}/evaluation-template`, { templateId: evaluationTemplate.id, applyRounds: true })
+                              .then(async (res) => {
+                                setNotice(res.data?.applied
+                                  ? `${evaluationTemplate.name} applied. Interview rounds now follow this template.`
+                                  : (res.data?.reason || `${evaluationTemplate.name} selected for evaluations.`));
+                                await load(true);
+                              })
+                              .catch((e) => setError(e?.response?.data?.error || 'Failed to apply evaluation template'));
+                          }}
+                        >
+                          Use template rounds
+                        </button>
+                      )}
+                      <button type="button" className={detailPage.btnSecondary} onClick={() => setRoundsOpen((v) => !v)}>
+                        {roundsOpen ? 'Hide rounds' : 'Add or edit rounds'}
+                      </button>
+                    </div>
                   </div>
                   <ul className="mt-2 space-y-2">
                     {stages.map((stage, index) => (
@@ -1621,57 +1728,37 @@ export default function RequisitionWorkspace() {
         </div>
       )}
 
-      {evalForm.scheduleId && (
-        <div className="fixed inset-0 z-40 flex justify-end">
-          <button type="button" className="absolute inset-0 bg-slate-900/40" aria-label="Close feedback drawer" onClick={() => setEvalForm({ ...evalForm, scheduleId: '' })} />
-          <aside className="relative z-10 flex h-full w-full max-w-lg flex-col bg-white shadow-2xl dark:bg-slate-900">
-            <div className="flex items-start justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-700">
-              <div>
-                <p className={detailPage.sectionLabel}>Panel feedback</p>
-                <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Submit your evaluation</h2>
-              </div>
-              <button type="button" className={detailPage.btnGhost} onClick={() => setEvalForm({ ...evalForm, scheduleId: '' })}>Close</button>
-            </div>
-            <form
-              className="flex min-h-0 flex-1 flex-col"
-              onSubmit={(e: FormEvent) => {
-                e.preventDefault();
-                void act(() => api.post(`/recruitment/interviews/${evalForm.scheduleId}/evaluations`, {
-                  recommendation: evalForm.recommendation,
-                  strengths: evalForm.strengths,
-                  improvements: evalForm.improvements,
-                  remarks: evalForm.remarks,
-                  scores: { technical: evalForm.technical, communication: evalForm.communication },
-                }).then(() => undefined), 'Feedback submitted').then((ok) => {
-                  if (ok) setEvalForm(emptyEvalForm);
-                });
-              }}
-            >
-              <div className="min-h-0 flex-1 space-y-3 overflow-auto px-5 py-4">
-                <label className={detailPage.fieldLabel}>
-                  Recommendation
-                  <select className={`${detailPage.fieldSelect} mt-1`} value={evalForm.recommendation} onChange={(e) => setEvalForm({ ...evalForm, recommendation: e.target.value })}>
-                    <option value="proceed">Proceed</option>
-                    <option value="hold">Hold</option>
-                    <option value="reject">Reject</option>
-                  </select>
-                </label>
-                <div className="space-y-4">
-                  <ScorePicker label="Technical" value={evalForm.technical} onChange={(technical) => setEvalForm({ ...evalForm, technical })} />
-                  <ScorePicker label="Communication" value={evalForm.communication} onChange={(communication) => setEvalForm({ ...evalForm, communication })} />
-                </div>
-                <textarea className={detailPage.fieldTextarea} placeholder="Strengths" value={evalForm.strengths} onChange={(e) => setEvalForm({ ...evalForm, strengths: e.target.value })} />
-                <textarea className={detailPage.fieldTextarea} placeholder="Improvements" value={evalForm.improvements} onChange={(e) => setEvalForm({ ...evalForm, improvements: e.target.value })} />
-                <textarea className={detailPage.fieldTextarea} placeholder="Remarks" value={evalForm.remarks} onChange={(e) => setEvalForm({ ...evalForm, remarks: e.target.value })} />
-              </div>
-              <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-700">
-                <button type="button" className={detailPage.btnSecondary} onClick={() => setEvalForm(emptyEvalForm)}>Cancel</button>
-                <button className={detailPage.btnPrimary}>Submit feedback</button>
-              </div>
-            </form>
-          </aside>
-        </div>
-      )}
+      {evalForm.scheduleId && (() => {
+        const application = applications.find((app: any) => (app.interviews || []).some((iv: any) => iv.id === evalForm.scheduleId));
+        const interview = (application?.interviews || []).find((iv: any) => iv.id === evalForm.scheduleId);
+        const round = resolveRound(evaluationTemplate, interview?.stage);
+        return (
+          <CandidateEvaluationForm
+            template={evaluationTemplate}
+            round={round}
+            requisition={data}
+            application={application}
+            form={evalForm}
+            onChange={setEvalForm}
+            onClose={() => setEvalForm(emptyEvalForm())}
+            onSubmit={() => {
+              const criteria = Object.fromEntries(round.criteria.map((item) => [item.key, {
+                rating: evalForm.ratings[item.key],
+                notes: evalForm.notes[item.key] || '',
+              }]));
+              void act(() => api.post(`/recruitment/interviews/${evalForm.scheduleId}/evaluations`, {
+                recommendation: evalForm.recommendation,
+                strengths: evalForm.strengths,
+                improvements: evalForm.improvements,
+                remarks: evalForm.remarks,
+                scores: { templateId: evaluationTemplate.id, roundKey: round.key, criteria },
+              }).then(() => undefined), 'Evaluation submitted').then((ok) => {
+                if (ok) setEvalForm(emptyEvalForm());
+              });
+            }}
+          />
+        );
+      })()}
 
       {reschedule && isHr && (
         <div className="fixed inset-0 z-40 flex justify-end">

@@ -67,6 +67,7 @@ import PcsHubPage from '../pcs/pages/PcsHubPage';
 import MailPackagesPage from '../pages/Admin/MailPackagesPage';
 import RecruitmentHome from '../pages/Recruitment/RecruitmentHome';
 import OfferTemplatePage from '../pages/Recruitment/OfferTemplatePage';
+import EvaluationTemplatesPage from '../pages/Recruitment/EvaluationTemplatesPage';
 import RequisitionForm from '../pages/Recruitment/RequisitionForm';
 import RequisitionWorkspace from '../pages/Recruitment/RequisitionWorkspace';
 import ConsultanciesPage from '../pages/Recruitment/ConsultanciesPage';
@@ -437,6 +438,7 @@ const EagleEyeApp = () => {
           <Route path="/recruitment/consultancies" element={<ConsultanciesPage />} />
           <Route path="/recruitment/candidates" element={<CandidatesPage />} />
           <Route path="/recruitment/offer-template" element={<OfferTemplatePage />} />
+          <Route path="/recruitment/evaluation-templates" element={<EvaluationTemplatesPage />} />
           {/* Snagger lives under Project Control; keep legacy /snag URLs working */}
           <Route path="/snag" element={<Navigate to="/pcs" replace />} />
           <Route path="/snag/projects/:projectId" element={<SnagProjectRedirect />} />

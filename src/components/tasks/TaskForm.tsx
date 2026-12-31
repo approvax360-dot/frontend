@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import { useQuery } from 'react-query';
 import api from '../../services/api';
 import { type TaskFlag } from '../../types/task';
+import { normalizeTaskFlag } from '../../utils/taskFlag';
 import { useProjectStore } from '../../stores/projectStore';
 import ModernCalendar from '../shared/ModernCalendar';
 import SearchableUserSelect from '../SearchableUserSelect';
@@ -267,7 +268,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({
         dueDate: parseDraftDate(restoredDraft?.formData.dueDate as unknown as string) ?? null,
         approvalType: restoredDraft?.formData.approvalType ?? '360',
         approvalTemplateId: restoredDraft?.formData.approvalTemplateId ?? '',
-        priorityFlag: restoredDraft?.formData.priorityFlag ?? 'NONE',
+        priorityFlag: normalizeTaskFlag(restoredDraft?.formData.priorityFlag ?? 'NONE'),
         priorityNotes: restoredDraft?.formData.priorityNotes ?? '',
         projectId: restoredDraft?.formData.projectId ?? '',
         folderId: restoredDraft?.formData.folderId ?? '',
@@ -754,7 +755,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({
             departmentId: formData.departmentId || null,
             amount: formData.amount ? parseFloat(formData.amount) : null,
             ...(approvalWorkflowLocked ? {} : { approvalType: formData.approvalType }),
-            priorityFlag: formData.priorityFlag,
+            priorityFlag: normalizeTaskFlag(formData.priorityFlag),
+            flag: normalizeTaskFlag(formData.priorityFlag) === 'NONE' ? null : normalizeTaskFlag(formData.priorityFlag),
             priorityNotes: formData.priorityNotes || null,
             startDate: formData.startDate ? (() => {
               const year = formData.startDate.getFullYear();
@@ -974,7 +976,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({
                       <FieldLabel htmlFor="priorityFlag">Priority</FieldLabel>
                       <div className="mt-1">
                         <PriorityFlagDropdown
-                          value={formData.priorityFlag as TaskFlag}
+                          value={normalizeTaskFlag(formData.priorityFlag)}
                           onChange={(flag) => setFormData(prev => ({ ...prev, priorityFlag: flag }))}
                         />
                       </div>

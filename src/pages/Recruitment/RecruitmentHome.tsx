@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
+import { requisitionPriorityLabel, timelineStatus } from './requisitionPriority';
 import ListSortControl from '../../components/lists/ListSortControl';
 import { useListSort } from '../../hooks/useListSort';
 import { sortByTime, timeOf } from '../../utils/listSort';
@@ -12,6 +13,7 @@ type Requisition = {
   jobTitle: string;
   status: string;
   priority: string;
+  targetJoiningDate?: string | null;
   department?: { name: string };
   assignedHrUser?: { name: string };
   _count?: { applications: number };
@@ -112,7 +114,7 @@ export default function RecruitmentHome() {
   }, [overview.rows, interviewTab, recruitmentOrder]);
 
   const sortedRequisitions = useMemo(
-    () => sortByTime(rows, recruitmentOrder, (row) => timeOf((row as { targetJoiningDate?: string | null }).targetJoiningDate)),
+    () => sortByTime(rows, recruitmentOrder, (row) => timeOf(row.targetJoiningDate)),
     [rows, recruitmentOrder],
   );
 
@@ -134,6 +136,11 @@ export default function RecruitmentHome() {
             {meta?.isHr && (
               <Link to="/recruitment/offer-template" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
                 Offer template
+              </Link>
+            )}
+            {meta?.isHr && (
+              <Link to="/recruitment/evaluation-templates" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
+                Evaluation templates
               </Link>
             )}
             {meta?.canSubmit && (
@@ -251,6 +258,10 @@ export default function RecruitmentHome() {
                       </div>
                       <div className="text-xs text-slate-500">
                         {row.department?.name} · HR {row.assignedHrUser?.name} · {row._count?.applications || 0} candidates
+                      </div>
+                      <div className="mt-1 text-xs text-slate-500">
+                        {requisitionPriorityLabel(row.priority)}
+                        {row.targetJoiningDate ? ` · ${timelineStatus(row.targetJoiningDate)}` : ''}
                       </div>
                     </div>
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs capitalize text-slate-600">{statusLabel(row.status)}</span>

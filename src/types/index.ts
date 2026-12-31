@@ -27,6 +27,8 @@ export interface Task {
   approvalType: '360' | 'specific' | 'predefined' | 'none';
   approvalTemplateId?: string;
   status: 'open' | 'in_progress' | 'pending_approval' | 'approved' | 'rejected' | 'completed';
+  priority?: string | null;
+  flag?: string | { name?: string } | null;
   createdAt: string;
   updatedAt: string;
   creator?: User;

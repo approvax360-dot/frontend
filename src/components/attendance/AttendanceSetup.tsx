@@ -72,25 +72,64 @@ type LocForm = {
   polygon: GeoPoint[];
   enabled: boolean;
   photoRequired: boolean;
+  punchOutPhotoRequired: boolean;
   isDefault: boolean;
 };
 
 const emptyLoc: LocForm = {
   name: '', shape: 'circle', latitude: '', longitude: '', radiusMeters: '100', exitBufferMeters: '30',
-  polygon: [], enabled: true, photoRequired: true, isDefault: false,
+  polygon: [], enabled: true, photoRequired: true, punchOutPhotoRequired: false, isDefault: false,
 };
+
+function squareAround(center: GeoPoint, half: number): GeoPoint[] {
+  const dLat = half / 111320;
+  const dLng = half / (111320 * Math.cos((center.latitude * Math.PI) / 180));
+  return [
+    { latitude: center.latitude - dLat, longitude: center.longitude - dLng },
+    { latitude: center.latitude - dLat, longitude: center.longitude + dLng },
+    { latitude: center.latitude + dLat, longitude: center.longitude + dLng },
+    { latitude: center.latitude + dLat, longitude: center.longitude - dLng },
+  ];
+}
+
+/** Adds a corner on the closest edge so an existing outline keeps its order. */
+function insertCorner(polygon: GeoPoint[], p: GeoPoint): GeoPoint[] {
+  if (polygon.length < 3) return [...polygon, p];
+  const k = Math.cos((p.latitude * Math.PI) / 180);
+  let best = 0;
+  let bestDist = Infinity;
+  polygon.forEach((a, i) => {
+    const b = polygon[(i + 1) % polygon.length];
+    const ax = (a.longitude - p.longitude) * k, ay = a.latitude - p.latitude;
+    const dx = (b.longitude - a.longitude) * k, dy = b.latitude - a.latitude;
+    const len = dx * dx + dy * dy;
+    const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
+    const d = Math.hypot(ax + t * dx, ay + t * dy);
+    if (d < bestDist) {
+      bestDist = d;
+      best = i;
+    }
+  });
+  return [...polygon.slice(0, best + 1), p, ...polygon.slice(best + 1)];
+}
 
 function LocationsTab({ setup, run }: { setup: Setup; run: Run }) {
   const [form, setForm] = useState<LocForm | null>(null);
   const [focus, setFocus] = useState<GeoPoint>({ latitude: 18.5204, longitude: 73.8567 });
   const overview = useMemo(() => fitView(setup.locations), [setup.locations]);
+  const [locating, setLocating] = useState(false);
+  const [fix, setFix] = useState<{ accuracy?: number; error?: string } | null>(null);
+  const [history, setHistory] = useState<GeoPoint[][]>([]);
 
   const open = (l?: Location) => {
+    setFix(null);
+    setHistory([]);
     if (l) {
       setForm({
         id: l.id, name: l.name, shape: l.shape ?? 'circle', latitude: String(l.latitude), longitude: String(l.longitude),
-        radiusMeters: String(l.shape === 'polygon' ? 100 : l.radiusMeters), exitBufferMeters: String(l.exitBufferMeters),
-        polygon: l.polygon ?? [], enabled: l.enabled !== false, photoRequired: l.photoRequired !== false, isDefault: !!l.isDefault,
+        radiusMeters: String(l.shape === 'polygon' ? Math.round(Math.min(10000, Math.max(20, l.radiusMeters))) : l.radiusMeters), exitBufferMeters: String(l.exitBufferMeters),
+        polygon: l.polygon ?? [], enabled: l.enabled !== false, photoRequired: l.photoRequired !== false,
+        punchOutPhotoRequired: !!l.punchOutPhotoRequired, isDefault: !!l.isDefault,
       });
       setFocus({ latitude: l.latitude, longitude: l.longitude });
     } else {
@@ -99,19 +138,54 @@ function LocationsTab({ setup, run }: { setup: Setup; run: Run }) {
     }
   };
 
-  const locate = () =>
-    navigator.geolocation?.getCurrentPosition((p) => {
-      const pt = { latitude: p.coords.latitude, longitude: p.coords.longitude };
-      setFocus(pt);
-      setForm((f) => (f && f.shape === 'circle' ? { ...f, latitude: pt.latitude.toFixed(6), longitude: pt.longitude.toFixed(6) } : f));
-    });
+  const locate = () => {
+    if (!navigator.geolocation) {
+      setFix({ error: 'This browser cannot share its location.' });
+      return;
+    }
+    setLocating(true);
+    setFix(null);
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        setLocating(false);
+        const pt = { latitude: p.coords.latitude, longitude: p.coords.longitude };
+        setFocus(pt);
+        setFix({ accuracy: Math.round(p.coords.accuracy) });
+        setForm((f) => (f && f.shape === 'circle' ? { ...f, latitude: pt.latitude.toFixed(6), longitude: pt.longitude.toFixed(6) } : f));
+      },
+      (e) => {
+        setLocating(false);
+        setFix({ error: e.code === e.PERMISSION_DENIED ? 'Location access is blocked in this browser.' : 'Could not get your location. Try again or pick it on the map.' });
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    );
+  };
 
-  const pick = (p: GeoPoint) =>
+  const setShape = (shape: LocForm['shape']) => {
+    const f = form;
+    if (!f || f.shape === shape) return;
+    setHistory([]);
+    if (shape === 'polygon' && !f.polygon.length && f.latitude !== '' && f.longitude !== '') {
+      const center = { latitude: Number(f.latitude), longitude: Number(f.longitude) };
+      setFocus(center);
+      setForm({ ...f, shape, polygon: squareAround(center, Number(f.radiusMeters) || 100) });
+    } else if (shape === 'circle' && f.polygon.length >= 3) {
+      const lat = f.polygon.reduce((n, p) => n + p.latitude, 0) / f.polygon.length;
+      const lng = f.polygon.reduce((n, p) => n + p.longitude, 0) / f.polygon.length;
+      setForm({ ...f, shape, latitude: lat.toFixed(6), longitude: lng.toFixed(6) });
+    } else {
+      setForm({ ...f, shape });
+    }
+  };
+
+  const pick = (p: GeoPoint) => {
+    if (form?.shape === 'polygon') setHistory((h) => [...h, form.polygon]);
     setForm((f) => {
       if (!f) return f;
-      if (f.shape === 'polygon') return { ...f, polygon: [...f.polygon, p] };
+      if (f.shape === 'polygon') return { ...f, polygon: insertCorner(f.polygon, p) };
       return { ...f, latitude: p.latitude.toFixed(6), longitude: p.longitude.toFixed(6) };
     });
+  };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -126,6 +200,7 @@ function LocationsTab({ setup, run }: { setup: Setup; run: Run }) {
       polygon: form.shape === 'polygon' ? form.polygon : undefined,
       enabled: form.enabled,
       photoRequired: form.photoRequired,
+      punchOutPhotoRequired: form.punchOutPhotoRequired,
       isDefault: form.isDefault,
     };
     const ok = await run(
@@ -150,12 +225,26 @@ function LocationsTab({ setup, run }: { setup: Setup; run: Run }) {
               <label className="block text-sm">Location name
                 <input className={input} required maxLength={120} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               </label>
-              <label className="block text-sm">Shape
-                <select className={input} value={form.shape} onChange={(e) => setForm({ ...form, shape: e.target.value as LocForm['shape'] })}>
-                  <option value="circle">Circle</option>
-                  <option value="polygon">Polygon drawn on the map</option>
-                </select>
-              </label>
+              <fieldset className="text-sm">
+                <legend className="mb-1">Geofence shape</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {([
+                    ['circle', 'Circle', 'A centre point and a radius'],
+                    ['polygon', 'Custom boundary', 'Draw the outline of the site'],
+                  ] as const).map(([value, title, hint]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={form.shape === value}
+                      onClick={() => setShape(value)}
+                      className={`rounded-lg border p-3 text-left ${form.shape === value ? 'border-indigo-600 bg-indigo-50 ring-1 ring-indigo-600 dark:bg-indigo-900/30' : 'border-slate-300 dark:border-slate-600'}`}
+                    >
+                      <span className="block font-medium">{title}</span>
+                      <span className="block text-xs text-slate-500 dark:text-slate-400">{hint}</span>
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
               {form.shape === 'circle' ? (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="text-sm">Latitude
@@ -171,8 +260,14 @@ function LocationsTab({ setup, run }: { setup: Setup; run: Run }) {
               ) : (
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <span>{form.polygon.length} points</span>
-                  <button type="button" className={secondary} disabled={!form.polygon.length} onClick={() => setForm({ ...form, polygon: form.polygon.slice(0, -1) })}>Undo point</button>
-                  <button type="button" className={secondary} disabled={!form.polygon.length} onClick={() => setForm({ ...form, polygon: [] })}>Clear</button>
+                  <button type="button" className={secondary} disabled={!history.length} onClick={() => {
+                    setForm({ ...form, polygon: history[history.length - 1] });
+                    setHistory(history.slice(0, -1));
+                  }}>Undo</button>
+                  <button type="button" className={secondary} disabled={!form.polygon.length} onClick={() => {
+                    setHistory([...history, form.polygon]);
+                    setForm({ ...form, polygon: [] });
+                  }}>Clear</button>
                 </div>
               )}
               <label className="block text-sm">Exit buffer (metres)
@@ -182,6 +277,7 @@ function LocationsTab({ setup, run }: { setup: Setup; run: Run }) {
               {([
                 ['enabled', 'Enabled'],
                 ['photoRequired', 'Require a selfie at punch-in'],
+                ['punchOutPhotoRequired', 'Require a selfie at punch-out'],
                 ['isDefault', 'Default location for people without a visit plan'],
               ] as const).map(([k, text]) => (
                 <label key={k} className="flex items-center gap-2 text-sm">
@@ -191,16 +287,31 @@ function LocationsTab({ setup, run }: { setup: Setup; run: Run }) {
               ))}
             </div>
             <div className="space-y-2">
-              <GeoMap center={focus} locations={preview} draft={form.shape === 'polygon' ? form.polygon : []} onPick={pick} />
+              <GeoMap
+                center={focus}
+                locations={preview}
+                draft={form.shape === 'polygon' ? form.polygon : []}
+                onPick={pick}
+                onMovePoint={(i, p) => setForm((f) => f && { ...f, polygon: f.polygon.map((q, j) => (j === i ? p : q)) })}
+              />
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {form.shape === 'polygon' ? 'Click the corners of the site in order. Drag to move the map.' : 'Click the map to place the centre. Drag to move the map.'}
+                {form.shape === 'polygon'
+                  ? 'Click the map to add corners around the site and drag a corner to adjust it. Drag elsewhere to move the map.'
+                  : 'Click the map to place the centre. Drag to move the map.'}
               </p>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={secondary} onClick={locate}>Use my current location</button>
+                <button type="button" className={secondary} disabled={locating} onClick={locate}>{locating ? 'Finding you…' : 'Use my current location'}</button>
                 {preview.length > 0 && (
                   <button type="button" className={secondary} onClick={() => setFocus({ latitude: preview[0].latitude, longitude: preview[0].longitude })}>Centre map</button>
                 )}
               </div>
+              {fix?.error && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{fix.error}</p>}
+              {fix?.accuracy !== undefined && (
+                <p className={`text-xs ${fix.accuracy > 50 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'}`}>
+                  Your browser estimates this position to within about {fix.accuracy} m.
+                  {fix.accuracy > 50 ? ' Check the spot on the map and adjust it before saving.' : ''}
+                </p>
+              )}
             </div>
           </div>
           <div className="mt-5 flex gap-3">
@@ -226,7 +337,7 @@ function LocationsTab({ setup, run }: { setup: Setup; run: Run }) {
                       <div className="font-medium">{l.name}</div>
                       <div className="text-xs text-slate-500 dark:text-slate-400">
                         {l.shape === 'polygon' ? `Polygon · ${l.polygon?.length ?? 0} points` : `Circle · ${l.radiusMeters} m`}
-                        {l.isDefault ? ' · Default' : ''}{l.enabled === false ? ' · Disabled' : ''}{l.photoRequired ? ' · Selfie' : ''}
+                        {l.isDefault ? ' · Default' : ''}{l.enabled === false ? ' · Disabled' : ''}{l.photoRequired ? ' · Punch-in selfie' : ''}{l.punchOutPhotoRequired ? ' · Punch-out selfie' : ''}
                       </div>
                     </div>
                     <div className="flex gap-4">

@@ -84,6 +84,7 @@ export interface TaskSummaryQueryParams {
   dueDateTo?: string | null;
   search?: string;
   meMode?: boolean;
+  order?: 'default' | 'oldest';
 }
 
 export interface TaskSummaryQueryResult {

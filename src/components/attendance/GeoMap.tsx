@@ -28,14 +28,15 @@ interface Props {
   path?: GeoPoint[];
   draft?: GeoPoint[];
   onPick?: (p: GeoPoint) => void;
+  onMovePoint?: (index: number, p: GeoPoint) => void;
   height?: number;
 }
 
-export default function GeoMap({ center, zoom = 16, locations = [], path = [], draft = [], onPick, height = 360 }: Props) {
+export default function GeoMap({ center, zoom = 16, locations = [], path = [], draft = [], onPick, onMovePoint, height = 360 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
   const [view, setView] = useState({ center, zoom });
-  const drag = useRef<{ x: number; y: number; start: { x: number; y: number }; moved: boolean } | null>(null);
+  const drag = useRef<{ x: number; y: number; start: { x: number; y: number }; moved: boolean; point: number } | null>(null);
 
   useEffect(() => {
     setView({ center: { latitude: center.latitude, longitude: center.longitude }, zoom });
@@ -82,7 +83,14 @@ export default function GeoMap({ center, zoom = 16, locations = [], path = [], d
       onPointerDown={(e) => {
         if ((e.target as HTMLElement).closest('button')) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { x: e.clientX, y: e.clientY, start: c, moved: false };
+        const r = e.currentTarget.getBoundingClientRect();
+        const point = onMovePoint
+          ? draft.findIndex((p) => {
+              const s = toScreen(p);
+              return Math.hypot(s.x - (e.clientX - r.left), s.y - (e.clientY - r.top)) <= 12;
+            })
+          : -1;
+        drag.current = { x: e.clientX, y: e.clientY, start: c, moved: false, point };
       }}
       onPointerMove={(e) => {
         const d = drag.current;
@@ -90,12 +98,18 @@ export default function GeoMap({ center, zoom = 16, locations = [], path = [], d
         const dx = e.clientX - d.x;
         const dy = e.clientY - d.y;
         if (Math.abs(dx) + Math.abs(dy) > 5) d.moved = true;
-        if (d.moved) setView((v) => ({ ...v, center: unproject(d.start.x - dx, d.start.y - dy, v.zoom) }));
+        if (!d.moved) return;
+        if (d.point >= 0 && onMovePoint) {
+          const r = e.currentTarget.getBoundingClientRect();
+          onMovePoint(d.point, unproject(left + e.clientX - r.left, top + e.clientY - r.top, z));
+          return;
+        }
+        setView((v) => ({ ...v, center: unproject(d.start.x - dx, d.start.y - dy, v.zoom) }));
       }}
       onPointerUp={(e) => {
         const d = drag.current;
         drag.current = null;
-        if (!d || d.moved || !onPick) return;
+        if (!d || d.moved || d.point >= 0 || !onPick) return;
         const r = e.currentTarget.getBoundingClientRect();
         onPick(unproject(left + e.clientX - r.left, top + e.clientY - r.top, z));
       }}
@@ -139,7 +153,7 @@ export default function GeoMap({ center, zoom = 16, locations = [], path = [], d
             <polygon points={points(draft)} fill="rgba(5,150,105,0.2)" stroke="#059669" strokeWidth={2} strokeDasharray="6 4" />
             {draft.map((p, i) => {
               const s = toScreen(p);
-              return <circle key={i} cx={s.x} cy={s.y} r={5} fill="#059669" stroke="white" strokeWidth={2} />;
+              return <circle key={i} cx={s.x} cy={s.y} r={7} fill="#059669" stroke="white" strokeWidth={2} />;
             })}
           </>
         )}

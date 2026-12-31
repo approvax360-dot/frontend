@@ -2,71 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import api from '../services/api';
 import AttendanceSetup, { PlanPreview } from '../components/attendance/AttendanceSetup';
-import GeoMap, { fitView } from '../components/attendance/GeoMap';
-import {
-  card, DayPlan, errorText, fmtDuration, fmtTime, input, link, Location, modeLabels, primary, secondary,
-  today, Visit, visitLabels, windowText,
-} from '../components/attendance/shared';
-
-interface Segment {
-  state: 'inside' | 'outside' | 'unknown';
-  from: string;
-  to: string;
-  durationSeconds: number;
-  locationName?: string;
-  travel?: boolean;
-}
-
-interface TrackRecord {
-  id: string;
-  from: number;
-  to: number;
-  latitude: number;
-  longitude: number;
-  accuracy: number;
-  movement: 'moving' | 'stationary';
-  isMocked: boolean;
-}
-
-interface Session {
-  id: string;
-  userId: string;
-  userName: string;
-  startedAt: string;
-  endedAt: string | null;
-  status: 'active' | 'completed' | 'rejected';
-  presence: 'inside' | 'outside' | 'unknown';
-  rejectionReason?: string | null;
-  segments: Segment[];
-  records?: TrackRecord[];
-  site?: Location;
-  plan?: DayPlan | null;
-  visits?: Visit[] | null;
-  insideSeconds: number;
-  outsideSeconds: number;
-  unknownSeconds: number;
-  calculatedUntil: string;
-  lastSyncedAt: string;
-  hasPhoto: boolean;
-  flags: string[];
-}
-
-const presenceLabel = (p: string) =>
-  p === 'inside' ? 'Inside site' : p === 'outside' ? 'Outside site' : 'Unknown';
-
-const segmentLabel = (s: Segment) =>
-  s.state === 'inside' && s.locationName ? s.locationName : s.travel ? 'Travelling' : presenceLabel(s.state);
-
-const flagLabels: Record<string, string> = {
-  clock_corrected: 'Phone clock differed',
-  low_accuracy_punch_in: 'Low GPS accuracy at punch-in',
-  mock_location: 'Mock location detected',
-  invalid_timestamps: 'Invalid timestamps ignored',
-  record_limit: 'Location record limit reached',
-  max_duration: 'Stopped after 16 hours',
-  closed_by_admin: 'Closed by admin',
-  closed_by_new_session: 'Closed when a new session started',
-};
+import AttendanceDrawer, { presenceLabel, segmentLabel, Session, StatusBadge } from '../components/attendance/AttendanceDrawer';
+import { card, DayPlan, errorText, fmtDuration, fmtTime, input, link, primary, secondary, today, Visit } from '../components/attendance/shared';
 
 const TABS = [
   { id: 'report', label: 'Daily attendance', path: '/attendance', admin: false },
@@ -124,17 +61,6 @@ function groupByEmployee(sessions: Session[]): EmployeeDay[] {
   return rows.sort((a, b) => Date.parse(b.current.startedAt) - Date.parse(a.current.startedAt));
 }
 
-const statusBadges: Record<Session['status'], [string, string]> = {
-  active: ['Punched in', 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'],
-  completed: ['Punched out', 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200'],
-  rejected: ['Punch-in rejected', 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-200'],
-};
-
-function StatusBadge({ status }: { status: Session['status'] }) {
-  const [label, cls] = statusBadges[status] ?? [status, ''];
-  return <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${cls}`}>{label}</span>;
-}
-
 export default function Attendance() {
   const params = useParams();
   const navigate = useNavigate();
@@ -153,13 +79,6 @@ export default function Attendance() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [detail, setDetail] = useState<Session | null>(null);
-  const [photo, setPhoto] = useState<string | null>(null);
-  const [photoError, setPhotoError] = useState<string | null>(null);
-  const detailRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (detail?.id) detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [detail?.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -235,40 +154,14 @@ export default function Attendance() {
   const rows = useMemo(() => groupByEmployee(sessions), [sessions]);
   const detailRow = detail ? rows.find((r) => r.userId === detail.userId) : undefined;
 
-  useEffect(() => {
-    setPhoto(null);
-    setPhotoError(null);
-    if (!detail?.hasPhoto) return;
-    let cancelled = false;
-    let url: string | null = null;
-    api
-      .get(`/attendance/sessions/${encodeURIComponent(detail.id)}/photo`, { responseType: 'blob' })
-      .then(({ data }) => {
-        if (cancelled) return;
-        url = URL.createObjectURL(data);
-        setPhoto(url);
-      })
-      .catch((e) => {
-        if (cancelled) return;
-        const status = e?.response?.status;
-        setPhotoError(status === 410 || status === 404 ? 'Photo removed after 7 days' : 'Could not load photo');
-      });
-    return () => {
-      cancelled = true;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [detail?.id, detail?.hasPhoto]);
-
-  const openDetail = async (s: Session, toggle = true) => {
-    if (toggle && detail?.userId === s.userId) {
-      setDetail(null);
-      return;
-    }
+  const openDetail = async (s: Session) => {
     if (detail?.id === s.id) return;
+    setDetail(s);
     try {
       const { data } = await api.get(`/attendance/sessions/${encodeURIComponent(s.id)}`);
-      setDetail(data.session);
+      setDetail((current) => (current?.id === s.id ? data.session : current));
     } catch (e) {
+      setDetail(null);
       setError(errorText(e));
     }
   };
@@ -282,6 +175,7 @@ export default function Attendance() {
       setDetail(null);
       await load();
     } catch (e) {
+      setDetail(null);
       setError(errorText(e));
     }
   };
@@ -310,13 +204,6 @@ export default function Attendance() {
       setBusy(false);
     }
   };
-
-  const detailLocations = useMemo<Location[]>(() => {
-    if (!detail) return [];
-    if (detail.plan?.locations?.length) return detail.plan.locations;
-    return detail.site?.name ? [{ ...detail.site, id: detail.site.id ?? 'site' }] : [];
-  }, [detail]);
-  const detailView = useMemo(() => fitView([...detailLocations, ...(detail?.records ?? [])]), [detailLocations, detail]);
 
   const activeTab = canConfigure ? tab : 'report';
 
@@ -422,7 +309,7 @@ export default function Attendance() {
                         const ok = r.accepted.length > 0;
                         const last = s.segments?.[s.segments.length - 1];
                         return (
-                          <tr key={r.userId} className="border-b border-slate-100 align-top dark:border-slate-700">
+                          <tr key={r.userId} onClick={() => void openDetail(s)} className="cursor-pointer border-b border-slate-100 align-top hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-700/40">
                             <td className="px-3 py-3 font-medium">
                               {r.userName}
                               {r.accepted.length > 1 && (
@@ -450,8 +337,8 @@ export default function Attendance() {
                               )}
                             </td>
                             <td className="px-3 py-3 text-right">
-                              <button className={link} onClick={() => void openDetail(s)}>
-                                {detail?.userId === r.userId ? 'Hide' : 'Details'}
+                              <button className={link} onClick={(e) => { e.stopPropagation(); void openDetail(s); }}>
+                                Details
                               </button>
                             </td>
                           </tr>
@@ -464,186 +351,14 @@ export default function Attendance() {
             </div>
 
             {detail && (
-              <div ref={detailRef} className={card}>
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-lg font-semibold">
-                      {detail.userName} · {fmtTime(detail.startedAt)}
-                    </h2>
-                    <StatusBadge status={detail.status} />
-                  </div>
-                  <div className="flex gap-2">
-                    {canConfigure && detail.status === 'active' && (
-                      <button className={secondary} onClick={() => void closeSession(detail)}>Close session</button>
-                    )}
-                    <button className={secondary} onClick={() => setDetail(null)}>Hide details</button>
-                  </div>
-                </div>
-
-                {detailRow && detailRow.accepted.length + detailRow.rejected.length > 1 && (
-                  <div className="mb-4 flex flex-wrap gap-2" aria-label="Punch attempts">
-                    {[...detailRow.accepted, ...detailRow.rejected]
-                      .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))
-                      .map((a) => (
-                        <button
-                          key={a.id}
-                          className={a.id === detail.id ? primary : secondary}
-                          onClick={() => void openDetail(a, false)}
-                        >
-                          {a.status === 'rejected'
-                            ? `Rejected attempt ${fmtTime(a.startedAt)}`
-                            : `${fmtTime(a.startedAt)} – ${a.endedAt ? fmtTime(a.endedAt) : 'Ongoing'}`}
-                        </button>
-                      ))}
-                  </div>
-                )}
-
-                {detail.rejectionReason && (
-                  <p className="mb-3 text-sm text-red-600 dark:text-red-400">{detail.rejectionReason}</p>
-                )}
-                {detail.flags?.length > 0 && (
-                  <div className="mb-4 flex flex-wrap gap-2">
-                    {detail.flags.map((f) => (
-                      <span key={f} className="rounded-full bg-amber-100 px-2.5 py-1 text-xs text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
-                        {flagLabels[f] || f}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {!!detail.visits?.length && (
-                  <div className="mb-6">
-                    <h3 className="mb-2 font-semibold">Planned visits</h3>
-                    <div className="overflow-x-auto">
-                      <table className="w-full min-w-[640px] text-left text-sm">
-                        <thead className="text-xs uppercase text-slate-500 dark:text-slate-400">
-                          <tr>
-                            <th className="px-3 py-2">Location</th>
-                            <th className="px-3 py-2">Planned</th>
-                            <th className="px-3 py-2">Actual</th>
-                            <th className="px-3 py-2">Stayed</th>
-                            <th className="px-3 py-2">Result</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {detail.visits.map((v) => {
-                            const [label, cls] = visitLabels[v.status] ?? [v.status, ''];
-                            return (
-                              <tr key={`${v.planId}-${v.order}`} className="border-t border-slate-100 dark:border-slate-700">
-                                <td className="px-3 py-2">
-                                  <div className="font-medium">{v.mode === 'sequence' ? `${v.order}. ` : ''}{v.locationName}</div>
-                                  <div className="text-xs text-slate-500" title={modeLabels[v.mode]}>{v.planName}</div>
-                                </td>
-                                <td className="px-3 py-2">
-                                  {windowText(v)}
-                                  {v.minStayMinutes > 0 && <div className="text-xs text-slate-500">Min {v.minStayMinutes} min</div>}
-                                </td>
-                                <td className="px-3 py-2">{v.arrivedAt ? `${fmtTime(v.arrivedAt)} – ${fmtTime(v.leftAt)}` : '—'}</td>
-                                <td className="px-3 py-2">{fmtDuration(v.stayedSeconds)}</td>
-                                <td className="px-3 py-2"><span className={`rounded-full px-2.5 py-1 text-xs ${cls}`}>{label}</span></td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                <div className="grid gap-6 md:grid-cols-[180px_1fr]">
-                  <div>
-                    {photo ? (
-                      <>
-                        <a href={photo} target="_blank" rel="noreferrer" title="Open full photo">
-                          <img src={photo} alt={`Punch-in selfie of ${detail.userName}`} className="w-44 rounded-lg object-cover" />
-                        </a>
-                        <p className="mt-1 w-44 text-xs text-slate-500 dark:text-slate-400">Kept for 7 days</p>
-                      </>
-                    ) : (
-                      <div className="flex h-32 w-44 items-center justify-center rounded-lg bg-slate-100 p-2 text-center text-xs text-slate-500 dark:bg-slate-700 dark:text-slate-400">
-                        {photoError ??
-                          (detail.hasPhoto
-                            ? 'Loading photo…'
-                            : Date.now() - Date.parse(detail.startedAt) > 7 * 24 * 60 * 60 * 1000
-                              ? 'No photo (selfies are kept for 7 days)'
-                              : 'No photo')}
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <h3 className="mb-2 font-semibold">Timeline</h3>
-                    <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">Calculated up to {fmtTime(detail.calculatedUntil)}</p>
-                    {detail.segments.length === 0 ? (
-                      <p className="text-sm text-slate-500">No time recorded yet.</p>
-                    ) : (
-                      <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-sm dark:divide-slate-700">
-                        {detail.segments.map((seg, i) => (
-                          <li key={i} className="flex justify-between gap-3 py-2">
-                            <span
-                              className={
-                                seg.state === 'inside'
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : seg.travel
-                                    ? 'text-sky-700 dark:text-sky-400'
-                                    : seg.state === 'outside'
-                                      ? 'text-red-600 dark:text-red-400'
-                                      : 'text-slate-500 dark:text-slate-400'
-                              }
-                            >
-                              {segmentLabel(seg)}
-                            </span>
-                            <span>{fmtTime(seg.from)} – {fmtTime(seg.to)}</span>
-                            <span>{fmtDuration(seg.durationSeconds)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </div>
-
-                <h3 className="mb-2 mt-6 font-semibold">Recorded path</h3>
-                {!detail.records?.length ? (
-                  <p className="text-sm text-slate-500">No location records.</p>
-                ) : (
-                  <>
-                    <div className="mb-4">
-                      <GeoMap center={detailView.center} zoom={detailView.zoom} locations={detailLocations} path={detail.records} />
-                    </div>
-                    <div className="max-h-96 overflow-auto">
-                      <table className="w-full min-w-[600px] text-left text-sm">
-                        <thead className="sticky top-0 bg-white text-xs uppercase text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                          <tr>
-                            <th className="px-3 py-2">Time</th>
-                            <th className="px-3 py-2">Movement</th>
-                            <th className="px-3 py-2">Coordinates</th>
-                            <th className="px-3 py-2">Accuracy</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {detail.records.map((r) => (
-                            <tr key={r.id} className="border-t border-slate-100 dark:border-slate-700">
-                              <td className="px-3 py-2">
-                                {fmtTime(r.from)}
-                                {r.to > r.from ? ` – ${fmtTime(r.to)}` : ''}
-                              </td>
-                              <td className="px-3 py-2">
-                                {r.movement === 'moving' ? 'Moving' : 'Stationary'}
-                                {r.isMocked ? ' · Mock location' : ''}
-                              </td>
-                              <td className="px-3 py-2">
-                                <a className={link} target="_blank" rel="noreferrer" href={`https://www.google.com/maps?q=${r.latitude},${r.longitude}`}>
-                                  {r.latitude.toFixed(5)}, {r.longitude.toFixed(5)}
-                                </a>
-                              </td>
-                              <td className="px-3 py-2">±{Math.round(r.accuracy)} m</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
-                )}
-              </div>
+              <AttendanceDrawer
+                session={detail}
+                attempts={detailRow ? [...detailRow.accepted, ...detailRow.rejected].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt)) : []}
+                canClose={canConfigure}
+                onSelect={(a) => void openDetail(a)}
+                onCloseSession={(a) => void closeSession(a)}
+                onDismiss={() => setDetail(null)}
+              />
             )}
           </>
         )}

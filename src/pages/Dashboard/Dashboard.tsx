@@ -74,8 +74,15 @@ const Dashboard: React.FC = () => {
     }
   };
 
+  const taskPriorityLabel = (task: Task) => {
+    const flagName = typeof task.flag === 'string' ? task.flag : task.flag?.name;
+    const raw = (flagName || task.priority || 'NONE').toString().trim();
+    if (!raw || raw.toUpperCase() === 'NONE') return 'None';
+    return raw.replace(/_/g, ' ');
+  };
+
   const getPriorityColor = (priority: string) => {
-    switch (priority) {
+    switch (priority.toUpperCase()) {
       case 'URGENT': return 'error';
       case 'HIGH': return 'warning';
       case 'MEDIUM': return 'info';
@@ -196,9 +203,9 @@ const Dashboard: React.FC = () => {
                               color={getStatusColor(task.status) as any}
                             />
                             <Chip
-                              label={task.priority}
+                              label={taskPriorityLabel(task)}
                               size="small"
-                              color={getPriorityColor(task.priority) as any}
+                              color={getPriorityColor(taskPriorityLabel(task)) as any}
                             />
                           </Box>
                         }
@@ -237,9 +244,9 @@ const Dashboard: React.FC = () => {
                               color={getStatusColor(task.status) as any}
                             />
                             <Chip
-                              label={task.priority}
+                              label={taskPriorityLabel(task)}
                               size="small"
-                              color={getPriorityColor(task.priority) as any}
+                              color={getPriorityColor(taskPriorityLabel(task)) as any}
                             />
                           </Box>
                         }

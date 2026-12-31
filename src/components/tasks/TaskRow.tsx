@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import type { ColumnConfig } from '../../stores/columnStore';
 import type { TaskFlag } from '../../types/task';
+import { canonicalTaskFlag, taskFlagLabel } from '../../utils/taskFlag';
 import { formatDueDateDisplay } from '../../utils/taskSummary';
 import { cn } from '../../lib/cn';
 import StatusBadge from '../ui/StatusBadge';
@@ -107,6 +108,7 @@ interface TaskRowProps {
 const FLAG_ICONS: Record<TaskFlag, string> = {
   NONE: '○',
   HIGH: '⚑',
+  LOW: '⚐',
   BLOCKED: '⛔',
   CLIENT_WAIT: '⏳',
   INTERNAL_WAIT: '🕒',
@@ -115,6 +117,7 @@ const FLAG_ICONS: Record<TaskFlag, string> = {
 const FLAG_COLORS: Record<TaskFlag, string> = {
   NONE: 'text-slate-400',
   HIGH: 'text-red-600',
+  LOW: 'text-emerald-600',
   BLOCKED: 'text-red-700',
   CLIENT_WAIT: 'text-orange-600',
   INTERNAL_WAIT: 'text-yellow-600',
@@ -381,17 +384,17 @@ const TaskRow = ({ task, columns, isExpanded, onToggleExpand, isSubtask }: TaskR
         );
 
       case 'flag':
-        const flag = (task.flag as TaskFlag) || 'NONE';
-        if (!task.flag || flag === 'NONE') {
+        const flag = canonicalTaskFlag(task.flag) as TaskFlag;
+        if (flag === 'NONE') {
           return <span className="text-slate-400 text-sm" aria-hidden="true">—</span>;
         }
         return (
           <div className="flex items-center gap-1">
-            <span className={`text-lg ${FLAG_COLORS[flag]}`}>
-              {FLAG_ICONS[flag]}
+            <span className={`text-lg ${FLAG_COLORS[flag] || 'text-slate-500'}`}>
+              {FLAG_ICONS[flag] || '•'}
             </span>
             <span className="text-xs text-slate-600 dark:text-slate-400">
-              {flag.replace(/_/g, ' ')}
+              {taskFlagLabel(flag)}
             </span>
           </div>
         );

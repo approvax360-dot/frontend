@@ -68,7 +68,7 @@ const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   }
 
   if (!isAuthenticated) return <Navigate to="/login" replace />;
-  if (user?.role !== 'admin') return <Navigate to="/dashboard" />;
+  if (user?.role !== 'admin' && user?.isSuperAdmin !== true) return <Navigate to="/dashboard" />;
   return <>{children}</>;
 };
 
