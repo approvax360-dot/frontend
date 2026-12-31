@@ -1,8 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import api from '../../services/api';
 import GmailInboxPanel, { GmailStatus } from './GmailInboxPanel';
+import ListSortControl from '../../components/lists/ListSortControl';
+import { useListSort } from '../../hooks/useListSort';
+import { sortByTime, timeOf } from '../../utils/listSort';
 
 interface InfoDeskItem {
   id: string;
@@ -36,6 +39,11 @@ const InfoDeskInbox = () => {
     'all' | 'unread' | 'pending_acknowledgment' | 'acknowledged' | 'expired' | 'drafts' | 'gmail'
   >(() => (new URLSearchParams(window.location.search).get('tab') === 'gmail' ? 'gmail' : 'all'));
   const [items, setItems] = useState<InfoDeskItem[]>([]);
+  const { order: infoOrder } = useListSort('infodesk');
+  const sortedItems = useMemo(
+    () => sortByTime(items, infoOrder, (item) => timeOf(item.publishedAt)),
+    [items, infoOrder],
+  );
   const [loading, setLoading] = useState(true);
   const [publishingId, setPublishingId] = useState<string | null>(null);
   const [gmailStatus, setGmailStatus] = useState<GmailStatus | null>(null);
@@ -173,12 +181,15 @@ const InfoDeskInbox = () => {
               All information shared with you
             </p>
           </div>
+          <div className="flex items-center gap-2">
+          <ListSortControl tabId="infodesk" />
           <button
             onClick={() => navigate('/infodesk/create')}
             className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700"
           >
             + Create Info
           </button>
+          </div>
         </div>
 
         {/* Tabs */}
@@ -217,7 +228,7 @@ const InfoDeskInbox = () => {
               <p className="text-slate-600 dark:text-slate-400">Gmail access has not been granted to you</p>
             </div>
           )
-        ) : items.length === 0 ? (
+        ) : sortedItems.length === 0 ? (
           <div className="rounded-lg border border-slate-200 bg-white p-12 text-center dark:border-slate-700 dark:bg-slate-800">
             <p className="text-slate-600 dark:text-slate-400">
               No items found in this tab
@@ -225,7 +236,7 @@ const InfoDeskInbox = () => {
           </div>
         ) : (
           <div className="space-y-4">
-            {items.map((item) => (
+            {sortedItems.map((item) => (
               <div
                 key={item.id}
                 onClick={() => navigate(`/infodesk/${item.id}`)}

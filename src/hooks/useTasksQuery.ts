@@ -63,6 +63,7 @@ interface TasksQueryParams {
   dueDateTo?: string | null;
   search?: string;
   meMode?: boolean;
+  order?: 'default' | 'oldest';
 }
 
 interface TasksQueryResult {
@@ -111,6 +112,7 @@ export const useTasksQuery = (
     dueDateTo,
     search,
     meMode = false,
+    order = 'default',
   } = params;
 
   const {
@@ -141,6 +143,7 @@ export const useTasksQuery = (
       dueDateTo: dueDateTo || null,
       search: search || null,
       meMode,
+      order,
     },
   ];
 
@@ -214,6 +217,7 @@ export const useTasksQuery = (
       if (meMode) {
         queryParams.meMode = 'true';
       }
+      queryParams.order = order;
 
       const response = await api.get('/tasks', { params: queryParams });
 

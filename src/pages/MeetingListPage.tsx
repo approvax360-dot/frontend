@@ -11,6 +11,9 @@ import {
   type MeetingListDto,
 } from '../types/meetings';
 import { cn } from '../lib/cn';
+import ListSortControl from '../components/lists/ListSortControl';
+import { useListSort } from '../hooks/useListSort';
+import { sortByTime, timeOf } from '../utils/listSort';
 
 const BUCKET_LABELS: Record<string, string> = {
   yourApproval: 'Your approval',
@@ -138,6 +141,7 @@ export default function MeetingListPage() {
   const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
 
   const [searchInput, setSearchInput] = useState(q);
+  const { order: meetingOrder } = useListSort('meetings');
   useEffect(() => setSearchInput(q), [q]);
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -180,7 +184,10 @@ export default function MeetingListPage() {
     { enabled: isAuthenticated && !!user?.id, keepPreviousData: true, staleTime: 15_000 },
   );
 
-  const groups = useMemo(() => groupByTime(data?.items ?? []), [data?.items]);
+  const groups = useMemo(
+    () => groupByTime(sortByTime(data?.items ?? [], meetingOrder, (meeting) => timeOf(meeting.meetingDate))),
+    [data?.items, meetingOrder],
+  );
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   return (
@@ -207,6 +214,7 @@ export default function MeetingListPage() {
             placeholder="Search title or #number…"
             className="w-52 rounded-md border border-border-subtle bg-surface-raised px-2.5 py-1 text-secondary text-ink-primary placeholder:text-ink-caption focus:border-primary focus:outline-none"
           />
+          <ListSortControl tabId="meetings" />
           <select
             value={status}
             onChange={(e) => updateParams({ status: e.target.value, page: '' })}

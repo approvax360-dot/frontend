@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
+import ListSortControl from '../components/lists/ListSortControl';
+import { useListSort } from '../hooks/useListSort';
+import { sortByTime, timeOf } from '../utils/listSort';
 
 interface ReminderInboxItem {
   id: string;
@@ -37,6 +40,11 @@ const RemindersPage = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [items, setItems] = useState<ReminderInboxItem[]>([]);
+  const { order: reminderOrder } = useListSort('reminders');
+  const sortedItems = useMemo(
+    () => sortByTime(items, reminderOrder, (item) => timeOf(item.sentAt)),
+    [items, reminderOrder],
+  );
   const [loading, setLoading] = useState(true);
   const [ackBusyInstanceId, setAckBusyInstanceId] = useState<string | null>(null);
   const [showMyRemindersOnly, setShowMyRemindersOnly] = useState(true);
@@ -167,12 +175,13 @@ const RemindersPage = () => {
               />
             </button>
             <span className="text-sm text-slate-600 dark:text-slate-300">My reminders only</span>
+            <ListSortControl tabId="reminders" />
           </div>
         </div>
       </header>
 
       <main className="mx-auto w-full max-w-7xl flex-1 overflow-y-auto px-4 py-6 sm:px-6">
-        {items.length === 0 ? (
+        {sortedItems.length === 0 ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center shadow-sm dark:border-slate-700 dark:bg-slate-800">
             <h3 className="text-sm font-medium text-slate-900 dark:text-slate-100">No reminder instances found</h3>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
@@ -181,7 +190,7 @@ const RemindersPage = () => {
           </div>
         ) : (
           <div className="space-y-3">
-            {items.map((item) => {
+            {sortedItems.map((item) => {
               const sentAt = item.sentAt ? new Date(item.sentAt) : null;
               const dueDate = item.dueDate ? new Date(item.dueDate) : null;
               const canAcknowledge = !!(user?.id && item.sentToUser?.id === user.id && item.status === 'pending');

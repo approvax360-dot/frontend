@@ -17,7 +17,7 @@ const TaskOrderSetting = () => {
 
   useEffect(() => {
     api
-      .get<{ order: TaskOrder }>('/tasks/preferences')
+      .get<{ order: TaskOrder }>('/settings/preferences')
       .then(({ data }) => setOrder(data.order === 'oldest' ? 'oldest' : 'default'))
       .catch(() => setOrder('default'));
   }, []);
@@ -28,10 +28,12 @@ const TaskOrderSetting = () => {
     setSaving(true);
     setMessage('');
     try {
-      await api.put('/tasks/preferences', { order: next });
+      await api.put('/settings/preferences', { order: next, listOrder: next });
+      queryClient.setQueryData(['task-list-order'], next);
+      queryClient.setQueryData(['list-sort-default'], next);
       queryClient.invalidateQueries(['tasks']);
       queryClient.invalidateQueries(['task-summary']);
-      setMessage(next === 'oldest' ? 'Tasks now show oldest first.' : 'Tasks now show in the default order.');
+      setMessage(next === 'oldest' ? 'Lists now show oldest first.' : 'Lists now show newest first.');
     } catch {
       setOrder(previous);
       setMessage('Could not save. Try again.');
@@ -41,14 +43,14 @@ const TaskOrderSetting = () => {
   };
 
   const options: { value: TaskOrder; label: string; hint: string }[] = [
-    { value: 'default', label: 'Default', hint: 'Newest and most urgent first' },
-    { value: 'oldest', label: 'Oldest first', hint: 'Tasks created earliest at the top' },
+    { value: 'default', label: 'Newest first', hint: 'Most recently created records at the top' },
+    { value: 'oldest', label: 'Oldest first', hint: 'Earliest created records at the top' },
   ];
 
   return (
     <div className="mb-6 border-t border-slate-200 pt-6 dark:border-slate-700">
-      <h2 className="mb-1 text-lg font-semibold text-slate-900 dark:text-slate-100">Task list order</h2>
-      <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">Applies only to your account, in table and list views.</p>
+      <h2 className="mb-1 text-lg font-semibold text-slate-900 dark:text-slate-100">Default list order</h2>
+      <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">Applies to every list of records on your account. Each tab can still change its own order. The same control is on Preferences.</p>
       <div className="grid gap-2 sm:grid-cols-2">
         {options.map((o) => (
           <label

@@ -6,6 +6,8 @@ import { TASK_FLAGS } from '../../types/task';
 import type { TaskFlag } from '../../types/task';
 import ModernCalendar from '../shared/ModernCalendar';
 import api from '../../services/api';
+import ListSortControl from '../lists/ListSortControl';
+import { useTaskListOrder } from '../../hooks/useTaskListOrder';
 
 interface TasksToolbarProps {
   users: Array<{ id: string; name: string; email: string }>;
@@ -115,6 +117,11 @@ const TasksToolbar = ({
   loadedCount,
   hasMore,
 }: TasksToolbarProps) => {
+  const setCurrentPage = useFilterStore((s) => s.setCurrentPage);
+  const { order } = useTaskListOrder();
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [order, setCurrentPage]);
   const {
     searchQuery,
     setSearchQuery,
@@ -1528,6 +1535,7 @@ const TasksToolbar = ({
 
         {/* Me Mode, Refresh, and Columns buttons - aligned to the right */}
         <div className="flex items-center gap-2 flex-shrink-0">
+          <ListSortControl tabId="tasks" />
           {onToggleMeMode && (
             <button
               onClick={onToggleMeMode}

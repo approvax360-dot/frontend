@@ -11,6 +11,8 @@ import { useNotesList } from '../../hooks/useNotesList';
 import type { Note, NoteItem, NotePerson } from '../../types/notes';
 import { createBlankItem } from '../../utils/notes';
 import { useAuth } from '../../contexts/AuthContext';
+import { useListSort } from '../../hooks/useListSort';
+import { sortByTime, timeOf } from '../../utils/listSort';
 import { confirmDelete } from '../../components/Common/confirmDelete';
 
 interface ProjectOption {
@@ -38,6 +40,11 @@ export default function NotesWorkspacePage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { notes, loading: listLoading, creating, createNote, patchNote, removeNote } = useNotesList();
+  const { order: notesOrder } = useListSort('notes');
+  const sortedNotes = useMemo(
+    () => sortByTime(notes, notesOrder, (note) => timeOf(note.updatedAt, note.createdAt)),
+    [notes, notesOrder],
+  );
 
   const [note, setNote] = useState<Note | null>(null);
   const [title, setTitle] = useState('');
@@ -301,7 +308,7 @@ export default function NotesWorkspacePage() {
           </div>
         ) : (
           <NotesListSidebar
-            notes={notes}
+            notes={sortedNotes}
             activeId={id}
             creating={creating}
             onSelect={(noteId) => navigate(`/notes/${noteId}`)}

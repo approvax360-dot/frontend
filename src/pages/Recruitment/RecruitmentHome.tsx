@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
+import ListSortControl from '../../components/lists/ListSortControl';
+import { useListSort } from '../../hooks/useListSort';
+import { sortByTime, timeOf } from '../../utils/listSort';
 
 type Requisition = {
   id: string;
@@ -85,6 +88,7 @@ export default function RecruitmentHome() {
   const [error, setError] = useState('');
   const [homeTab, setHomeTab] = useState<'interviews' | 'requisitions'>('interviews');
   const [interviewTab, setInterviewTab] = useState<(typeof INTERVIEW_TABS)[number]['id']>('all');
+  const { order: recruitmentOrder } = useListSort('recruitment');
 
   useEffect(() => {
     Promise.all([api.get('/recruitment/meta'), api.get('/recruitment/requisitions'), api.get('/recruitment/overview')])
@@ -98,10 +102,19 @@ export default function RecruitmentHome() {
 
   const interviewRows = useMemo(() => {
     const list = overview.rows || [];
-    if (interviewTab === 'all') return list;
-    if (interviewTab === 'rescheduled') return list.filter((row) => row.status === 'rescheduled' && row.bucket !== 'done' && row.bucket !== 'cancelled');
-    return list.filter((row) => row.bucket === interviewTab);
-  }, [overview.rows, interviewTab]);
+    const filtered =
+      interviewTab === 'all'
+        ? list
+        : interviewTab === 'rescheduled'
+          ? list.filter((row) => row.status === 'rescheduled' && row.bucket !== 'done' && row.bucket !== 'cancelled')
+          : list.filter((row) => row.bucket === interviewTab);
+    return sortByTime(filtered, recruitmentOrder, (row) => timeOf(row.scheduledAt));
+  }, [overview.rows, interviewTab, recruitmentOrder]);
+
+  const sortedRequisitions = useMemo(
+    () => sortByTime(rows, recruitmentOrder, (row) => timeOf((row as { targetJoiningDate?: string | null }).targetJoiningDate)),
+    [rows, recruitmentOrder],
+  );
 
   return (
     <div className="h-full overflow-auto bg-slate-50 p-4 dark:bg-slate-900 sm:p-6">
@@ -157,6 +170,7 @@ export default function RecruitmentHome() {
           >
             Requisitions
           </button>
+          <ListSortControl tabId="recruitment" />
         </div>
 
         {homeTab === 'interviews' && (
@@ -225,7 +239,7 @@ export default function RecruitmentHome() {
           <section className="rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
             <div className="border-b border-slate-200 px-4 py-3 text-sm font-semibold dark:border-slate-700">Requisitions</div>
             <ul>
-              {rows.map((row) => (
+              {sortedRequisitions.map((row) => (
                 <li key={row.id} className="border-b border-slate-100 last:border-b-0 dark:border-slate-700">
                   <Link
                     to={`/recruitment/requisitions/${row.id}`}
@@ -243,7 +257,7 @@ export default function RecruitmentHome() {
                   </Link>
                 </li>
               ))}
-              {rows.length === 0 && <li className="px-4 py-6 text-sm text-slate-500">No requisitions yet.</li>}
+              {sortedRequisitions.length === 0 && <li className="px-4 py-6 text-sm text-slate-500">No requisitions yet.</li>}
             </ul>
           </section>
         )}

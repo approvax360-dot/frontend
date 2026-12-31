@@ -72,6 +72,7 @@ import RequisitionWorkspace from '../pages/Recruitment/RequisitionWorkspace';
 import ConsultanciesPage from '../pages/Recruitment/ConsultanciesPage';
 import CandidatesPage from '../pages/Recruitment/CandidatesPage';
 import ProfilePage from '../pages/Settings/ProfilePage';
+import PreferencesPage from '../pages/Settings/PreferencesPage';
 import LoadTestPage from '../pages/Admin/LoadTestPage';
 import WebsiteLayout from '../components/website/WebsiteLayout';
 import WebsiteHome from '../pages/Website/Home';
@@ -492,6 +493,7 @@ const EagleEyeApp = () => {
             }
           />
           <Route path="/settings/profile" element={<ProfilePage />} />
+          <Route path="/settings/preferences" element={<PreferencesPage />} />
           {/* Project Control — Snagger first; planning / work packages stay routed later */}
           <Route path="/pcs" element={<PcsHubPage />} />
           <Route path="/pcs/library" element={<Navigate to="/pcs" replace />} />

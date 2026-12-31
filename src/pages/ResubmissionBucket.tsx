@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { format } from 'date-fns';
+import ListSortControl from '../components/lists/ListSortControl';
+import { useListSort } from '../hooks/useListSort';
+import { sortByTime, timeOf } from '../utils/listSort';
 
 interface TaskUser {
   id: string;
@@ -27,6 +30,11 @@ interface Task {
 const ResubmissionBucket = () => {
   const navigate = useNavigate();
   const [tasks, setTasks] = useState<Task[]>([]);
+  const { order: resubmitOrder } = useListSort('resubmission');
+  const sortedTasks = useMemo(
+    () => sortByTime(tasks, resubmitOrder, (task) => timeOf(task.updatedAt, task.createdAt)),
+    [tasks, resubmitOrder],
+  );
   const [loading, setLoading] = useState(true);
   const [showResubmitConfirm, setShowResubmitConfirm] = useState(false);
   const [taskToResubmit, setTaskToResubmit] = useState<string | null>(null);
@@ -116,14 +124,17 @@ const ResubmissionBucket = () => {
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
               Tasks that require re-completion and resubmission
             </p>
+            <div className="mt-2">
+              <ListSortControl tabId="resubmission" />
+            </div>
           </div>
         </div>
       </header>
 
       <main className="mx-auto w-full max-w-7xl flex-1 overflow-y-auto px-4 py-6 sm:px-6">
-        {tasks.length > 0 ? (
+        {sortedTasks.length > 0 ? (
           <div className="space-y-4">
-            {tasks.map((task) => (
+            {sortedTasks.map((task) => (
               <div
                 key={task.id}
                 className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md dark:border-slate-700 dark:bg-slate-800"
