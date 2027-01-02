@@ -1,4 +1,5 @@
 import type { TaskWorkspaceP0Dto } from '../types/taskWorkspace';
+import { taskFlagFromRecord } from './taskFlag';
 
 /** Gate 2B — on by default; set VITE_TASK_WORKSPACE_V2=false to roll back. */
 export function isTaskWorkspaceV2Enabled(): boolean {
@@ -22,7 +23,7 @@ export function mapWorkspaceToTask(ws: TaskWorkspaceP0Dto) {
     status: ws.status,
     approvalStatus: ws.workflow.approvalState ?? undefined,
     approvalType: ws.approvalType,
-    priorityFlag: ws.priority ?? undefined,
+    priorityFlag: taskFlagFromRecord(ws),
     startDate: ws.startDate,
     dueDate: ws.dueDate,
     parentTaskId: ws.flags.parentTaskId,

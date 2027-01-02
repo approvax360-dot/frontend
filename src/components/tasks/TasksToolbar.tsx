@@ -4,8 +4,11 @@ import { useFilterStore } from '../../stores/filterStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { TASK_FLAGS } from '../../types/task';
 import type { TaskFlag } from '../../types/task';
+import { canonicalTaskFlag } from '../../utils/taskFlag';
 import ModernCalendar from '../shared/ModernCalendar';
 import api from '../../services/api';
+import ListSortControl from '../lists/ListSortControl';
+import { useTaskListOrder } from '../../hooks/useTaskListOrder';
 
 interface TasksToolbarProps {
   users: Array<{ id: string; name: string; email: string }>;
@@ -33,7 +36,8 @@ const STATUS_META = {
 
 const FLAG_META: Record<TaskFlag, { label: string; icon: string }> = {
   NONE: { label: 'None', icon: '•' },
-  HIGH: { label: 'High Priority', icon: '⚑' },
+  HIGH: { label: 'High', icon: '⚑' },
+  LOW: { label: 'Low', icon: '⚐' },
   BLOCKED: { label: 'Blocked', icon: '⛔' },
   CLIENT_WAIT: { label: 'Client Wait', icon: '⏳' },
   INTERNAL_WAIT: { label: 'Internal Wait', icon: '🕒' },
@@ -115,6 +119,11 @@ const TasksToolbar = ({
   loadedCount,
   hasMore,
 }: TasksToolbarProps) => {
+  const setCurrentPage = useFilterStore((s) => s.setCurrentPage);
+  const { order } = useTaskListOrder();
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [order, setCurrentPage]);
   const {
     searchQuery,
     setSearchQuery,
@@ -342,13 +351,8 @@ const TasksToolbar = ({
 
     selectedFlags.forEach((flag) => {
       // Find flag in fetched flags or use FLAG_META
-      const dbFlag = flags.find(f => {
-        const flagKey = Object.keys(FLAG_META).find(
-          (key) => FLAG_META[key as TaskFlag].label.toLowerCase() === f.name.toLowerCase()
-        );
-        return flagKey === flag || f.name === flag;
-      });
-      const flagLabel = dbFlag ? dbFlag.name : (FLAG_META[flag as TaskFlag]?.label || flag);
+      const dbFlag = flags.find((f) => canonicalTaskFlag(f.name) === flag || f.name === flag);
+      const flagLabel = FLAG_META[flag as TaskFlag]?.label || dbFlag?.name || flag;
       chips.push({
         key: `flag-${flag}`,
         label: `Flag: ${flagLabel}`,
@@ -587,15 +591,10 @@ const TasksToolbar = ({
                       <div className="space-y-1.5">
                         {flagsLoading ? (
                           <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">Loading flags...</div>
-                        ) : flags.length === 0 ? (
-                          <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">No flags available</div>
                         ) : (
-                          flags.map((flag) => {
-                            const flagKey = Object.keys(FLAG_META).find(
-                              (key) => FLAG_META[key as TaskFlag].label.toLowerCase() === flag.name.toLowerCase()
-                            ) as TaskFlag | undefined;
-                            const flagIdentifier = flagKey || flag.name;
-                            const flagMeta = flagKey ? FLAG_META[flagKey] : { label: flag.name, icon: '•' };
+                          [{ id: 'NONE', name: 'NONE', color: '#94a3b8', order: 0 }, ...flags.filter((flag) => canonicalTaskFlag(flag.name) !== 'NONE')].map((flag) => {
+                            const flagIdentifier = canonicalTaskFlag(flag.name);
+                            const flagMeta = FLAG_META[flagIdentifier as TaskFlag] || { label: flag.name, icon: '•' };
                             
                             return (
                               <label
@@ -1186,18 +1185,10 @@ const TasksToolbar = ({
                     <div className="space-y-1.5">
                       {flagsLoading ? (
                         <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">Loading flags...</div>
-                      ) : flags.length === 0 ? (
-                        <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">No flags available</div>
                       ) : (
-                        flags.map((flag) => {
-                          // Map flag name to TaskFlag enum if it matches, otherwise use name directly
-                          const flagKey = Object.keys(FLAG_META).find(
-                            (key) => FLAG_META[key as TaskFlag].label.toLowerCase() === flag.name.toLowerCase()
-                          ) as TaskFlag | undefined;
-                          
-                          // Use flag name as the identifier for filtering
-                          const flagIdentifier = flagKey || flag.name;
-                          const flagMeta = flagKey ? FLAG_META[flagKey] : { label: flag.name, icon: '•' };
+                        [{ id: 'NONE', name: 'NONE', color: '#94a3b8', order: 0 }, ...flags.filter((flag) => canonicalTaskFlag(flag.name) !== 'NONE')].map((flag) => {
+                          const flagIdentifier = canonicalTaskFlag(flag.name);
+                          const flagMeta = FLAG_META[flagIdentifier as TaskFlag] || { label: flag.name, icon: '•' };
                           
                           return (
                         <label
@@ -1528,6 +1519,7 @@ const TasksToolbar = ({
 
         {/* Me Mode, Refresh, and Columns buttons - aligned to the right */}
         <div className="flex items-center gap-2 flex-shrink-0">
+          <ListSortControl tabId="tasks" />
           {onToggleMeMode && (
             <button
               onClick={onToggleMeMode}

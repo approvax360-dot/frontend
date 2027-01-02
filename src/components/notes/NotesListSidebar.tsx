@@ -1,5 +1,6 @@
 import { cn } from '../../lib/cn';
 import type { NoteListItem } from '../../types/notes';
+import ListSortControl from '../lists/ListSortControl';
 
 interface NotesListSidebarProps {
   notes: NoteListItem[];
@@ -20,6 +21,7 @@ export default function NotesListSidebar({
     <aside className="flex h-full w-full flex-col border-r border-border-subtle bg-surface-sunken dark:bg-slate-950/40 md:w-[240px] md:shrink-0">
       <div className="flex items-center justify-between gap-2 border-b border-border-subtle px-3 py-3">
         <h1 className="font-hand text-[24px] leading-none text-ink-primary">Notes</h1>
+        <ListSortControl tabId="notes" />
         <button
           type="button"
           onClick={onCreate}

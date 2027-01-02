@@ -14,6 +14,7 @@ import TaskFormSidebar from '../components/tasks/TaskFormSidebar';
 import { buildTaskProgressItems } from '../components/tasks/taskFormProgress';
 import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
 import { useProjectStore } from '../stores/projectStore';
+import { taskFlagFromRecord } from '../utils/taskFlag';
 
 type RecurrenceType = 'none' | 'daily' | 'weekly' | 'monthly';
 type RecurrenceEnds = 'never' | 'on_date' | 'after';
@@ -34,6 +35,8 @@ interface LoadedTask {
   folderId?: string;
   creatorId?: string;
   priorityFlag?: string;
+  priority?: string | null;
+  flag?: string | { name?: string } | null;
   priorityNotes?: string;
   recurrenceType?: string;
   recurrenceRule?: string;
@@ -141,7 +144,7 @@ function taskToDraft(task: LoadedTask): TaskFormDraft {
       dueDate: parseTaskDate(task.dueDate),
       approvalType,
       approvalTemplateId: task.approvalTemplateId || '',
-      priorityFlag: task.priorityFlag || 'NONE',
+      priorityFlag: taskFlagFromRecord(task),
       priorityNotes: task.priorityNotes || '',
       projectId: task.projectId || '',
       folderId: task.folderId || '',

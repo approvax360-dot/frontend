@@ -39,6 +39,7 @@ export const useTaskSummaryQuery = (
     dueDateTo,
     search,
     meMode = false,
+    order = 'default',
   } = params;
 
   const {
@@ -68,6 +69,7 @@ export const useTaskSummaryQuery = (
       dueDateTo: dueDateTo || null,
       search: search || null,
       meMode,
+      order,
     },
   ];
 
@@ -124,6 +126,7 @@ export const useTaskSummaryQuery = (
       if (meMode) {
         queryParams.meMode = 'true';
       }
+      queryParams.order = order;
 
       const response = await api.get<TaskSummaryPageDto>('/tasks/summary', {
         params: queryParams,

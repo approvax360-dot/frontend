@@ -1,4 +1,5 @@
 import type { TaskSummaryItemDto } from '../types/taskSummary';
+import { taskFlagFromRecord } from './taskFlag';
 
 /** Map TaskSummary DTO to legacy row shape consumed by table/list views. */
 export function mapTaskSummaryToRow(
@@ -11,7 +12,7 @@ export function mapTaskSummaryToRow(
     status: item.status,
     priority: item.priority,
     approvalType: item.approvalType,
-    flag: item.flag?.name ?? null,
+    flag: taskFlagFromRecord(item),
     startDate: item.startDate,
     dueDate: item.dueDate,
     dueDateUrgency: item.dueDateUrgency,

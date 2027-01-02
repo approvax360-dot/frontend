@@ -8,6 +8,9 @@ import { useToast } from '../hooks/useToast';
 import ToastContainer from '../components/ToastContainer';
 import { invalidateTaskListQueries } from '../utils/invalidateTaskListQueries';
 import { useAuth } from '../contexts/AuthContext';
+import ListSortControl from '../components/lists/ListSortControl';
+import { useListSort } from '../hooks/useListSort';
+import { sortByTime, timeOf } from '../utils/listSort';
 import {
   APPROVAL_PAGE_SIZE,
   ApprovalAttentionItem,
@@ -26,6 +29,7 @@ const ApprovalBucket = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const { order: approvalOrder } = useListSort('approvals');
   const { toasts, showToast, removeToast } = useToast();
   const [activeFilter, setActiveFilter] = useState<FilterStatus>('pending');
   const [showRejectionModal, setShowRejectionModal] = useState(false);
@@ -80,7 +84,11 @@ const ApprovalBucket = () => {
     [historyData],
   );
 
-  const visibleItems = isPendingTab ? pendingItems : historyItems;
+  const visibleItems = sortByTime(
+    isPendingTab ? pendingItems : historyItems,
+    approvalOrder,
+    (item) => timeOf(item.submittedAt, item.actionAt),
+  );
   const loading = isPendingTab
     ? pendingLoading && pendingItems.length === 0
     : historyLoading && historyItems.length === 0;
@@ -620,6 +628,9 @@ const ApprovalBucket = () => {
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
               Needs attention: {pendingTotal} item{pendingTotal === 1 ? '' : 's'}
             </p>
+            <div className="mt-2">
+              <ListSortControl tabId="approvals" />
+            </div>
           </div>
 
           <div className="border-b border-slate-200 dark:border-slate-700">

@@ -11,6 +11,7 @@ import StickyHorizontalScrollbar from './StickyHorizontalScrollbar';
 import { useWorkspaceTasksQuery } from '../../hooks/useWorkspaceTasksQuery';
 import { isTaskSummaryV2Enabled, formatDueDateDisplay } from '../../utils/taskSummary';
 import { mapTaskSummaryToRow } from '../../utils/mapTaskSummaryToRow';
+import { canonicalTaskFlag, taskFlagLabel } from '../../utils/taskFlag';
 import subtaskAPI from '../../services/subtaskApi';
 import { isDateOnOrAfter, isDateOnOrBefore } from '../../lib/dates';
 import { isTaskOverdueByDueDate } from '../../lib/taskOverdue';
@@ -475,7 +476,7 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
     // Flag filter
     if (filters.selectedFlags.length > 0) {
       result = result.filter((task) =>
-        task.flag ? filters.selectedFlags.includes(task.flag as any) : false
+        filters.selectedFlags.includes(canonicalTaskFlag(task.flag) as any)
       );
     }
 
@@ -691,9 +692,9 @@ const TasksListView = ({ showColumnsButton = true }: TasksListViewProps) => {
                       <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold tracking-wide text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
                         {task.status.replace(/_/g, ' ')}
                       </span>
-                      {task.flag && task.flag !== 'NONE' && (
+                      {canonicalTaskFlag(task.flag) !== 'NONE' && (
                         <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300">
-                          {task.flag.replace(/_/g, ' ')}
+                          {taskFlagLabel(task.flag)}
                         </span>
                       )}
                       {task.assignee?.name && (

@@ -41,6 +41,20 @@ export const sidebarConfig = {
       ],
     },
     {
+      id: 'attendance',
+      name: 'Attendance',
+      icon: 'location',
+      defaultPath: '/attendance',
+      defaultExpanded: false,
+      group: 'work',
+      items: [
+        { name: 'Daily attendance', path: '/attendance', icon: 'location' },
+        { name: 'Locations', path: '/attendance/locations', icon: 'location', roles: ['admin'] },
+        { name: 'Groups', path: '/attendance/groups', icon: 'users', roles: ['admin'] },
+        { name: 'Visit plans', path: '/attendance/plans', icon: 'clock', roles: ['admin'] },
+      ],
+    },
+    {
       id: 'notes',
       name: 'Notes',
       icon: 'notes',
@@ -109,6 +123,7 @@ export const sidebarConfig = {
         { name: 'Candidates', path: '/recruitment/candidates', icon: 'users' },
         { name: 'Consultancies', path: '/recruitment/consultancies', icon: 'document' },
         { name: 'Offer template', path: '/recruitment/offer-template', icon: 'template' },
+        { name: 'Evaluation templates', path: '/recruitment/evaluation-templates', icon: 'template' },
       ],
     },
     {
@@ -163,6 +178,7 @@ export const sidebarConfig = {
       items: [
         { name: 'Momentum OS', path: '/admin/momentum', icon: 'chart', roles: ['admin'] },
         { name: 'Admin Panel', path: '/admin/panel', icon: 'users', roles: ['admin'] },
+        { name: 'Load test', path: '/admin/load-test', icon: 'chart', roles: ['admin'] },
         { name: 'Mail packages', path: '/admin/mail-packages', icon: 'mail', roles: ['admin'] },
         { name: 'Templates', path: '/admin/templates', icon: 'template', roles: ['admin'] },
       ],

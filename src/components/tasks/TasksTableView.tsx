@@ -27,6 +27,7 @@ import api from '../../services/api';
 import subtaskAPI from '../../services/subtaskApi';
 import { confirmDelete } from '../Common/confirmDelete';
 import type { TaskFlag } from '../../types/task';
+import { canonicalTaskFlag, taskFlagFromRecord } from '../../utils/taskFlag';
 import ModernCalendar from '../shared/ModernCalendar';
 import { cn } from '../../lib/cn';
 import { isDateOnOrAfter, isDateOnOrBefore } from '../../lib/dates';
@@ -168,7 +169,8 @@ const STATUS_LABELS: Record<string, string> = {
 
 const FLAG_LABELS: Record<TaskFlag, string> = {
   NONE: 'None',
-  HIGH: 'High Priority',
+  HIGH: 'High',
+  LOW: 'Low',
   BLOCKED: 'Blocked',
   CLIENT_WAIT: 'Client Wait',
   INTERNAL_WAIT: 'Internal Wait',
@@ -478,7 +480,7 @@ const TitleCell = ({ task, canEdit, busy, justSaved, onSave, selected, onToggleS
             try {
               const date = new Date(task.startDate);
               if (isNaN(date.getTime())) return '';
-              return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+              return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
             } catch {
               return '';
             }
@@ -587,7 +589,7 @@ type FlagCellProps = {
 };
 
 const FlagCell = ({ task, canEdit, busy, justSaved, onChange }: FlagCellProps) => {
-  const value = (task.flag ?? 'NONE') as TaskFlag;
+  const value = canonicalTaskFlag(task.flag) as TaskFlag;
   return (
     <div className="flex items-center gap-2">
       <select
@@ -885,26 +887,16 @@ const TasksTableView = () => {
         const row = mapTaskSummaryToRow(task, {
           canEdit: task.permissions?.canEdit ?? false,
         });
-        return { ...row, canDelete: task.permissions?.canDelete ?? false } as TaskRow;
-      }
-
-      // Legacy GET /tasks shape
-      let flagValue: TaskFlag | null = null;
-      if (task.flag) {
-        if (typeof task.flag === 'object' && task.flag.name) {
-          const flagName = task.flag.name;
-          const flagKey = Object.keys(FLAG_LABELS).find(
-            (key) => FLAG_LABELS[key as TaskFlag].toLowerCase() === flagName.toLowerCase()
-          ) as TaskFlag | undefined;
-          flagValue = flagKey || (flagName as TaskFlag);
-        } else if (typeof task.flag === 'string') {
-          flagValue = task.flag as TaskFlag;
-        }
+        return {
+          ...row,
+          flag: taskFlagFromRecord(task),
+          canDelete: task.permissions?.canDelete ?? false,
+        } as TaskRow;
       }
 
       return {
         ...task,
-        flag: flagValue,
+        flag: taskFlagFromRecord(task),
         canEdit:
           task.permissions?.canEdit ??
           (user?.role === 'admin' || (task.assignee && task.assignee.id === user?.id)),
@@ -1189,21 +1181,8 @@ const TasksTableView = () => {
         if (!creatorId || !selectedCreators.includes(creatorId)) return false;
       }
       if (selectedFlags.length > 0) {
-        // Handle both flag as string (TaskFlag enum) and flag as object
-        let flagKey: string = 'NONE';
-        if (task.flag) {
-          if (typeof task.flag === 'object' && (task.flag as any).name) {
-            // Map flag name to TaskFlag enum
-            const flagName = (task.flag as any).name;
-            const mappedKey = Object.keys(FLAG_LABELS).find(
-              (key) => FLAG_LABELS[key as TaskFlag].toLowerCase() === flagName.toLowerCase()
-            );
-            flagKey = mappedKey || flagName;
-          } else {
-            flagKey = task.flag as string;
-          }
-        }
-        if (!selectedFlags.includes(flagKey)) return false;
+        const flagKey = canonicalTaskFlag(task.flag);
+        if (!selectedFlags.includes(flagKey as TaskFlag)) return false;
       }
       if (startDateFrom && task.startDate && !isDateOnOrAfter(task.startDate, startDateFrom)) {
         return false;
@@ -1414,7 +1393,11 @@ const TasksTableView = () => {
     setLastSavedField((prev) => ({ ...prev, [taskId]: null }));
     try {
       // Send flag name to backend - backend will resolve to flagId
-      await api.patch(`/tasks/${taskId}`, { flag: flag && flag !== 'NONE' ? flag : null });
+      const nextFlag = canonicalTaskFlag(flag);
+      await api.patch(`/tasks/${taskId}`, {
+        flag: nextFlag === 'NONE' ? null : nextFlag,
+        priorityFlag: nextFlag,
+      });
       // Invalidate tasks cache to refetch fresh data
       queryClient.invalidateQueries(['tasks']);
       setLastSavedField((prev) => ({ ...prev, [taskId]: 'flag' }));
@@ -1896,9 +1879,10 @@ const TasksTableView = () => {
                 | 'none'
                 | undefined,
             );
+            const flagKey = canonicalTaskFlag(task.flag);
             const flagLabel =
-              task.flag && task.flag !== 'NONE'
-                ? FLAG_LABELS[(task.flag ?? 'NONE') as TaskFlag]
+              flagKey !== 'NONE'
+                ? FLAG_LABELS[flagKey as TaskFlag] || flagKey.replace(/_/g, ' ')
                 : null;
 
             return (

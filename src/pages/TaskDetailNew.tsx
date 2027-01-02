@@ -14,6 +14,7 @@ import {
 } from '../utils/taskWorkspace';
 import { invalidateTaskListQueries } from '../utils/invalidateTaskListQueries';
 import { formatDueDateDisplay } from '../utils/taskSummary';
+import { taskFlagFromRecord } from '../utils/taskFlag';
 import {
   canPreviewAttachment,
   getAttachmentDownloadUrl,
@@ -211,7 +212,7 @@ const humanizeDueDate = (dueDate?: string | null, status?: string): { label: str
   if (diffDays === 1) return { label: 'Due tomorrow', tone: 'tomorrow' };
   if (diffDays <= 7) return { label: `Due in ${diffDays} days`, tone: 'upcoming' };
   return {
-    label: `Due ${format(due, due.getFullYear() !== today.getFullYear() ? 'MMM d, yyyy' : 'MMM d')}`,
+    label: `Due ${format(due, 'MMM d, yyyy')}`,
     tone: 'upcoming',
   };
 };
@@ -1784,7 +1785,7 @@ const TaskDetailNew = () => {
                 {task?.parentTaskId && <span className="inline-block h-1.5 w-1.5 rounded-full bg-slate-400 dark:bg-slate-500 flex-shrink-0" title="Recurring instance" />}
                 <span className="font-medium text-slate-800 dark:text-slate-200 truncate" title={task?.title}>{task?.title || 'Loading…'}</span>
                 {task?.parentTaskId && task?.startDate && (
-                  <span className="text-slate-400 dark:text-slate-500 flex-shrink-0">· {format(new Date(task.startDate), 'MMM dd')}</span>
+                  <span className="text-slate-400 dark:text-slate-500 flex-shrink-0">· {format(new Date(task.startDate), 'MMM dd, yyyy')}</span>
                 )}
               </div>
             </nav>
@@ -1939,7 +1940,7 @@ const TaskDetailNew = () => {
 
               {task.project && <MetaCell label="Project">{task.project.name}</MetaCell>}
               {task.department && <MetaCell label="Department">{task.department.name}</MetaCell>}
-              <MetaCell label="Priority"><span className="capitalize">{priorityLabel(task.priorityFlag)}</span></MetaCell>
+              <MetaCell label="Priority"><span className="capitalize">{priorityLabel(taskFlagFromRecord(task))}</span></MetaCell>
 
               {task.folder && <MetaCell label="Folder" emphasis="low">{task.folder.name}</MetaCell>}
               {(task.amount !== undefined && task.amount !== null) && (
@@ -2180,8 +2181,8 @@ const TaskDetailNew = () => {
                                           <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${statusClass}`} title={row.delayHeadline}>{statusLabel}</span>
                                         </div>
                                         <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs text-slate-500">
-                                          <span>Baseline: <b className="text-slate-700 dark:text-slate-300">{row.baselineDue ? format(row.baselineDue, 'dd MMM') : '—'}</b></span>
-                                          <span>Forecast: <b className="text-slate-700 dark:text-slate-300">{row.forecastDue ? format(row.forecastDue, 'dd MMM') : '—'}</b></span>
+                                          <span>Baseline: <b className="text-slate-700 dark:text-slate-300">{row.baselineDue ? format(row.baselineDue, 'dd MMM yyyy') : '—'}</b></span>
+                                          <span>Forecast: <b className="text-slate-700 dark:text-slate-300">{row.forecastDue ? format(row.forecastDue, 'dd MMM yyyy') : '—'}</b></span>
                                           <span>Delay: <b className={isLate ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'}>{isLate ? `${row.currentDelayDays}d` : '0d'}</b>{isLate && <span className="ml-1 text-slate-400">({delayAttributionLabel(row.delayAttribution)})</span>}</span>
                                           <span>Variance: <b className={row.forecastVarianceDays > 0 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'}>{row.forecastVarianceDays > 0 ? '+' : ''}{row.forecastVarianceDays}d</b></span>
                                           <span>Dep. delay: <b className="text-slate-700 dark:text-slate-300">{row.dependencyDelayDays}d</b></span>

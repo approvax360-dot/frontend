@@ -4,7 +4,13 @@ import api from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { detailPage } from '../../components/detail/styles';
 import DateCalendarPicker from './DateCalendarPicker';
-import { DEFAULT_REQUISITION_PRIORITY, REQUISITION_PRIORITIES, targetDateForPriority } from './requisitionPriority';
+import {
+  DEFAULT_REQUISITION_PRIORITY,
+  REQUISITION_PRIORITIES,
+  requisitionPriorityHint,
+  targetDateForPriority,
+  timelineStatus,
+} from './requisitionPriority';
 
 type Dept = { id: string; name: string };
 type HrUser = { id: string; name: string; email: string; departmentId?: string | null };
@@ -392,6 +398,10 @@ export default function RequisitionForm() {
                       </option>
                     ))}
                   </select>
+                  <span className="mt-1 block text-xs font-normal normal-case tracking-normal text-slate-500">
+                    {requisitionPriorityHint(form.priority)}
+                    {form.targetJoiningDate ? ` Target ${form.targetJoiningDate}. ${timelineStatus(form.targetJoiningDate)}.` : ''}
+                  </span>
                 </label>
               </div>
               <label className={detailPage.fieldLabel}>

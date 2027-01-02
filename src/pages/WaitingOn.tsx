@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { format, isPast, isToday, startOfWeek, endOfWeek, startOfMonth, endOfMonth } from 'date-fns';
 import { useProjectStore } from '../stores/projectStore';
+import ListSortControl from '../components/lists/ListSortControl';
+import { useListSort } from '../hooks/useListSort';
+import { sortByTime, timeOf } from '../utils/listSort';
 
 interface Task {
   id: string;
@@ -28,6 +31,7 @@ const WaitingOn = () => {
   const navigate = useNavigate();
   const { projects, fetchProjects } = useProjectStore();
   const [waitingOnTasks, setWaitingOnTasks] = useState<WaitingOnItem[]>([]);
+  const { order: waitingOrder } = useListSort('waiting-on');
   const [loading, setLoading] = useState(true);
   
   // Filter states
@@ -106,7 +110,7 @@ const WaitingOn = () => {
 
   // Filter tasks
   const filteredTasks = useMemo(() => {
-    return waitingOnTasks.filter((item) => {
+    const filtered = waitingOnTasks.filter((item) => {
       // Search filter
       if (searchQuery) {
         const query = searchQuery.toLowerCase();
@@ -159,7 +163,8 @@ const WaitingOn = () => {
 
       return true;
     });
-  }, [waitingOnTasks, searchQuery, selectedProject, selectedAssignee, datePreset, getDateRange]);
+    return sortByTime(filtered, waitingOrder, (item) => timeOf(item.forwardedAt, item.task.createdAt));
+  }, [waitingOnTasks, searchQuery, selectedProject, selectedAssignee, datePreset, getDateRange, waitingOrder]);
 
   const clearAllFilters = () => {
     setSearchQuery('');
@@ -221,6 +226,8 @@ const WaitingOn = () => {
               </p>
             </div>
             
+            <div className="flex items-center gap-2">
+            <ListSortControl tabId="waiting-on" />
             {/* Filter Toggle Button */}
             <button
               onClick={() => setShowFilters(!showFilters)}
@@ -236,6 +243,7 @@ const WaitingOn = () => {
                 </span>
               )}
             </button>
+            </div>
           </div>
 
           {/* Search Bar - Always Visible */}

@@ -24,6 +24,7 @@ const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 type TimedConfig = InternalAxiosRequestConfig & {
   _retryCount?: number;
+  _queryRetry?: number;
   _perfStartedAt?: number;
 };
 
@@ -91,6 +92,32 @@ axiosInstance.interceptors.response.use(
       return Promise.reject(error);
     }
     
+    // A stopped or queued database read comes back as 503. Retry GET once so the
+    // page recovers after the long query has been killed, instead of sitting on
+    // the original hung request.
+    const guardCode = (error.response?.data as { code?: string } | undefined)?.code;
+    if (
+      error.response?.status === 503 &&
+      (guardCode === 'QUERY_TIMEOUT' || guardCode === 'QUERY_BUSY') &&
+      config &&
+      (config.method || 'get').toLowerCase() === 'get'
+    ) {
+      const queryRetry = config._queryRetry || 0;
+      if (queryRetry < 1) {
+        config._queryRetry = queryRetry + 1;
+        if (config._perfStartedAt != null) {
+          perfTracker.cancel();
+          config._perfStartedAt = undefined;
+        }
+        const retryAfterHeader = error.response.headers['retry-after'];
+        const retryAfterBody = (error.response.data as { retryAfter?: number } | undefined)?.retryAfter;
+        const retryAfterSec = Number(retryAfterHeader || retryAfterBody || 1);
+        const delayMs = Math.min(Math.max(retryAfterSec, 1), 3) * 1000;
+        await wait(delayMs);
+        return axiosInstance.request(config);
+      }
+    }
+
     // Handle 429 Rate Limit with exponential backoff
     if (error.response?.status === 429 && config) {
       const retryCount = config._retryCount || 0;

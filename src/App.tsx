@@ -34,6 +34,7 @@ import CreateInfoDesk from './pages/InfoDesk/CreateInfoDesk';
 import InfoDeskTracking from './pages/InfoDesk/InfoDeskTracking';
 import ExecutiveDashboard from './pages/Executive/ExecutiveDashboard';
 import UserDashboard from './pages/UserDashboard/UserDashboard';
+import Attendance from './pages/Attendance';
 
 const PrivateRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
@@ -67,7 +68,7 @@ const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   }
 
   if (!isAuthenticated) return <Navigate to="/login" replace />;
-  if (user?.role !== 'admin') return <Navigate to="/dashboard" />;
+  if (user?.role !== 'admin' && user?.isSuperAdmin !== true) return <Navigate to="/dashboard" />;
   return <>{children}</>;
 };
 
@@ -255,6 +256,14 @@ function App() {
               element={
                 <PrivateRoute>
                   <ExecutiveDashboard />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/attendance/:tab?"
+              element={
+                <PrivateRoute>
+                  <Attendance />
                 </PrivateRoute>
               }
             />

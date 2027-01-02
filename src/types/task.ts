@@ -1,6 +1,7 @@
 export type TaskFlag =
   | 'NONE'
   | 'HIGH'
+  | 'LOW'
   | 'BLOCKED'
   | 'CLIENT_WAIT'
   | 'INTERNAL_WAIT';
@@ -33,9 +34,8 @@ export interface TaskListQuery {
 export const TASK_FLAGS: readonly TaskFlag[] = [
   'NONE',
   'HIGH',
+  'LOW',
   'BLOCKED',
   'CLIENT_WAIT',
   'INTERNAL_WAIT',
 ] as const;
-
-

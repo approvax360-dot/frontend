@@ -3,6 +3,9 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useProjectStore } from '../stores/projectStore';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
+import ListSortControl from '../components/lists/ListSortControl';
+import { useListSort } from '../hooks/useListSort';
+import { sortByTime, timeOf } from '../utils/listSort';
 
 interface DocumentType {
   id: string;
@@ -68,6 +71,7 @@ const DocumentsPage = () => {
   const [loadingTypes, setLoadingTypes] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorTypes, setErrorTypes] = useState<string | null>(null);
+  const { order: documentOrder } = useListSort('documents');
   const [showDocumentTypeDropdown, setShowDocumentTypeDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -484,6 +488,7 @@ const DocumentsPage = () => {
                 <option value="rejected">Rejected</option>
                 <option value="changes_requested">Changes Requested</option>
               </select>
+              <ListSortControl tabId="documents" />
             </div>
           )}
 
@@ -519,12 +524,16 @@ const DocumentsPage = () => {
             </div>
           ) : (() => {
             // Filter documents by status
-            const filteredDocuments = documents.filter((doc) => {
-              if (statusFilter && doc.status !== statusFilter) {
-                return false;
-              }
-              return true;
-            });
+            const filteredDocuments = sortByTime(
+              documents.filter((doc) => {
+                if (statusFilter && doc.status !== statusFilter) {
+                  return false;
+                }
+                return true;
+              }),
+              documentOrder,
+              (doc) => timeOf(doc.meetingDate, doc.sequenceNumber),
+            );
 
             if (filteredDocuments.length === 0) {
               return (

@@ -183,19 +183,19 @@ const SubtaskCard: React.FC<SubtaskCardProps> = ({
                 <div>
                   <p className="font-normal uppercase tracking-wide text-slate-400 dark:text-slate-500">Baseline</p>
                   <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                    {baselineStart ? format(baselineStart, 'dd MMM') : '—'} → {baselineDue ? format(baselineDue, 'dd MMM') : '—'}
+                    {baselineStart ? format(baselineStart, 'dd MMM yyyy') : '—'} → {baselineDue ? format(baselineDue, 'dd MMM yyyy') : '—'}
                   </p>
                 </div>
                 <div>
                   <p className="font-normal uppercase tracking-wide text-slate-400 dark:text-slate-500">Forecast</p>
                   <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                    {forecastStart ? format(forecastStart, 'dd MMM') : '—'} → {forecastDue ? format(forecastDue, 'dd MMM') : '—'}
+                    {forecastStart ? format(forecastStart, 'dd MMM yyyy') : '—'} → {forecastDue ? format(forecastDue, 'dd MMM yyyy') : '—'}
                   </p>
                 </div>
                 <div>
                   <p className="font-normal uppercase tracking-wide text-slate-400 dark:text-slate-500">Actual</p>
                   <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                    {actualStart ? format(actualStart, 'dd MMM') : '—'} → {actualEnd ? format(actualEnd, 'dd MMM') : '—'}
+                    {actualStart ? format(actualStart, 'dd MMM yyyy') : '—'} → {actualEnd ? format(actualEnd, 'dd MMM yyyy') : '—'}
                   </p>
                 </div>
               </div>

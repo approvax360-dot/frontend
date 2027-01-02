@@ -2,6 +2,7 @@ import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-do
 import { lazy, Suspense, type ReactNode } from 'react';
 import { isMeetingsV2Enabled } from '../utils/meetingsV2';
 import Login from '../pages/Login';
+import AttendancePage from '../pages/Attendance';
 import Signup from '../pages/Signup';
 import OrganizationSignup from '../pages/OrganizationSignup';
 import { isPublicSignupEnabled } from '../lib/publicRegistration';
@@ -66,11 +67,14 @@ import PcsHubPage from '../pcs/pages/PcsHubPage';
 import MailPackagesPage from '../pages/Admin/MailPackagesPage';
 import RecruitmentHome from '../pages/Recruitment/RecruitmentHome';
 import OfferTemplatePage from '../pages/Recruitment/OfferTemplatePage';
+import EvaluationTemplatesPage from '../pages/Recruitment/EvaluationTemplatesPage';
 import RequisitionForm from '../pages/Recruitment/RequisitionForm';
 import RequisitionWorkspace from '../pages/Recruitment/RequisitionWorkspace';
 import ConsultanciesPage from '../pages/Recruitment/ConsultanciesPage';
 import CandidatesPage from '../pages/Recruitment/CandidatesPage';
 import ProfilePage from '../pages/Settings/ProfilePage';
+import PreferencesPage from '../pages/Settings/PreferencesPage';
+import LoadTestPage from '../pages/Admin/LoadTestPage';
 import WebsiteLayout from '../components/website/WebsiteLayout';
 import WebsiteHome from '../pages/Website/Home';
 import WebsiteFeatures from '../pages/Website/Features';
@@ -114,7 +118,7 @@ const PrivateRoute = ({ children }: { children: ReactNode }) => {
 const AdminRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated, user } = useAuth();
   if (!isAuthenticated) return <Navigate to="/login" />;
-  if (user?.role !== 'admin') return <Navigate to="/workspace" />;
+  if (user?.role !== 'admin' && !user?.isSuperAdmin) return <Navigate to="/workspace" />;
   return <>{children}</>;
 };
 
@@ -286,6 +290,14 @@ const EagleEyeApp = () => {
             }
           />
           <Route
+            path="/admin/load-test"
+            element={
+              <AdminRoute>
+                <LoadTestPage />
+              </AdminRoute>
+            }
+          />
+          <Route
             path="/admin/mail-packages"
             element={
               <AdminRoute>
@@ -352,6 +364,10 @@ const EagleEyeApp = () => {
           <Route
             path="/my-tasks"
             element={<MyTasksPage />}
+          />
+          <Route
+            path="/attendance/:tab?"
+            element={<AttendancePage />}
           />
           <Route
             path="/my-performance"
@@ -422,6 +438,7 @@ const EagleEyeApp = () => {
           <Route path="/recruitment/consultancies" element={<ConsultanciesPage />} />
           <Route path="/recruitment/candidates" element={<CandidatesPage />} />
           <Route path="/recruitment/offer-template" element={<OfferTemplatePage />} />
+          <Route path="/recruitment/evaluation-templates" element={<EvaluationTemplatesPage />} />
           {/* Snagger lives under Project Control; keep legacy /snag URLs working */}
           <Route path="/snag" element={<Navigate to="/pcs" replace />} />
           <Route path="/snag/projects/:projectId" element={<SnagProjectRedirect />} />
@@ -478,6 +495,7 @@ const EagleEyeApp = () => {
             }
           />
           <Route path="/settings/profile" element={<ProfilePage />} />
+          <Route path="/settings/preferences" element={<PreferencesPage />} />
           {/* Project Control — Snagger first; planning / work packages stay routed later */}
           <Route path="/pcs" element={<PcsHubPage />} />
           <Route path="/pcs/library" element={<Navigate to="/pcs" replace />} />

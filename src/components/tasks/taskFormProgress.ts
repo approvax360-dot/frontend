@@ -56,7 +56,7 @@ export function buildTaskProgressItems(
 
   const ownershipDone = Boolean(formData.assigneeId && formData.dueDate);
   const ownershipHint = ownershipDone
-    ? `${assigneeName ?? 'Assigned'} · due ${format(formData.dueDate as Date, 'd MMM')}`
+    ? `${assigneeName ?? 'Assigned'} · due ${format(formData.dueDate as Date, 'd MMM yyyy')}`
     : 'Assignee and due date required';
 
   const schedulingParts = [

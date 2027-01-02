@@ -50,6 +50,12 @@ const ICONS: Record<string, () => JSX.Element> = {
       <path d="M4 4v5h5M20 20v-5h-5M20 8a8 8 0 00-14.9-3M4 16a8 8 0 0014.9 3" />
     </Svg>
   ),
+  location: () => (
+    <Svg>
+      <path d="M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11z" />
+      <circle cx="12" cy="10" r="2.5" />
+    </Svg>
+  ),
   clock: () => (
     <Svg>
       <circle cx="12" cy="12" r="9" />
